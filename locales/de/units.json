@@ -86,6 +86,9 @@
   "goblin": {
     "name": "Goblin"
   },
+  "swordsman": {
+    "name": "Schwertkämpfer"
+  },
   "hammerer": {
     "name": "Hammerschwinger"
   },

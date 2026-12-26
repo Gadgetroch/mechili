@@ -12,6 +12,8 @@
 //     "at": [-0.40, 0.725, 0],       // where it goes (model bind space)
 //     "basis": { "x": [1,0,0], "y": [0,0,-1], "z": [0,1,0] },  // where the prop's x / y / z axes point
 //     "scale": 0.6 } ] }
+// or, instead of grip / at / basis / scale, a "matrix": 16 numbers, column-major — the part's own
+// (centred) space straight into the model's bind space (what the model viewer's Attach writes).
 import { load } from './glb-sample.mjs';
 
 const [inFile, outFile, planJson] = process.argv.slice(2);
@@ -35,11 +37,12 @@ for (const prop of plan.props) {
     const node = src.getRoot().listNodes().find((n) => n.getName() === prop.part || n.getMesh()?.getName() === prop.part);
     if (!node) throw new Error('no part ' + prop.part + ' in ' + prop.file);
     const sp = node.getMesh().listPrimitives()[0];
-    const s = prop.scale ?? 1;
-    const B = [prop.basis.x, prop.basis.y, prop.basis.z];
+    const M = prop.matrix;
+    const s = M ? 1 : (prop.scale ?? 1);
+    const B = M ? [[M[0], M[1], M[2]], [M[4], M[5], M[6]], [M[8], M[9], M[10]]] : [prop.basis.x, prop.basis.y, prop.basis.z];
     const turn = (v) => [0, 1, 2].map((k) => B[0][k] * v[0] + B[1][k] * v[1] + B[2][k] * v[2]);
-    const g = prop.grip;
-    const at = prop.at;
+    const g = M ? [0, 0, 0] : prop.grip;
+    const at = M ? [M[12], M[13], M[14]] : prop.at;
 
     const pos = sp.getAttribute('POSITION').getArray();
     const n = pos.length / 3;

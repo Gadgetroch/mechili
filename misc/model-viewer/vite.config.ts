@@ -7,6 +7,7 @@
  * plays their clips, and keeps one "recipe" per model in recipes/ (which clip plays
  * walk / fire / idle / death) — written by the page's role buttons, readable by hand.
  */
+import { execFile } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +77,27 @@ function api(): Plugin {
                     res.setHeader('content-type', 'model/gltf-binary');
                     res.setHeader('content-length', String(statSync(abs).size));
                     createReadStream(abs).pipe(res);
+                    return;
+                }
+                // weld the parts the page placed into the model: scripts/glb-attach.mjs → out/<name>-attached.glb
+                if (url.pathname === '/api/attach' && req.method === 'POST') {
+                    let body = '';
+                    req.on('data', (c) => (body += c));
+                    req.on('end', () => {
+                        try {
+                            const { model, plan } = JSON.parse(body) as { model: string; plan: { props: { file: string }[] } };
+                            const abs = inRepo(model);
+                            if (!abs || plan.props.some((p) => !inRepo(p.file))) return send(400, { error: 'bad path' });
+                            const outRel = 'misc/model-viewer/out/' + model.split('/').pop()!.replace(/\.glb$/i, '') + '-attached.glb';
+                            mkdirSync(join(repo, 'misc/model-viewer/out'), { recursive: true });
+                            execFile('node', ['scripts/glb-attach.mjs', abs, join(repo, outRel), JSON.stringify(plan)], { cwd: repo }, (err, _out, stderr) => {
+                                if (err) send(500, { error: stderr || String(err) });
+                                else send(200, { out: outRel });
+                            });
+                        } catch (e) {
+                            send(400, { error: String(e) });
+                        }
+                    });
                     return;
                 }
                 if (url.pathname === '/api/recipe') {

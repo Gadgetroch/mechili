@@ -49,6 +49,10 @@
           "type": "number",
           "description": "uniform scale applied to each mech mesh"
         },
+        "sizeVariance": {
+          "type": "number",
+          "description": "Members drawn a little bigger or smaller than one another: each one's size × 1 ± up to this (0.06 = ±6 %), fixed per formation slot — looks only, the sim keeps `meshScale`."
+        },
         "walkAnimRate": {
           "type": "number",
           "description": "GPU-skinned walk playback at a ground speed of 1.0; the clip plays at this × the unit's current speed, so `speed` (and slows) never need a leg retune. Without it the walk plays at its authored rate at full `speed`."

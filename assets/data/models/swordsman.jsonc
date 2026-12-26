@@ -1,0 +1,24 @@
+// Swordsman — a knight on foot, rigged in Tripo (Mixamo skeleton, T-pose), his sword and shield
+// (one Tripo mesh, split by glb-split-parts: misc/model-viewer/raw/swordsman-gear.glb) welded on
+// with glb-attach: the sword to the right hand, the shield to the left forearm — placed in the
+// model viewer's Attach panel (recipe: misc/model-viewer/recipes/misc_model_viewer_raw_swordsman.json).
+// Then one material (glb-merge-materials, 2048 atlas), clips cut with glb-prep-clips, textures
+// 1024² WebP q80, Draco. Faces +Z in the GLB, hence yawDeg 90.
+// Clips: walk → walk; "shield holding, slash a sword" 0.84–2.52 s → fire (wind back, slash
+// across); defeat_03 1.4–3.8 s → death; standing_relax, all 17.6 s → idle.
+{
+    "file": "models/units/swordsman.glb",
+    "yawDeg": 90,
+    "scale": 3,
+    "offset": { "y": -0.04 },
+    "instancedSkin": true,
+    "animation": {
+        // the same Tripo walk as the teutonic: a loop covers 1.36 GLB units
+        "walk": { "clip": "walk", "stride": 1.36 },
+        "idle": { "clip": "idle" },
+        // 1.68 s ×1.68 fits attackInterval 1.0; the blade sweeps forward fastest 1.2 s in
+        "fire": { "clip": "fire", "speed": 1.68, "hitAt": 1.2 },
+        // falls forward and to his right
+        "death": { "clip": "death", "fallLocal": { "x": 0.58, "z": -0.82 } },
+    },
+}

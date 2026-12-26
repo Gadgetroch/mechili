@@ -3279,6 +3279,7 @@ const RAW = import.meta.glob(
         '../../assets/models/units/siegetower.glb',
         '../../assets/models/units/spider.glb',
         '../../assets/models/units/stronghold.glb',
+        '../../assets/models/units/swordsman.glb',
         '../../assets/models/units/tent.glb',
         '../../assets/models/units/teutonic.glb',
         '../../assets/models/units/teutonicrifleman.glb',

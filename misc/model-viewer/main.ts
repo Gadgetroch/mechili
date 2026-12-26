@@ -14,6 +14,7 @@ import {
     HemisphereLight,
     LoopOnce,
     LoopRepeat,
+    Matrix4,
     Mesh,
     PerspectiveCamera,
     Scene,
@@ -29,6 +30,7 @@ import {
     type Object3D,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -43,9 +45,17 @@ interface ModelEntry {
     group: string;
     size: number;
 }
+/** a part welded to a bone (scripts/glb-attach.mjs "matrix": the part's own space → bind space) */
+interface AttachSpec {
+    file: string;
+    part: string;
+    bone: string;
+    matrix: number[];
+}
 interface Recipe {
     model: string;
     roles: Partial<Record<Role, string>>;
+    attach?: AttachSpec[];
     updated?: string;
 }
 
@@ -277,8 +287,14 @@ async function loadModel(entry: ModelEntry): Promise<void> {
     const span = Math.max(modelSize.x, modelSize.z, modelSize.y) * 6;
     grid = new GridHelper(span, 24, 0x56606e, 0x3a414c);
     scene.add(grid);
+    // the bones' names as in the file (three strips the ':' of "mixamorig:Hips")
+    gltf.scene.traverse((o) => {
+        const i = gltf.parser.associations.get(o)?.nodes;
+        if (i !== undefined) o.userData.gltfName = gltf.parser.json.nodes[i]?.name ?? o.name;
+    });
     renderInfo(gltf.scene, entry);
     renderParts(gltf.scene);
+    await setupAttach(gltf.scene);
     renderRoles();
     renderClips();
     buildStage();
@@ -375,6 +391,218 @@ function renderParts(obj: Object3D): void {
     draw();
 }
 let turretDeg = 0;
+
+// ---------- attach: weld parts (sword, shield…) to bones ----------
+interface Attachment {
+    file: string;
+    part: string;
+    bone: string;
+    obj: Mesh;
+}
+let attachments: Attachment[] = [];
+let attSel: Attachment | null = null;
+let bindPose = false;
+const partFiles = new Map<string, Promise<Object3D>>();
+const gizmo = new TransformControls(camera, canvas);
+gizmo.setSpace('local');
+gizmo.addEventListener('dragging-changed', (e) => {
+    controls.enabled = !(e as unknown as { value: boolean }).value;
+});
+gizmo.addEventListener('objectChange', () => {
+    if (attSel && gizmo.getMode() === 'scale') {
+        // one size for all three axes: glb-attach turns normals with the same matrix
+        const s = attSel.obj.scale;
+        const v = s.x !== s.y ? (s.x !== s.z ? s.x : s.y) : s.z;
+        s.setScalar(v);
+    }
+    scheduleAttachSave();
+});
+scene.add(gizmo.getHelper());
+
+function skinOf(root: Object3D): SkinnedMesh | null {
+    let hit: SkinnedMesh | null = null;
+    root.traverse((o) => {
+        if (!hit && o instanceof SkinnedMesh) hit = o;
+    });
+    return hit;
+}
+
+function boneByName(skin: SkinnedMesh, name: string): Object3D | undefined {
+    return skin.skeleton.bones.find((b) => (b.userData.gltfName ?? b.name) === name);
+}
+
+/** a bone's rest transform in the mesh's bind space (where the GLB's vertices are) */
+function boneBind(skin: SkinnedMesh, bone: Object3D): Matrix4 {
+    const i = skin.skeleton.bones.indexOf(bone as never);
+    return new Matrix4().copy(skin.bindMatrixInverse).multiply(new Matrix4().copy(skin.skeleton.boneInverses[i]!).invert());
+}
+
+function loadPartFile(file: string): Promise<Object3D> {
+    let p = partFiles.get(file);
+    if (!p) {
+        p = loader.loadAsync('/api/file?path=' + encodeURIComponent(file)).then((g) => {
+            g.scene.updateMatrixWorld(true);
+            return g.scene;
+        });
+        partFiles.set(file, p);
+    }
+    return p;
+}
+
+function partsIn(root: Object3D): Mesh[] {
+    const out: Mesh[] = [];
+    root.traverse((o) => {
+        if (o instanceof Mesh && !(o instanceof SkinnedMesh)) out.push(o);
+    });
+    return out;
+}
+const partName = (m: Mesh) => m.name || m.parent?.name || 'part';
+
+async function addAttachment(file: string, part: string, bone: string, matrix?: number[]): Promise<Attachment | null> {
+    if (!current) return null;
+    const skin = skinOf(current.scene);
+    const b = skin && boneByName(skin, bone);
+    const src = partsIn(await loadPartFile(file)).find((m) => partName(m) === part);
+    if (!skin || !b || !src) return null;
+    const obj = new Mesh(src.geometry, src.material);
+    obj.name = 'attach:' + part;
+    // where it goes in bind space: as saved, else where it lies in its file (a gear file made
+    // to fit the model's T-pose lands right away)
+    const M = matrix ? new Matrix4().fromArray(matrix) : src.matrixWorld.clone();
+    boneBind(skin, b).invert().multiply(M).decompose(obj.position, obj.quaternion, obj.scale);
+    b.add(obj);
+    applyLook(obj);
+    const a = { file, part, bone, obj };
+    attachments.push(a);
+    return a;
+}
+
+function specOf(a: Attachment): AttachSpec {
+    const skin = skinOf(current!.scene)!;
+    a.obj.updateMatrix();
+    const m = boneBind(skin, a.obj.parent!).multiply(a.obj.matrix);
+    return { file: a.file, part: a.part, bone: a.bone, matrix: m.toArray().map((v) => Math.round(v * 1e6) / 1e6) };
+}
+
+let attachSaveTimer = 0;
+function scheduleAttachSave(): void {
+    clearTimeout(attachSaveTimer);
+    attachSaveTimer = window.setTimeout(() => void saveAttach(), 300);
+}
+async function saveAttach(): Promise<void> {
+    if (!recipe || !current) return;
+    recipe.attach = attachments.map(specOf);
+    if (recipe.attach.length === 0) delete recipe.attach;
+    recipe.updated = new Date().toISOString();
+    await fetch('/api/recipe?model=' + encodeURIComponent(current.entry.path), { method: 'POST', body: JSON.stringify(recipe) });
+}
+
+function selectAttachment(a: Attachment | null): void {
+    attSel = a;
+    if (a) gizmo.attach(a.obj);
+    else gizmo.detach();
+    renderAttachList();
+}
+
+function setGizmoMode(mode: 'translate' | 'rotate' | 'scale'): void {
+    gizmo.setMode(mode);
+    $('attMove').classList.toggle('on', mode === 'translate');
+    $('attTurn').classList.toggle('on', mode === 'rotate');
+    $('attScale').classList.toggle('on', mode === 'scale');
+}
+
+function renderAttachList(): void {
+    const el = $('attList');
+    el.innerHTML = '';
+    for (const a of attachments) {
+        const row = document.createElement('div');
+        row.className = 'att' + (a === attSel ? ' on' : '');
+        row.innerHTML = `<span>${a.part} → ${a.bone.replace(/^mixamorig:/, '')}</span><b title="Remove">✕</b>`;
+        row.onclick = () => selectAttachment(a === attSel ? null : a);
+        row.querySelector('b')!.onclick = (e) => {
+            e.stopPropagation();
+            a.obj.removeFromParent();
+            attachments = attachments.filter((x) => x !== a);
+            if (attSel === a) selectAttachment(null);
+            else renderAttachList();
+            void saveAttach();
+        };
+        el.append(row);
+    }
+}
+
+async function fillPartSelect(): Promise<void> {
+    const file = ($('attFile') as HTMLSelectElement).value;
+    const sel = $('attPart') as HTMLSelectElement;
+    sel.innerHTML = '';
+    if (!file) return;
+    for (const m of partsIn(await loadPartFile(file))) sel.add(new Option(partName(m)));
+}
+
+async function setupAttach(root: Object3D): Promise<void> {
+    gizmo.detach();
+    attSel = null;
+    attachments = [];
+    const skin = skinOf(root);
+    $('attachBox').hidden = !skin;
+    if (!skin || !current) return;
+    // part files: the raw ones, a "gear" / "weapon" file of the same model first
+    const fileSel = $('attFile') as HTMLSelectElement;
+    fileSel.innerHTML = '';
+    const stem = current.entry.path.split('/').pop()!.replace(/\.glb$/i, '');
+    const files = models
+        .filter((m) => m.path !== current!.entry.path && m.group === 'Raw material')
+        .map((m) => m.path)
+        .sort((a, b) => Number(b.includes(stem)) - Number(a.includes(stem)) || Number(/gear|weapon/.test(b)) - Number(/gear|weapon/.test(a)) || a.localeCompare(b));
+    for (const f of files) fileSel.add(new Option(f.split('/').pop()!, f));
+    await fillPartSelect();
+    const boneSel = $('attBone') as HTMLSelectElement;
+    boneSel.innerHTML = '';
+    for (const b of skin.skeleton.bones) {
+        const n = (b.userData.gltfName as string | undefined) ?? b.name;
+        boneSel.add(new Option(n.replace(/^mixamorig:/, ''), n));
+    }
+    boneSel.value = boneSel.options[[...boneSel.options].findIndex((o) => /RightHand$/.test(o.value))]?.value ?? boneSel.value;
+    for (const spec of recipe?.attach ?? []) await addAttachment(spec.file, spec.part, spec.bone, spec.matrix);
+    renderAttachList();
+    $('attNote').textContent = '';
+}
+
+$('attFile').onchange = () => void fillPartSelect();
+$('attPart').onchange = () => {
+    // a guess at the bone: the shield to the left forearm, a weapon to the right hand
+    const part = ($('attPart') as HTMLSelectElement).value;
+    const boneSel = $('attBone') as HTMLSelectElement;
+    const want = /shield|buckler/i.test(part) ? /LeftForeArm$/ : /sword|axe|weapon|spear|mace|hammer|bow/i.test(part) ? /RightHand$/ : null;
+    const hit = want && [...boneSel.options].find((o) => want.test(o.value));
+    if (hit) boneSel.value = hit.value;
+};
+$('attAdd').onclick = async () => {
+    const a = await addAttachment(($('attFile') as HTMLSelectElement).value, ($('attPart') as HTMLSelectElement).value, ($('attBone') as HTMLSelectElement).value);
+    if (!a) return;
+    selectAttachment(a);
+    void saveAttach();
+};
+$('attMove').onclick = () => setGizmoMode('translate');
+$('attTurn').onclick = () => setGizmoMode('rotate');
+$('attScale').onclick = () => setGizmoMode('scale');
+$('attBind').onclick = () => {
+    bindPose = !bindPose;
+    $('attBind').classList.toggle('on', bindPose);
+};
+$('attBuild').onclick = async () => {
+    if (!current || attachments.length === 0) return;
+    await saveAttach();
+    $('attNote').textContent = 'building…';
+    const r = (await (
+        await fetch('/api/attach', { method: 'POST', body: JSON.stringify({ model: current.entry.path, plan: { props: attachments.map(specOf) } }) })
+    ).json()) as { out?: string; error?: string };
+    $('attNote').textContent = r.out ? '→ ' + r.out : 'failed: ' + r.error;
+    if (r.out) {
+        models = (await (await fetch('/api/models')).json()) as ModelEntry[];
+        renderModels();
+    }
+};
 
 function renderRoles(): void {
     const el = $('rolelist');
@@ -551,7 +779,11 @@ $('scrub').oninput = () => {
 };
 $('scrub').onchange = () => (scrubbing = false);
 addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (attSel && !e.metaKey && !e.ctrlKey) {
+        const mode = ({ KeyT: 'translate', KeyR: 'rotate', KeyS: 'scale' } as const)[e.code as 'KeyT'];
+        if (mode) setGizmoMode(mode);
+    }
     if (e.code === 'Space') {
         e.preventDefault();
         $('play').click();
@@ -563,7 +795,11 @@ let last = performance.now();
 function tick(now: number): void {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (stage && !paused && !scrubbing) for (const r of stage.rigs) r.mixer.update(dt * speed);
+    if (stage && bindPose) {
+        stage.root.traverse((o) => {
+            if (o instanceof SkinnedMesh) o.skeleton.pose();
+        });
+    } else if (stage && !paused && !scrubbing) for (const r of stage.rigs) r.mixer.update(dt * speed);
     const a = stage?.rigs[0]?.action;
     if (a && !rolesView) {
         const d = a.getClip().duration || 1;

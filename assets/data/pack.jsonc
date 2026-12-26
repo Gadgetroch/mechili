@@ -7,6 +7,7 @@
     "roster": [
         "dwarf",
         "goblin",
+        "swordsman", // new: a knight on foot with sword and shield, the human 100 pack; still being tuned
         "hammerer",
         "ogre",
         "teutonic",

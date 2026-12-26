@@ -43,6 +43,13 @@
   .rolelist { margin:0 12px; display:grid; grid-template-columns:auto 1fr; gap:3px 10px; }
   .rolelist .k { font-weight:600; }
   .muted { color:var(--dim); margin:4px 12px; }
+  .attach { margin:0 12px; display:grid; gap:6px; }
+  .attach .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .attach select { flex:1; min-width:0; background:#0f1215; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px; font:inherit; }
+  .attach .att { display:flex; gap:6px; align-items:center; padding:3px 6px; border-radius:6px; cursor:pointer; }
+  .attach .att.on { background:#2f3540; color:var(--acc); }
+  .attach .att span { flex:1; }
+  .attach .att b { cursor:pointer; color:var(--dim); font-weight:normal; }
 </style>
 </head>
 <body>
@@ -68,6 +75,21 @@
     <div id="partsBox" hidden>
       <h2>Parts <span id="partCount"></span></h2>
       <div id="parts"></div>
+    </div>
+    <div id="attachBox" hidden>
+      <h2>Attach</h2>
+      <div class="attach">
+        <div class="row"><select id="attFile" title="A file of parts (e.g. raw/…-gear.glb, from glb-split-parts)"></select></div>
+        <div class="row"><select id="attPart"></select><select id="attBone"></select><button class="btn" id="attAdd">Add</button></div>
+        <div id="attList"></div>
+        <div class="row">
+          <button class="btn on" id="attMove" title="T">Move</button>
+          <button class="btn" id="attTurn" title="R">Turn</button>
+          <button class="btn" id="attScale" title="S">Scale</button>
+          <button class="btn" id="attBind" title="Stand in the bind pose (T-pose) while placing">Bind pose</button>
+        </div>
+        <div class="row"><button class="btn" id="attBuild" title="Weld the parts into the model (scripts/glb-attach.mjs) → out/">Build GLB</button><span id="attNote" class="dur"></span></div>
+      </div>
     </div>
     <h2>Roles</h2>
     <div class="rolelist" id="rolelist"></div>

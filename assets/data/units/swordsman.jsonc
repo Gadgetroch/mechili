@@ -1,0 +1,32 @@
+/**
+ * Swordsman — a plain knight on foot with sword and shield: the human 100-supply pack beside
+ * the dwarfs and goblins. The shield makes him the toughest of the three (more HP), the mail
+ * the slowest (slower than a dwarf); human, so big — a little under the hammerer, 10 of them.
+ * Stats are a first guess.
+ */
+{
+    "id": "swordsman",
+    "name": "Swordsman",
+    "cost": 100,
+    "unlockCost": 0,
+    "footprint": { "cols": 5, "rows": 2 },
+    "formation": { "cols": 5, "rows": 2 }, // 10 — one per cell of the pad, being big
+    "meshScale": 1.8, // 4.6 tall in game (0.85 dwarf probe × 3 × 1.8): a little under the hammerer (5.4)
+    "sizeVariance": 0.07, // not all the same height: each ±7 %
+    "burn": { "takenMult": 0.8 },
+    "targets": { "ground": true, "air": false }, // can't reach the sky
+    "collisionRadius": 1.0,
+    "height": 4.6, // as drawn: it wades water up to half of it, deeper it drowns
+    "soundSize": "small",
+    "colliders": [{ "y": 0.7, "r": 0.9 }],
+    "hp": 260, // the shield: the pack (2600) far outlasts the dwarfs' (960)
+    "damage": 15,
+    "range": 2.5,
+    "attackInterval": 1.0,
+    "speed": 4.5, // mail and shield: slower than the dwarf's 6
+    "turnRate": 10,
+    "proceduralModel": "dwarf",
+    "talents": ["legs", "armor", "bloodRage", "looseRank", "ladder"],
+    "talentSlots": 4,
+    "itemSlots": 2,
+}

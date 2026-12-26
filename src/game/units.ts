@@ -622,6 +622,11 @@ export interface UnitType {
     /** uniform scale applied to each mech mesh */
     meshScale: number;
     /**
+     * Members drawn a little bigger or smaller than one another: each one's size × 1 ± up to
+     * this (0.06 = ±6 %), fixed per formation slot — looks only, the sim keeps `meshScale`.
+     */
+    sizeVariance?: number;
+    /**
      * GPU-skinned walk playback at a ground speed of 1.0; the clip plays at this × the
      * unit's current speed, so `speed` (and slows) never need a leg retune. Without it
      * the walk plays at its authored rate at full `speed`.
@@ -2390,7 +2395,9 @@ export class Unit {
                         buildProcedural(type, new PartFactory(mesh, team));
                     }
                 }
-                mesh.scale.setScalar(type.meshScale);
+                // (each member its own size, if the type wants it: fixed by its slot, so the same on every client)
+                if (type.sizeVariance) mesh.userData.sizeJitter = 1 + (hash01(slot.key + 7919) * 2 - 1) * type.sizeVariance;
+                mesh.scale.setScalar(type.meshScale * (mesh.userData.sizeJitter ?? 1));
                 let ox = slot.x;
                 let oz = slot.z;
                 if (spread > 0) {
@@ -2704,10 +2711,11 @@ export class Unit {
 
     /** the level's size on one member's mesh — uniform, or upward only for a wall */
     private setLevelScale(mesh: Group, level = this.level): void {
-        const s = this.visualMeshScale(level);
+        const jitter = (mesh.userData.sizeJitter as number | undefined) ?? 1;
+        const s = this.visualMeshScale(level) * jitter;
         // a stone gate is built as high as level 5 walls, a bit over them, and grows on with them
         // (the sim's height, visualHeightScale, rises with the level as a wall's does)
-        const high = this.visualHeightScale(level);
+        const high = this.visualHeightScale(level) * jitter;
         mesh.scale.set(s, this.stoneGateShown ? s * Math.max(1, 0.346 * (high / s) + 0.135) : high, s);
         // a wooden gate's doors, iron and all, also get thicker (within the towers' depth)
         if (this.type.wall?.gate && !this.stoneGateShown) {
