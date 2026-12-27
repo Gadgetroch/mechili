@@ -80,6 +80,8 @@ import { activeLoadout, normalizeLoadout, randomLoadout } from './game/loadouts'
 import { createLoadoutPanel } from './ui/loadoutPanel';
 import { animateMenuSwap, createMenuBackdrop, playMenuArrival, prefersReducedMotion } from './ui/menuMotion';
 import { createMenuSites } from './ui/menuSites';
+import { createProfilePlate } from './menu/profilePlate';
+import { ensureHudStyleSheet } from './ui/hud';
 import {
     SETTINGS_SAV_EXCLUDE,
     USER_AVATAR_STEAM_KEY,
@@ -906,6 +908,8 @@ app.ticker.add((ticker) => {
 });
 
 const MENU_TOP_CHROME = 52;
+/** where the wordmark sits in ui/logo.webp (1500×818): share of width, height, top margin */
+const LOGO_INK = { w: 1315 / 1500, h: 431 / 818, top: 129 / 818 };
 let measuringMenuTop = false;
 
 /** top edge of the menu panel — measures the real panel even while chrome is hidden
@@ -943,12 +947,23 @@ function layoutTitle() {
     const byHeight = spaceAbove * 0.84;
     const aspect = logo.texture.width / logo.texture.height;
     const logoDisplayW = Math.min(byWidth, byHeight * aspect);
-    const scale = logoDisplayW / logo.texture.width;
-    const logoHalfH = (logo.texture.height * scale) / 2;
+    let scale = logoDisplayW / logo.texture.width;
+    let logoHalfH = (logo.texture.height * scale) / 2;
 
     const gap = Math.min(18, Math.max(8, h * 0.014));
     let cy = menuTop - gap - logoHalfH;
     cy = Math.max(MENU_TOP_CHROME + logoHalfH, cy);
+
+    // the sites hold the menu (no panel under the logo): the logo stands bigger, high in
+    // the sky, centred. Its wordmark fills LOGO_INK of the texture (the rest is clear).
+    if (menu.classList.contains('m-sited')) {
+        const inkW = Math.min(w * 0.41, 640, h * 0.2 * (LOGO_INK.w / LOGO_INK.h));
+        scale = inkW / (logo.texture.width * LOGO_INK.w);
+        logoHalfH = (logo.texture.height * scale) / 2;
+        const inkTop = Math.max(MENU_TOP_CHROME, h * 0.066);
+        // the texture's middle, from where the ink's top must sit
+        cy = inkTop + logo.texture.height * scale * (0.5 - LOGO_INK.top);
+    }
 
     logoBaseScale = scale;
     logo.scale.set(scale * logoAnimScale());
@@ -1228,13 +1243,17 @@ loadoutCornerEl.addEventListener('click', () => {
     menuChromeEl.style.display = 'none';
     loadoutPanel.open();
 });
-// the loadout button and the username share one column in the corner, so they come
-// out the same width (the wider one's)
+// the old username chip (kept for the profile editor's label, not shown): the player's
+// plate stands top left instead — the match's commander chip, its banner the progress
 const cornerStackEl = document.createElement('div');
 cornerStackEl.className = 'mechili-corner-stack';
-cornerStackEl.style.zIndex = '30';
 cornerStackEl.append(usernameEl);
-menuChromeEl.appendChild(cornerStackEl);
+ensureHudStyleSheet();
+const profilePlate = createProfilePlate({
+    onOpen: () => usernameEl.click(),
+    title: (done, total) => t('menu:profileProgress', { done, total }),
+});
+menuChromeEl.appendChild(profilePlate.el);
 
 // Top-right menu chrome: door (Electron quit) + settings gear.
 const cornerActionsEl = document.createElement('div');
@@ -1751,7 +1770,11 @@ const menuSites = createMenuSites({
         menu.querySelector<HTMLButtonElement>(`.m-main [data-mode="${mode}"]`)?.click();
     },
     // the panel's own buttons give way while the places stand in for them
-    onActive: (on) => menu.classList.toggle('m-sited', on),
+    onActive: (on) => {
+        menu.classList.toggle('m-sited', on);
+        // the logo leaves its place over the panel for the sky (layoutTitle)
+        layoutTitle();
+    },
 });
 /** the sites only on the main menu's first screen, while the menu shows */
 function syncMenuSites(): void {
@@ -1970,6 +1993,7 @@ initProfileEditor({
     isMenuBusy: () => started || !!pending,
     watchReplay: startReplayWatch,
     openLoadout: () => loadoutCornerEl.click(),
+    onRefresh: () => profilePlate.refresh(),
 });
 refreshUsernameLabel();
 void refreshOpenProfile();

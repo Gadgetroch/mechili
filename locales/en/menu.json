@@ -64,6 +64,7 @@
   "seasons": "Seasons",
   "stronghold": "Stronghold",
   "resetDefaults": "Reset to defaults",
+  "profileProgress": "Tutorial & campaigns: {{done}} of {{total}} won",
   "unitLoadout": "Unit loadout",
   "settings": "Settings",
   "reportBug": "Report bug",

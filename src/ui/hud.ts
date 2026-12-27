@@ -85,7 +85,8 @@ export function isCompactChrome(): boolean {
 /** Shared permanent HUD stylesheet — refreshed per match for team colors, never removed. */
 let sharedHudStyle: HTMLStyleElement | null = null;
 
-function ensureHudStyleSheet(): void {
+/** (the menu's player plate wears the match's chip styling too: main.ts injects it up front) */
+export function ensureHudStyleSheet(): void {
     if (!sharedHudStyle) {
         sharedHudStyle = document.createElement('style');
         document.head.appendChild(sharedHudStyle);

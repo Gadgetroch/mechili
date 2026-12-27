@@ -25,6 +25,8 @@ export interface ProfileEditorDeps {
     watchReplay: (id: string, side: 'a' | 'b') => Promise<void> | void;
     /** the unit loadout screen (its only route: this dialog) */
     openLoadout: () => void;
+    /** name / picture / profile changed (the menu's player plate redraws) */
+    onRefresh?: () => void;
 }
 
 let deps!: ProfileEditorDeps;
@@ -50,6 +52,7 @@ export function refreshUsernameLabel(): void {
         deps.usernameAvatarEl.hidden = true;
         deps.usernameEl.classList.remove('has-avatar');
     }
+    deps.onRefresh?.();
 }
 
 export async function refreshOpenProfile(): Promise<void> {

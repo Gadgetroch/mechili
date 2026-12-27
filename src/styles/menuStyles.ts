@@ -1762,6 +1762,29 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
     pointer-events: none;
 }
 .mechili-menu-chrome > * { pointer-events: auto; }
+/* the player's plate, top left (menu/profilePlate.ts): the match's commander chip
+   (hudStyles .mechili-fightbar) — here in the menu chrome, clickable */
+.mechili-menu-chrome > .mechili-fightbar.m-profile-plate {
+    position: absolute;
+    left: env(safe-area-inset-left);
+    top: env(safe-area-inset-top);
+    right: auto;
+    z-index: 30;
+    pointer-events: none;
+}
+.m-profile-plate .fighter-stack { width: min(34vw, 340px); }
+.m-profile-plate .fighter-stack .fighter.player {
+    pointer-events: auto;
+    cursor: pointer;
+    outline: none;
+}
+.m-profile-plate .fighter.player:hover .portrait,
+.m-profile-plate .fighter.player:focus-visible .portrait {
+    border-color: ${u.brassLight};
+    filter: brightness(1.08);
+}
+.m-profile-plate .fighter.player:hover .fname,
+.m-profile-plate .fighter.player:focus-visible .fname { color: ${u.brassLight}; }
 /* the main menu as places in the painting (ui/menuSites.ts): a wooden sign over each; the
    panel's own buttons give way meanwhile (.m-sited) */
 .mechili-menu-chrome > .m-sites {
@@ -2264,7 +2287,7 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-suggest-btn {
     position: absolute;
     /* under the version line */
-    top: calc(68px + env(safe-area-inset-top)); /* under the player's chip */
+    top: calc(78px + env(safe-area-inset-top)); /* under the player's plate */
     inset-inline-start: calc(16px + env(safe-area-inset-left));
     padding: 8px 14px;
     background: ${u.panelBgDark};
@@ -2292,7 +2315,7 @@ html.m-site-pointing { cursor: pointer; }
         position: absolute;
         inset-inline-start: calc(16px + env(safe-area-inset-left));
         /* top left under the version line, where the corner button stands on smaller windows */
-        top: calc(68px + env(safe-area-inset-top)); /* under the player's chip */
+        top: calc(78px + env(safe-area-inset-top)); /* under the player's plate */
         width: 300px;
         z-index: 30;
     }

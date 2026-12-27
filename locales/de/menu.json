@@ -51,6 +51,7 @@
   "hp": "HP",
   "stronghold": "Hochburg",
   "resetDefaults": "Auf Standardeinstellungen zurücksetzen",
+  "profileProgress": "Tutorial & Kampagnen: {{done}} von {{total}} gewonnen",
   "unitLoadout": "Einheiten-Loadout",
   "settings": "Einstellungen",
   "reportBug": "Fehler melden",
