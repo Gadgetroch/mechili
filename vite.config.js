@@ -66,6 +66,29 @@ function copyBackend() {
     };
 }
 
+/**
+ * Optional add-on scripts (plugins/README.md). The enabled ones are copied to dist/plugins and
+ * loaded by index.html before the game. None enabled: nothing is added to the page.
+ * MELODAN_PLUGINS=all, or a comma separated list, overrides plugins/plugins.json for one build.
+ */
+function addPlugins() {
+    const { enabled, available } = JSON.parse(readFileSync(resolve('plugins/plugins.json'), 'utf8'));
+    const asked = process.env.MELODAN_PLUGINS;
+    const chosen = asked === undefined ? enabled : asked === 'all' ? Object.keys(available) : asked.split(',').filter(Boolean);
+    const unknown = chosen.filter((name) => !Object.hasOwn(available, name));
+    if (unknown.length) throw new Error(`plugins: not listed in plugins/plugins.json: ${unknown.join(', ')}`);
+    return {
+        name: 'add-plugins',
+        transformIndexHtml: {
+            order: 'post',
+            handler: (_html, { path }) => path === '/index.html' ? chosen.map((name) => ({ tag: 'script', attrs: { src: `./plugins/${name}` }, injectTo: 'head-prepend' })) : [],
+        },
+        closeBundle() {
+            for (const name of chosen) cpSync(resolve('plugins', name), resolve('dist/plugins', name));
+        },
+    };
+}
+
 export default defineConfig({
     // Relative paths so the build works from file:// inside Electron.
     base: './',
@@ -86,5 +109,5 @@ export default defineConfig({
         __STEAM_APP_ID__: JSON.stringify(steamAppId),
         __CONTENT_HASH__: JSON.stringify(buildContentHash),
     },
-    plugins: [copyBackend()],
+    plugins: [copyBackend(), addPlugins()],
 });

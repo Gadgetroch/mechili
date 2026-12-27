@@ -348,6 +348,7 @@ import type { YearProgress } from '../ui/yearTally';
 import { renderAllUnitIcons } from '../ui/unitIcons';
 import { reportDiagnostic, setDiagnosticsMatch } from './diagnostics';
 import { stuckBoltAttachOf, stuckBoltBoneAt, updateAnimatedUnits } from './unitAnimated';
+import { tellPlugins } from './pluginEvents';
 import { setUnitInstanceRenderer, UnitInstanceRenderer } from './unitInstances';
 import type { TypeRegistry } from './content/typeRegistry';
 import { activeLevel, activeLevelRef, isLevelActive, levelFiles, loadLevel, type LevelRef } from './level';
@@ -2868,6 +2869,7 @@ export class Game {
                 if (!this.disposed) this.warmedUp = true;
             });
         pixiApp.ticker.add(this.boundTick);
+        tellPlugins('match', this);
     }
 
     /**
@@ -4145,6 +4147,7 @@ export class Game {
         if (this.disposed) return;
         // a battle left while watched (a round jump, a film's rebuild): what was moved so far is kept
         this.storeCameraPath();
+        tellPlugins('match-end', this);
         this.disposed = true;
         setDiagnosticsMatch(null);
         // Drop an unfinished manual clip; always tear down the rolling buffer.

@@ -1,0 +1,17 @@
+{
+    "enabled": [],
+    "available": {
+        "calm-shop.js": "Shop and top bar rebuilt 3 times per second instead of every frame",
+        "calm-frames.js": "Fewer frames while nothing moves; battles at 30 fps on phones",
+        "calm-page.js": "A text that has not changed is not written again",
+        "calm-scene.js": "3D objects that did not move keep their matrices",
+        "calm-battle.js": "Repeated battle and HUD computations kept for a moment",
+        "calm-effects.js": "Contact shading (AO) at half resolution at most",
+        "sharp.js": "Resolution adapted to what the device can keep up with",
+        "warm.js": "Large textures decoded off the page, fire texture made early",
+        "light-icons.js": "Icon atlas as a short blob address instead of a data URL",
+        "vivid.js": "Richer picture: light, clouds, edges, colours, battle start",
+        "graphics.js": "Starts on High on a capable computer, once",
+        "room-link.js": "A lobby stays reachable when the phone sleeps"
+    }
+}
