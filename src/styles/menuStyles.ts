@@ -1772,19 +1772,21 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
     z-index: 30;
     pointer-events: none;
 }
-.m-profile-plate .fighter-stack { width: min(34vw, 340px); }
-.m-profile-plate .fighter-stack .fighter.player {
+/* (prefixed: hudStyles' sheet comes later in the page and would win a tie) — the banner as
+   wide as in a match */
+.mechili-menu-chrome .m-profile-plate .fighter-stack { width: min(42vw, 460px); }
+.mechili-menu-chrome .m-profile-plate .fighter-stack .fighter.player {
     pointer-events: auto;
     cursor: pointer;
     outline: none;
 }
-.m-profile-plate .fighter.player:hover .portrait,
-.m-profile-plate .fighter.player:focus-visible .portrait {
+.mechili-menu-chrome .m-profile-plate .fighter.player:hover .portrait,
+.mechili-menu-chrome .m-profile-plate .fighter.player:focus-visible .portrait {
     border-color: ${u.brassLight};
     filter: brightness(1.08);
 }
-.m-profile-plate .fighter.player:hover .fname,
-.m-profile-plate .fighter.player:focus-visible .fname { color: ${u.brassLight}; }
+.mechili-menu-chrome .m-profile-plate .fighter.player:hover .fname,
+.mechili-menu-chrome .m-profile-plate .fighter.player:focus-visible .fname { color: ${u.brassLight}; }
 /* the main menu as places in the painting (ui/menuSites.ts): a wooden sign over each; the
    panel's own buttons give way meanwhile (.m-sited) */
 .mechili-menu-chrome > .m-sites {
