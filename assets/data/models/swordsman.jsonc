@@ -30,10 +30,10 @@
 //      [0.6, {"hand": [0.02, 0.66, 0.26], "blade": [0.55, -0.15, 0.82], "twist": 25, "lean": 14, "ease": "lin", "perp": 0.3}],
 //      [0.67, {"hand": [0.1, 0.56, 0.12], "blade": [0.6, -0.55, 0.55], "twist": 30, "lean": 12, "ease": "out", "perp": 0.3}]]}
 // 3. glb-slash-ik.mjs again for the guard, clip idle, then clip walk (+ "neutralClip": "idle"),
-//    one key held all through — the blade up and back over the right shoulder, its tip
-//    between shoulder and head, the grip kept (wrist ≤ 15°):
+//    one key held all through — the arm lowered, the sword pointing forward and up at 45°, the
+//    grip kept (wrist ≤ 15°):
 //      {"fps": 30, "pole": [-1, -0.5, -0.3], "maxWrist": 15, "maxRoll": 80, "elbowRange": [-90, 90],
-//      "blend": [[0, 1]], "keys": [[0, {"hand": [-0.16, 0.72, 0.06], "blade": [0.16, 0.8, -0.55]}]]}
+//      "blend": [[0, 1]], "keys": [[0, {"hand": [-0.16, 0.60, 0.14], "blade": [0.05, 0.7, 0.7]}]]}
 // Clips: walk → walk; angry_02 0–0.72 s → fire (re-authored as above; the legs and the shield arm
 // are still angry_02's — the Tripo "shield holding, slash" clip spun him round with the shield
 // leading); defeat_03 1.4–3.8 s → death; standing_relax, all 17.6 s → idle.
