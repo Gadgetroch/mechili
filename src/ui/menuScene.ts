@@ -46,6 +46,15 @@ const WINDOWS: [number, number][] = [
 const TOWER_FIRES: [number, number, number][] = [
     [1353, 386, 1], [1219, 444, 0.65], [1340, 467, 0.7], [1169, 462, 0.6], [1322, 419, 0.6], [1506, 466, 0.6],
 ];
+/** the camp fire (a menu site's — always burning): x, y (painting px, the flames' foot), size */
+const CAMP_FIRE: [number, number, number] = [397, 849, 1.1];
+/** banners in the wind (painting px x0 y0 x1 y1): hanging from a bar — the camp's three, the
+ *  tournament's two (in that order: the shader lets each site's gust them) — and the camp's pennants */
+const FLAGS_HANGING: [number, number, number, number][] = [
+    [310, 717, 341, 772], [470, 716, 497, 772], [552, 742, 588, 810], [1077, 584, 1095, 634], [1206, 600, 1226, 656],
+];
+const FLAGS_PENNANT: [number, number, number, number][] = [[214, 677, 250, 689], [386, 706, 416, 720], [197, 675, 214, 685]];
+const flagUv = (list: [number, number, number, number][]) => new Float32Array(list.flatMap(([a, b, c, d]) => [a / 1920, b / 1072, c / 1920, d / 1072]));
 /** how long the castle stays lit after the last click on it (s) before it goes out, light by light */
 const CASTLE_LIT_S = 25;
 /** where the sun sits in the painting (image uv, y down) */
@@ -54,12 +63,21 @@ const SUN: [number, number] = [0.1, 0.35];
 export interface MenuScene {
     el: HTMLCanvasElement;
     setLive(live: boolean): void;
+    /** the painting point (uv, y down) drawn under a client point now (parallax and all) */
+    toPainting(clientX: number, clientY: number): [number, number] | null;
+    /** a painting point (uv, y down) where it shows now, in client px — null: not laid out */
+    toClient(u: number, v: number): { x: number; y: number } | null;
+    /** light up site i (−1: none) — eased in the shader */
+    setHover(i: number): void;
 }
 
 /** the parallax camera's own slow drift, wider than high (image uv per unit of depth) */
 function camAt(t: number): [number, number] {
     return [Math.sin(t * 0.11) * 0.0055 + Math.sin(t * 0.047 + 2) * 0.0018, Math.sin(t * 0.077 + 1.3) * 0.002];
 }
+/** the parallax camera — its slow drift and its turn toward the pointer — is off for now
+ *  (the painting stands still; the depth map still places the fog layers) */
+const PARALLAX = false;
 /** how far the pointer turns the camera (at the screen's edge) */
 const LOOK: [number, number] = [0.008, 0.004];
 
@@ -71,9 +89,11 @@ const UI_TARGET = '.mechili-menu-chrome, .mechili-version, .mechili-dialog-fade,
  * is gone (a driver reset, a GPU switch) — it draws nothing more, the fallback must come back.
  */
 export function createMenuScene(
-    urls: { base: string; data: string; front: string; depth: string },
+    urls: { base: string; data: string; front: string; depth: string; sites: string; under: string },
     onReady: () => void,
     onLost: () => void,
+    /** a click here is someone else's (a menu site): no effect from it */
+    claimed: (clientX: number, clientY: number) => boolean = () => false,
 ): MenuScene | null {
     const canvas = document.createElement('canvas');
     canvas.className = 'm-fog';
@@ -133,9 +153,13 @@ export function createMenuScene(
         gl.uniform1i(U('uFront'), 2);
         gl.uniform1i(U('uDepth'), 3);
         gl.uniform1i(U('uFog'), 4);
-        return { res: U('uRes'), cam: U('uCam'), flash: U('uFlash'), snow: U('uSnow'), time: U('uTime'), acid: U('uAcid'), gold: U('uGold'), airOn: U('uAirOn'), fire: U('uFire'), win: U('uWin') };
+        gl.uniform1i(U('uSites'), 5);
+        gl.uniform1i(U('uUnder'), 6);
+        gl.uniform4fv(U('uFlagH'), flagUv(FLAGS_HANGING));
+        gl.uniform4fv(U('uFlagP'), flagUv(FLAGS_PENNANT));
+        return { res: U('uRes'), cam: U('uCam'), flash: U('uFlash'), snow: U('uSnow'), time: U('uTime'), acid: U('uAcid'), gold: U('uGold'), airOn: U('uAirOn'), fire: U('uFire'), win: U('uWin'), hover: U('uHover'), flagPhase: U('uFlagPhase') };
     };
-    // texture units: 0 painting, 1 fog data, 2 front/mountains, 3 depth, 4 the fog pass
+    // texture units: 0 painting, 1 fog data, 2 front/mountains, 3 depth, 4 the fog pass, 5 the sites, 6 the painting without them
     let fogU = null as unknown as ReturnType<typeof fogUniforms>;
     let compU = null as unknown as ReturnType<typeof compUniforms>;
     const buf = gl.createBuffer();
@@ -170,10 +194,11 @@ export function createMenuScene(
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     };
-    /** the four images and the two programs: all there, the first frame is drawn */
+    /** the six images and the two programs: all there, the first frame is drawn */
     let ready = 0;
+    const READY = 7; // six images + both programs compiled (one call)
     const oneReady = () => {
-        if (++ready === 5) {
+        if (++ready === READY) {
             draw();
             onReady();
         }
@@ -227,6 +252,8 @@ export function createMenuScene(
     texture(1, urls.data);
     texture(2, urls.front);
     texture(3, urls.depth);
+    texture(5, urls.sites);
+    texture(6, urls.under);
 
     // the fog pass renders into this (half the canvas, capped)
     const fogTex = gl.createTexture();
@@ -281,7 +308,9 @@ export function createMenuScene(
     let castleClicked = -1e9;
     let lastOut = 0;
     const winData = new Float32Array(WINDOWS.length * 3);
-    const fireData = new Float32Array(TOWER_FIRES.length * 4);
+    // (the tower fires, then the camp fire — always burning)
+    const fireData = new Float32Array((TOWER_FIRES.length + 1) * 4);
+    fireData.set([CAMP_FIRE[0] / 1920, CAMP_FIRE[1] / 1072, 1, CAMP_FIRE[2]], TOWER_FIRES.length * 4);
     /** the last lightning: x (painting uv), start (s), seed */
     let flash: [number, number, number] | null = null;
     /** the snowfall on the ridge in front (it covers all of it): start, last fed (s), seed */
@@ -318,6 +347,7 @@ export function createMenuScene(
             if (!live || e.button !== 0) return;
             // (a click on the menu's own UI is meant for it, not for the scene)
             if (e.target instanceof Element && e.target.closest(UI_TARGET)) return;
+            if (claimed(e.clientX, e.clientY)) return;
             const c = toCanvas(e.clientX, e.clientY);
             if (!c) return;
             const [ix, iy] = toImage(c[0], c[1]);
@@ -408,8 +438,14 @@ export function createMenuScene(
             gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
         }
     };
+    /** the sites' light: wanted (setHover) and as lit now */
+    let hoverWant = -1;
+    const hoverLit = [0, 0, 0];
+    /** the banners' wind phase, counted up by its speed (a gust speeds it up smoothly — time ×
+     *  speed would leap through many waves the moment the speed changes) */
+    const flagPhase = [0, 0, 0];
     function draw(): void {
-        if (ready < 5 || gl!.isContextLost()) return;
+        if (ready < READY || gl!.isContextLost()) return;
         size();
         const t = now();
         // ease the camera's turn toward the pointer and the lantern
@@ -423,7 +459,7 @@ export function createMenuScene(
         look.lamp += ((pointer.inside ? 1 : 0) - look.lamp) * (1 - Math.exp(-dt * 3));
         const drift = camAt(t);
         // looking right shows a little more of what's right: the near land slides left
-        const cam: [number, number] = [drift[0] - look.x * LOOK[0], drift[1] - look.y * LOOK[1]];
+        const cam: [number, number] = PARALLAX ? [drift[0] - look.x * LOOK[0], drift[1] - look.y * LOOK[1]] : [0, 0];
         // pass 1: the fog, into its texture
         gl!.bindFramebuffer(gl!.FRAMEBUFFER, fbo);
         gl!.viewport(0, 0, fogW, fogH);
@@ -491,6 +527,16 @@ export function createMenuScene(
         gl!.uniform2f(compU.airOn, airOn[0], airOn[1]);
         gl!.uniform4fv(compU.fire, fireData);
         gl!.uniform3fv(compU.win, winData);
+        // a site comes up in ~0.15 s, goes down in ~0.3 s
+        for (let i = 0; i < 3; i++) {
+            const want = i === hoverWant ? 1 : 0;
+            hoverLit[i]! += (want - hoverLit[i]!) * (1 - Math.exp(-dt * (want ? 14 : 7)));
+        }
+        gl!.uniform3f(compU.hover, hoverLit[0]!, hoverLit[1]!, hoverLit[2]!);
+        flagPhase[0]! += dt * (2.2 + 1.4 * hoverLit[0]!);
+        flagPhase[1]! += dt * (2.2 + 1.4 * hoverLit[1]!);
+        flagPhase[2]! += dt * (3.4 + 1.6 * hoverLit[0]!);
+        gl!.uniform3f(compU.flagPhase, flagPhase[0]! % 6283.19, flagPhase[1]! % 6283.19, flagPhase[2]! % 6283.19);
         gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     }
     const loop = () => {
@@ -505,8 +551,45 @@ export function createMenuScene(
     document.addEventListener('visibilitychange', start);
     new ResizeObserver(() => draw()).observe(canvas);
 
+    /** canvas uv → client px */
+    const fromCanvas = (cx: number, cy: number) => {
+        const r = canvas.getBoundingClientRect();
+        if (r.width <= 0) return null;
+        return { x: r.left + cx * r.width, y: r.top + cy * r.height };
+    };
+    /** image uv → canvas uv (toImage backwards) */
+    const fromImage = (ix: number, iy: number): [number, number] => {
+        const ca = canvas.width / Math.max(1, canvas.height);
+        let x = 0.5 + (ix - 0.5) / 0.975;
+        let y = 0.5 + (iy - 0.5) / 0.975;
+        if (ca > IMG_ASPECT) y = 0.5 + (y - 0.5) / (IMG_ASPECT / ca);
+        else x = 0.5 + (x - 0.5) / (ca / IMG_ASPECT);
+        return [x, y];
+    };
     return {
         el: canvas,
+        toPainting(clientX: number, clientY: number) {
+            const c = toCanvas(clientX, clientY);
+            if (!c) return null;
+            const [ix, iy] = toImage(c[0], c[1]);
+            // back out of the camera's shift (as the shader's parallax)
+            let px = ix;
+            let py = iy;
+            for (let k = 0; k < 4; k++) {
+                const d = sample(depthPx, px, py, 0, 0.5);
+                px = ix - lastCam[0] * (d - 0.5);
+                py = iy - lastCam[1] * (d - 0.5);
+            }
+            return [px, py];
+        },
+        toClient(u: number, v: number) {
+            const d = sample(depthPx, u, v, 0, 0.5);
+            const [cx, cy] = fromImage(u + lastCam[0] * (d - 0.5), v + lastCam[1] * (d - 0.5));
+            return fromCanvas(cx, cy);
+        },
+        setHover(i: number) {
+            hoverWant = i;
+        },
         setLive(on: boolean) {
             if (on && !live) shownAt = now();
             live = on;

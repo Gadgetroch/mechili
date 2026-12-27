@@ -80,6 +80,8 @@ ${chatFloatStyles(u, pc, ec)}
 .mechili-menu-backdrop .m-backdrop-painted.is-off { opacity: 0; }
 /* the live version moves by its parallax camera instead of the zoom */
 .mechili-menu-backdrop.has-fog .m-backdrop-img { animation: none; }
+/* the menu sites in use (ui/menuSites.ts): the labels stand beside them, so the zoom rests */
+.mechili-menu-backdrop.has-sites .m-backdrop-img { animation: none; }
 /* (the live picture sits 2.5% in — menuScene.ts toImage — the painted one fades out matching it) */
 .mechili-menu-backdrop.has-fog .m-backdrop-painted { transform: scale(1.0256); }
 @keyframes m-mist-breathe {
@@ -1727,9 +1729,10 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
    generous, so a chip without an avatar just sits a little higher. */
 /* bottom-right corner: the loadout button over the username, one column, same width */
 .mechili-corner-stack {
+    /* the player's chip, top left of the menu (the version sits bottom right) */
     position: absolute;
-    inset-inline-end: calc(16px + env(safe-area-inset-right));
-    bottom: calc(14px + env(safe-area-inset-bottom));
+    inset-inline-start: calc(16px + env(safe-area-inset-left));
+    top: calc(12px + env(safe-area-inset-top));
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -1759,6 +1762,54 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
     pointer-events: none;
 }
 .mechili-menu-chrome > * { pointer-events: auto; }
+/* the main menu as places in the painting (ui/menuSites.ts): a wooden sign over each; the
+   panel's own buttons give way meanwhile (.m-sited) */
+.mechili-menu-chrome > .m-sites {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 29;
+}
+.m-sites.is-off { visibility: hidden; }
+.mechili-menu.m-sited { visibility: hidden; pointer-events: none; }
+html.m-site-pointing { cursor: pointer; }
+.m-site-sign {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: auto;
+    padding: 9px 18px 10px;
+    white-space: nowrap;
+    font-family: inherit;
+    font-size: 17px;
+    font-weight: bold;
+    letter-spacing: 1.5px;
+    color: ${u.cream};
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    background:
+        repeating-linear-gradient(1.5deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 4px),
+        linear-gradient(180deg, #5a4029 0%, #3b2a1c 55%, #24180e 100%);
+    border: 1.5px solid #6b5536;
+    border-radius: 4px;
+    box-shadow:
+        0 4px 14px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 230, 180, 0.16),
+        inset 0 -2px 4px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+    transition: color 0.16s ease, border-color 0.16s ease, box-shadow 0.2s ease, translate 0.16s ease;
+}
+.m-site-sign.is-hover,
+.m-site-sign:focus-visible {
+    outline: none;
+    color: ${u.brassLight};
+    border-color: ${u.brassLight};
+    translate: 0 -2px;
+    box-shadow:
+        0 6px 20px rgba(0, 0, 0, 0.55),
+        0 0 18px rgba(255, 190, 90, 0.45),
+        inset 0 1px 0 rgba(255, 230, 180, 0.2);
+}
+.m-site-sign:active { translate: 0 0; }
 
 /* Menu chrome: door (Electron quit) + settings gear — inline-end follows reading dir */
 .mechili-corner-actions {
@@ -2213,7 +2264,7 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
 .mechili-suggest-btn {
     position: absolute;
     /* under the version line */
-    top: calc(38px + env(safe-area-inset-top));
+    top: calc(68px + env(safe-area-inset-top)); /* under the player's chip */
     inset-inline-start: calc(16px + env(safe-area-inset-left));
     padding: 8px 14px;
     background: ${u.panelBgDark};
@@ -2241,7 +2292,7 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
         position: absolute;
         inset-inline-start: calc(16px + env(safe-area-inset-left));
         /* top left under the version line, where the corner button stands on smaller windows */
-        top: calc(38px + env(safe-area-inset-top));
+        top: calc(68px + env(safe-area-inset-top)); /* under the player's chip */
         width: 300px;
         z-index: 30;
     }
@@ -2300,17 +2351,17 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
     text-decoration: none;
     z-index: 30;
 }
-/* the version, top left (the feedback dock / chip under it) */
+/* the version, bottom right; the player chip top left (the feedback dock / chip under that) */
 .mechili-version-tag {
     position: absolute;
-    inset-inline-start: calc(16px + env(safe-area-inset-left));
-    top: calc(12px + env(safe-area-inset-top));
-    color: ${u.brassLight};
-    font-size: 14px;
-    font-weight: bold;
-    letter-spacing: 0.6px;
-    /* over the bright sky of the menu scene: a dark halo keeps it legible */
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.8);
+    inset-inline-end: calc(16px + env(safe-area-inset-right));
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    color: ${u.cream};
+    opacity: 0.92;
+    font-size: 12px;
+    letter-spacing: 0.4px;
+    /* as the links bottom left: light with a dark halo */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 0, 0, 0.5);
     pointer-events: none;
     user-select: none;
     z-index: 30;
@@ -2331,7 +2382,15 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
     z-index: 40;
 }
 /* the About window's pages beside the version: quiet links (a touch screen: the menu's button) */
-.mechili-version { display: flex; align-items: baseline; gap: 14px; }
+/* (the links bottom left: light text with a dark halo — legible on the painting and on snow) */
+.mechili-version {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    color: ${u.cream};
+    opacity: 0.92;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 0, 0, 0.5);
+}
 .mechili-version .mv-link {
     padding: 0;
     border: none;

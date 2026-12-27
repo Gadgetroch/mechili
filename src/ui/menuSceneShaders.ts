@@ -64,8 +64,38 @@ uniform sampler2D uData;   // B: the castle (lit by the fires)
 uniform vec4 uAcid[6];     // as the fog pass: poisoned air
 uniform vec4 uGold[6];     // …and golden air (the same spreading, its own look)
 uniform vec2 uAirOn;       // is there any: x golden, y poisoned (skips the work when not)
-uniform vec4 uFire[6];     // fires on the towers: xy painting uv, z strength (0 … 1), w size
+uniform vec4 uFire[7];     // fires on the towers (and last the camp fire): xy painting uv, z strength (0 … 1), w size
 uniform vec3 uWin[14];     // the castle's windows: xy painting uv, z how lit (0 … 1)
+uniform sampler2D uUnder;  // the painting as it was before the sites were painted in (the land under them, for the snow)
+uniform sampler2D uSites;  // the menu's sites (menu-sites.png): R camp, G tournament, B training yard
+uniform vec3 uHover;       // how lit each site is (the pointer on it or its label, eased)
+uniform vec4 uFlagH[5];    // banners hanging from a crossbar (painting uv x0 y0 x1 y1): the camp's 3, the tournament's 2
+uniform vec4 uFlagP[3];    // the camp's pennants, flying from a pole on their left
+uniform vec3 uFlagPhase;   // the wind's phase (radians, counted up per frame): x the camp's banners, y the tournament's, z the pennants
+// a banner in the wind: how far the painting under it shifts (painting uv)
+vec2 flagWave(vec2 s) {
+    vec2 off = vec2(0.0);
+    vec2 m = vec2(4.0 / 1920.0, 4.0 / 1072.0);
+    for (int f = 0; f < 5; f++) {
+        vec4 r = uFlagH[f];
+        if (s.x < r.x - m.x || s.x > r.z + m.x || s.y < r.y || s.y > r.w + m.y) continue;
+        float k = (s.y - r.y) / (r.w - r.y);                      // 0 at the bar, 1 at the tip
+        float side = smoothstep(r.x - m.x, r.x, s.x) * smoothstep(r.z + m.x, r.z, s.x);
+        float gust = f < 3 ? uHover.x : uHover.y;
+        float amp = (1.3 + 2.2 * gust) / 1920.0;
+        float ph = float(f) * 1.9;
+        off.x += sin((f < 3 ? uFlagPhase.x : uFlagPhase.y) - k * 4.5 + ph) * amp * k * side * smoothstep(r.w + m.y, r.w, s.y);
+    }
+    for (int f = 0; f < 3; f++) {
+        vec4 r = uFlagP[f];
+        if (s.x < r.x || s.x > r.z + m.x || s.y < r.y - m.y || s.y > r.w + m.y) continue;
+        float k = (s.x - r.x) / (r.z - r.x);                      // 0 at the pole, 1 at the tip
+        float side = smoothstep(r.y - m.y, r.y, s.y) * smoothstep(r.w + m.y, r.w, s.y);
+        float amp = (1.2 + 1.8 * uHover.x) / 1072.0;
+        off.y += sin(uFlagPhase.z - k * 6.0 + float(f) * 2.3) * amp * k * side * smoothstep(r.z + m.x, r.z, s.x);
+    }
+    return off;
+}
 float hash1(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -105,7 +135,7 @@ float flashLight(float a) {
 }
 void main() {
     vec2 s = parallax(toImage(vUv));
-    vec3 col = texture2D(uBase, s).rgb;
+    vec3 col = texture2D(uBase, s + flagWave(s)).rgb;
     vec4 fog = texture2D(uFog, vec2(vUv.x, 1.0 - vUv.y));
     if (uFlash.z > 0.5) {
         float f = flashLight(uFlash.y);
@@ -164,16 +194,24 @@ void main() {
         }
     }
     if (level * onRidge > 0.002) {
+        // a menu site's objects (the training yard on the ridge) stand on the land: the land is
+        // snowed as it was painted before them (uUnder — without their painted shadows and rims,
+        // which would show through as halos), and they go back over it with a cap of snow
+        vec3 so = texture2D(uSites, s).rgb;
+        float obj = max(so.r, max(so.g, so.b));
+        float objA = smoothstep(0.2, 0.8, obj);
+        vec3 objCol = col;
+        col = mix(col, texture2D(uUnder, s).rgb, onRidge * smoothstep(0.0, 0.25, level));
         float lum = lumOf(col);
         // the painting's light as height: what faces up is lighter than what lies just below it
         // (measured on a softened look — in painting uv, so it doesn't follow single pixels)
         float e1 = 0.004;
         float e2 = 0.009;
         float hx = 0.003;
-        float here = (lum + lumOf(texture2D(uBase, s + vec2(hx, 0.0)).rgb) + lumOf(texture2D(uBase, s - vec2(hx, 0.0)).rgb)) / 3.0;
-        float b1 = lumOf(texture2D(uBase, s + vec2(0.0, e1)).rgb);
-        float b2 = lumOf(texture2D(uBase, s + vec2(0.0, e2)).rgb);
-        float a2 = lumOf(texture2D(uBase, s - vec2(0.0, e2)).rgb);
+        float here = (lum + lumOf(texture2D(uUnder, s + vec2(hx, 0.0)).rgb) + lumOf(texture2D(uUnder, s - vec2(hx, 0.0)).rgb)) / 3.0;
+        float b1 = lumOf(texture2D(uUnder, s + vec2(0.0, e1)).rgb);
+        float b2 = lumOf(texture2D(uUnder, s + vec2(0.0, e2)).rgb);
+        float a2 = lumOf(texture2D(uUnder, s - vec2(0.0, e2)).rgb);
         float up = clamp(0.45 + (here - b1) * 6.0 + (here - b2) * 4.0 + (here - 0.16) * 2.5 - max(a2 - here, 0.0) * 2.5, 0.0, 1.0);
         // the crest: near the ridge's top edge (little ridge just above)
         float crest = 1.0 - texture2D(uFront, s - vec2(0.0, 0.025)).r;
@@ -195,6 +233,14 @@ void main() {
         vec2 gp = floor(s * asp2 * 700.0);
         float g = step(0.996, hash1(gp + floor(uTime * 2.0 + hash1(gp) * 10.0)));
         col += vec3(1.0, 0.95, 0.88) * g * smoothstep(0.6, 1.0, amount) * up * 0.35;
+        // the objects back over it: a thin cap along their tops (where they begin, seen from above)
+        if (objA > 0.001) {
+            vec3 sa = texture2D(uSites, s - vec2(0.0, 2.5 / 1072.0)).rgb;
+            float cap = clamp((obj - max(sa.r, max(sa.g, sa.b))) * 2.2, 0.0, 1.0) * smoothstep(0.15, 0.6, level);
+            float ol = lumOf(objCol);
+            vec3 capCol = mix(shade, lit, clamp(ol * 2.4 + 0.5, 0.0, 1.0)) * (0.74 + 1.1 * max(ol, 0.3));
+            col = mix(col, mix(objCol, capCol, cap * 0.9), objA);
+        }
     }
     col += vec3(0.95, 0.97, 1.0) * clamp(flakes, 0.0, 1.0) * 0.8;
 
@@ -273,7 +319,7 @@ void main() {
         col += vec3(1.0, 0.55, 0.2) * halo * w.z * fl * 0.22;
     }
     // fires on the towers: flames (growing up from embers when lit), rising sparks, their light
-    for (int f = 0; f < 6; f++) {
+    for (int f = 0; f < 7; f++) {
         vec4 F = uFire[f];
         if (F.z <= 0.0) continue;
         float I = F.z;
@@ -309,6 +355,22 @@ void main() {
             col += vec3(1.0, 0.62, 0.22) * exp(-dot(sd, sd) / 0.0000025) * (1.0 - ph) * I * 1.4;
         }
     }
+    // the menu's sites: the mist thins over them (they stay legible), and the one pointed at
+    // lights up warm, as if a torch came near, with a glowing rim
+    vec3 site = texture2D(uSites, s).rgb;
+    float onSite = max(site.r, max(site.g, site.b));
+    if (onSite > 0.002) {
+        float lit = dot(site, uHover);
+        fog *= 1.0 - onSite * (0.35 + 0.5 * lit / max(onSite, 0.001));
+        if (lit > 0.002) {
+            vec2 px = 1.6 / vec2(1920.0, 1072.0);
+            vec3 around = texture2D(uSites, s + vec2(px.x, 0.0)).rgb + texture2D(uSites, s - vec2(px.x, 0.0)).rgb
+                + texture2D(uSites, s + vec2(0.0, px.y)).rgb + texture2D(uSites, s - vec2(0.0, px.y)).rgb;
+            float rim = clamp(abs(dot(around * 0.25 - site, uHover)) * 3.0, 0.0, 1.0);
+            col = mix(col, col * vec3(1.32, 1.2, 1.02) + vec3(0.06, 0.035, 0.0), lit);
+            col += vec3(1.0, 0.78, 0.4) * rim * 0.45;
+        }
+    }
     gl_FragColor = vec4(col * (1.0 - fog.a) + fog.rgb, 1.0);
 }`;
 
@@ -327,7 +389,7 @@ uniform vec4 uAcid[6];     // poisoned air: xy painting uv, z age s (< 0: none),
 uniform vec4 uGold[6];     // golden air, the same
 uniform vec2 uAirOn;       // is there any: x golden, y poisoned
 uniform vec4 uPuff[12];    // fog made by a click: xy painting uv, z age s (< 0: none), w the depth there
-uniform vec4 uFire[6];     // fires on the towers: xy painting uv, z strength (0 … 1), w size
+uniform vec4 uFire[7];     // fires on the towers (and last the camp fire): xy painting uv, z strength (0 … 1), w size
 uniform vec3 uLamp;        // the pointer's lantern: xy canvas uv, z strength
 uniform sampler2D uDepth;  // 0 far … 1 near
 uniform vec2 uCam;         // the parallax camera's offset (image uv per unit of depth)
@@ -508,7 +570,7 @@ void main() {
         acc.rgb = mix(acc.rgb, fl * vec3(0.78, 1.12, 0.42) + ACID_MIST * 0.08 * acc.a, poison * 0.75);
     }
     // the fires' smoke: plumes leaning off with the wind, lit orange at their foot
-    for (int f = 0; f < 6; f++) {
+    for (int f = 0; f < 7; f++) {
         vec4 F = uFire[f];
         if (F.z <= 0.0) continue;
         float sz = F.w;

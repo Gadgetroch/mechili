@@ -79,6 +79,7 @@ import { getAvatarDataUrl, setSteamAvatarDataUrl, wireAvatar } from './game/avat
 import { activeLoadout, normalizeLoadout, randomLoadout } from './game/loadouts';
 import { createLoadoutPanel } from './ui/loadoutPanel';
 import { animateMenuSwap, createMenuBackdrop, playMenuArrival, prefersReducedMotion } from './ui/menuMotion';
+import { createMenuSites } from './ui/menuSites';
 import {
     SETTINGS_SAV_EXCLUDE,
     USER_AVATAR_STEAM_KEY,
@@ -396,6 +397,9 @@ const menuBackdrop = createMenuBackdrop(menuBgUrl(), {
     dataUrl: assetUrl('ui/menu-fog.png'),
     frontUrl: assetUrl('ui/menu-fog-front.png'),
     depthUrl: assetUrl('ui/menu-depth.png'),
+    sitesUrl: assetUrl('ui/menu-sites.png'),
+    sitesAreaUrl: assetUrl('ui/menu-sites-area.png'),
+    underUrl: assetUrl('ui/menu-bg-under.webp'),
 });
 wrapper.appendChild(menuBackdrop.el);
 
@@ -462,7 +466,7 @@ menuChromeEl.className = 'mechili-menu-chrome';
 menuChromeEl.style.display = 'none';
 wrapper.appendChild(menuChromeEl);
 
-// the version, top left of the menu
+// the version, bottom right of the menu
 const versionEl = document.createElement('div');
 versionEl.className = 'mechili-version-tag';
 versionEl.textContent = `v${__APP_VERSION__}`;
@@ -1212,8 +1216,8 @@ const usernameTextEl = document.createElement('span');
 usernameTextEl.className = 'u-name';
 usernameEl.append(usernameAvatarEl, usernameTextEl);
 
-// The route to the loadout screen (the only one): above the username chip in the
-// menu's corner, wearing the same chip styling.
+// The loadout screen opens from the profile dialog (the username chip) — this button
+// isn't shown any more; it still holds the route and its label.
 const loadoutCornerEl = document.createElement('button');
 loadoutCornerEl.className = 'mechili-username mechili-loadout-btn';
 loadoutCornerEl.type = 'button';
@@ -1229,7 +1233,7 @@ loadoutCornerEl.addEventListener('click', () => {
 const cornerStackEl = document.createElement('div');
 cornerStackEl.className = 'mechili-corner-stack';
 cornerStackEl.style.zIndex = '30';
-cornerStackEl.append(loadoutCornerEl, usernameEl);
+cornerStackEl.append(usernameEl);
 menuChromeEl.appendChild(cornerStackEl);
 
 // Top-right menu chrome: door (Electron quit) + settings gear.
@@ -1440,6 +1444,7 @@ function setMenuChromeVisible(visible: boolean): void {
     playtestEl.style.display = visible && isPlaytest ? '' : 'none';
     // Door only in Electron.
     exitDesktopEl.style.display = visible && isElectron() ? '' : 'none';
+    syncMenuSites();
     if (visible) {
         ensureMenuGamepadCursor();
         scheduleLayoutTitle();
@@ -1736,6 +1741,22 @@ const menuViews: Record<MenuViewId, HTMLElement> = {
     session: sessionEl,
 };
 let currentMenuView: MenuViewId = 'main';
+/** the main menu's buttons as places in the painting (camp, tournament, training yard) */
+const menuSites = createMenuSites({
+    container: menuChromeEl,
+    backdrop: menuBackdrop,
+    t,
+    onPick: (mode) => {
+        audio.unlock();
+        menu.querySelector<HTMLButtonElement>(`.m-main [data-mode="${mode}"]`)?.click();
+    },
+    // the panel's own buttons give way while the places stand in for them
+    onActive: (on) => menu.classList.toggle('m-sited', on),
+});
+/** the sites only on the main menu's first screen, while the menu shows */
+function syncMenuSites(): void {
+    menuSites.setWanted(menuChromeVisible && currentMenuView === 'main');
+}
 let statusClearTimer: ReturnType<typeof setTimeout> | null = null;
 /**
  * The room this client is hosting, if any — cleared when leaving session
@@ -1818,6 +1839,7 @@ function showMenuView(view: MenuViewId, opts?: { quiet?: boolean }): void {
     }
     // the docked feedback only beside the main menu's first screen
     if (swapping) animateMenuSwap(menu, menuViews[view], fromHeight);
+    syncMenuSites();
     scheduleLayoutTitle();
     if (!opts?.quiet && view !== prev && menuChromeVisible) {
         audio.unlock();
@@ -1947,6 +1969,7 @@ initProfileEditor({
     usernameTextEl,
     isMenuBusy: () => started || !!pending,
     watchReplay: startReplayWatch,
+    openLoadout: () => loadoutCornerEl.click(),
 });
 refreshUsernameLabel();
 void refreshOpenProfile();
@@ -2114,6 +2137,7 @@ function setRoomsListHeading(scope: 'LAN' | 'Steam' | 'Web'): void {
 paintMenuChrome();
 onLanguageChange(() => {
     paintMenuChrome();
+    menuSites.relabel();
     if (roomPollActive) void refreshRoomList();
 });
 
@@ -2613,6 +2637,7 @@ function startGame(
     // with logo-only before `new Game()` — otherwise the main thread freezes
     // on the last menu frame and the cinematic never covers the hitch.
     menuChromeEl.remove();
+    menuSites.setWanted(false);
     playMatchMusic();
 
     if (star?.role === 'guest' && !resume?.local) {

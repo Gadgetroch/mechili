@@ -3692,10 +3692,13 @@ const RAW = import.meta.glob(
         '../../assets/ui/loadout-yard.webp',
         '../../assets/ui/logo.webp',
         '../../assets/ui/menu-bg-clear.webp',
+        '../../assets/ui/menu-bg-under.webp',
         '../../assets/ui/menu-bg.webp',
         '../../assets/ui/menu-depth.png',
         '../../assets/ui/menu-fog-front.png',
         '../../assets/ui/menu-fog.png',
+        '../../assets/ui/menu-sites-area.png',
+        '../../assets/ui/menu-sites.png',
     ],
     { query: '?url', import: 'default', eager: true },
 ) as Record<string, string>;

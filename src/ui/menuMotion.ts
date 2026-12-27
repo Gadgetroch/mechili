@@ -119,10 +119,28 @@ export function playMenuArrival(chrome: HTMLElement, view: HTMLElement): void {
  * anywhere else — or without WebGL — the painting keeps its painted mist. Runs
  * only while the menu shows (`setLive`), so a match never pays for it.
  */
+export interface MenuBackdrop {
+    el: HTMLElement;
+    setLive(live: boolean): void;
+    /** the menu sites are in use (menuSites.ts): clicks on them aren't the scene's, the slow
+     *  zoom rests (the labels stand still beside them) */
+    setSitesOn(on: boolean): void;
+    /** the site (0 camp, 1 tournament, 2 training yard) under a client point, −1: none */
+    siteAt(clientX: number, clientY: number): number;
+    /** a painting point (uv, y down) where it shows now, client px */
+    toClient(u: number, v: number): { x: number; y: number } | null;
+    /** light up a site (the live scene only; −1: none) */
+    setHover(i: number): void;
+}
+
+/** the painting's size (all its data images share its shape) */
+const PAINT_W = 1920;
+const PAINT_H = 1072;
+
 export function createMenuBackdrop(
     url: string,
-    fogAssets?: { clearUrl: string; dataUrl: string; frontUrl: string; depthUrl: string },
-): { el: HTMLElement; setLive(live: boolean): void } {
+    fogAssets?: { clearUrl: string; dataUrl: string; frontUrl: string; depthUrl: string; sitesUrl: string; sitesAreaUrl: string; underUrl: string },
+): MenuBackdrop {
     const el = document.createElement('div');
     el.className = 'mechili-menu-backdrop';
     const img = document.createElement('div');
@@ -139,7 +157,7 @@ export function createMenuBackdrop(
         const want = !!fogAssets && !fogFailed && uiFxLevel() === 'high';
         if (want && !fog) {
             fog = createMenuScene(
-                { base: fogAssets!.clearUrl, data: fogAssets!.dataUrl, front: fogAssets!.frontUrl, depth: fogAssets!.depthUrl },
+                { base: fogAssets!.clearUrl, data: fogAssets!.dataUrl, front: fogAssets!.frontUrl, depth: fogAssets!.depthUrl, sites: fogAssets!.sitesUrl, under: fogAssets!.underUrl },
                 // its first frame is drawn: the painted version may go
                 () => {
                     fogShown = true;
@@ -153,6 +171,7 @@ export function createMenuBackdrop(
                     fogShown = false;
                     syncFog();
                 },
+                (x, y) => sitesOn && api.siteAt(x, y) >= 0,
             );
             if (!fog) {
                 fogFailed = true;
@@ -175,7 +194,40 @@ export function createMenuBackdrop(
     if (typeof matchMedia === 'function') {
         matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', syncFog);
     }
-    return {
+    // the sites' pointer areas (menu-sites-area.png: grey 85 / 170 / 255 = site 0 / 1 / 2)
+    let sitesOn = false;
+    let area: { px: Uint8ClampedArray; w: number; h: number } | null = null;
+    if (fogAssets) {
+        const im = new Image();
+        im.src = fogAssets.sitesAreaUrl;
+        im.decode().then(
+            () => {
+                const c = document.createElement('canvas');
+                c.width = im.naturalWidth;
+                c.height = im.naturalHeight;
+                const g = c.getContext('2d', { willReadFrequently: true });
+                if (!g) return;
+                g.drawImage(im, 0, 0);
+                area = { px: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+            },
+            () => console.warn('[menuBackdrop] site areas failed'),
+        );
+    }
+    /** the site whose area holds this painting point, −1: none */
+    const siteOf = (u: number, v: number) => {
+        if (!area || u < 0 || v < 0 || u >= 1 || v >= 1) return -1;
+        const g = area.px[(Math.floor(v * area.h) * area.w + Math.floor(u * area.w)) * 4]!;
+        return g > 40 ? Math.round(g / 85) - 1 : -1;
+    };
+    /** the painted backdrop: where the painting lies (background cover in the zooming layer) */
+    const coverRect = () => {
+        const r = img.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        const k = Math.max(r.width / PAINT_W, r.height / PAINT_H);
+        return { x: r.left + (r.width - PAINT_W * k) / 2, y: r.top + (r.height - PAINT_H * k) / 2, w: PAINT_W * k, h: PAINT_H * k };
+    };
+    const liveScene = () => (fog && fogShown ? fog : null);
+    const api: MenuBackdrop = {
         el,
         setLive(on: boolean) {
             live = on;
@@ -183,5 +235,29 @@ export function createMenuBackdrop(
             if (on) stopEndWeather();
             syncFog();
         },
+        setSitesOn(on: boolean) {
+            sitesOn = on;
+            el.classList.toggle('has-sites', on);
+            if (!on) fog?.setHover(-1);
+        },
+        siteAt(clientX: number, clientY: number) {
+            const scene = liveScene();
+            if (scene) {
+                const p = scene.toPainting(clientX, clientY);
+                return p ? siteOf(p[0], p[1]) : -1;
+            }
+            const r = coverRect();
+            return r ? siteOf((clientX - r.x) / r.w, (clientY - r.y) / r.h) : -1;
+        },
+        toClient(u: number, v: number) {
+            const scene = liveScene();
+            if (scene) return scene.toClient(u, v);
+            const r = coverRect();
+            return r ? { x: r.x + u * r.w, y: r.y + v * r.h } : null;
+        },
+        setHover(i: number) {
+            fog?.setHover(i);
+        },
     };
+    return api;
 }
