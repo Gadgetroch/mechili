@@ -5641,7 +5641,7 @@ export class Game {
             const added = this.placement.allUnits().filter((u) => !before.has(u.id));
             this.landPacks(added, true);
             // what was just bought comes selected (its panel open), not on the cursor —
-            // walls and gates excepted: the next one rides the cursor at once (Placement)
+            // walls excepted: a drawn line selects its pieces itself (Placement.finishWallLine)
             const bought = added.length === 1 ? added[0]! : null;
             if (bought && !bought.type.wall && stamped.batch === undefined) this.placement.selectUnit(bought);
         }

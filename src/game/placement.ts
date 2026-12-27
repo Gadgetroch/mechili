@@ -1399,8 +1399,19 @@ export class PlacementController {
             })),
         );
         this.lastWallLine = pieces.map((p) => ({ anchor: p.anchor, rotated: p.rotated }));
-        // the wall stays in hand while another is affordable
-        if (this.pendingType === type && !this.canBuyAnother?.(type)) this.cancelPlacing();
+        // what was just built comes selected, its panel open (as a bought tower): the wall
+        // leaves the hand, the drawn pieces are the selection (one on its own, more a group)
+        const built = this.lastWallLine.flatMap((p) => {
+            const u = this.standingWall(p.anchor, p.rotated);
+            return u && this.selectableOwn(u) ? [u] : [];
+        });
+        if (built.length === 0) {
+            // nothing came of it (refused): the wall stays in hand while another is affordable
+            if (this.pendingType === type && !this.canBuyAnother?.(type)) this.cancelPlacing();
+            return;
+        }
+        this.cancelPlacing();
+        this.setSelection(built, false);
     }
 
     /** R with a wall in hand: the fronts to the other side — of the line being drawn, else of the one just built and the next */
