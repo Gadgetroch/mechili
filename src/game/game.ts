@@ -13516,10 +13516,10 @@ export class Game {
                         noStick: !!a.unit.type.wall?.gate,
                         // skinned units: ride the bone under the hit (death clips carry it)
                         // (a ballista bolt asks for the body only — GPU-skinned models know theirs)
-                        boneAt: (world, coreSeat, coreOnly, shield) => {
+                        boneAt: (world, coreSeat, coreOnly, shield, ray) => {
                             const skin = a.mesh.userData.instancedSkin ? instancedSkinOf(a.unit.type.modelId ?? a.unit.type.id) : null;
                             return skin
-                                ? instancedSkinBoneAt(a.mesh, world, skin, coreSeat, coreOnly, shield ? skin.shieldBone : undefined)
+                                ? instancedSkinBoneAt(a.mesh, world, skin, coreSeat, coreOnly, shield ? skin.shieldBone : undefined, ray)
                                 : stuckBoltBoneAt(stuckBoltAttachOf(a.mesh), world);
                         },
                     };

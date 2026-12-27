@@ -1260,6 +1260,8 @@ const _best = new Vector3();
 const _skin = new Matrix4();
 /** at most this many vertices are tested per hit */
 const PICK_SAMPLES = 1500;
+/** a shaft's line within this share of the shield's size of one of its vertices crosses its face */
+const SHIELD_RAY_TOL = 0.3;
 
 /**
  * The bone a stuck arrow should ride on a GPU-skinned mech: the dominant bone of
@@ -1290,6 +1292,54 @@ function boneOnlyVertices(skin: InstancedSkinData, bone: number): Uint32Array {
     return list;
 }
 
+const _shieldPts = new WeakMap<InstancedSkinData, Float32Array>();
+const _rel = new Vector3();
+/**
+ * Where a shaft flying along `ray` (through `worldPoint`, where it struck) crosses the shield
+ * (InstancedSkinData.shieldBone, posed now): a vertex of its face near the line, picked at
+ * random among those close to it so shafts spread over the face. Its world position goes to
+ * `out`. False when the line passes clear of the shield. Render-only (Math.random is fine).
+ */
+function shieldOnRay(proxy: Object3D, skin: InstancedSkinData, s: SkinAnimState, worldPoint: Vector3, ray: Vector3, out: Vector3): boolean {
+    const list = boneOnlyVertices(skin, skin.shieldBone!);
+    if (list.length < 8) return false;
+    const pos = skin.geometry.getAttribute('position');
+    let pts = _shieldPts.get(skin);
+    if (!pts) _shieldPts.set(skin, (pts = new Float32Array(list.length * 3)));
+    boneNow(skin, s, skin.shieldBone!, _skin);
+    _skin.premultiply(proxy.matrixWorld);
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let j = 0; j < list.length; j++) {
+        _v.fromBufferAttribute(pos, list[j]!).applyMatrix4(_skin);
+        pts[j * 3] = _v.x; pts[j * 3 + 1] = _v.y; pts[j * 3 + 2] = _v.z;
+        minX = Math.min(minX, _v.x); minY = Math.min(minY, _v.y); minZ = Math.min(minZ, _v.z);
+        maxX = Math.max(maxX, _v.x); maxY = Math.max(maxY, _v.y); maxZ = Math.max(maxZ, _v.z);
+    }
+    const size = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+    // the line may pass this far from a vertex and still count as crossing the face
+    const tol = size * SHIELD_RAY_TOL;
+    // the nearest crossing along the line (the front face), then everything about that deep
+    let front = Infinity;
+    for (let j = 0; j < list.length; j++) {
+        _rel.set(pts[j * 3]! - worldPoint.x, pts[j * 3 + 1]! - worldPoint.y, pts[j * 3 + 2]! - worldPoint.z);
+        const along = _rel.dot(ray);
+        if (along > size * 0.5) continue; // behind where it struck
+        if (_rel.addScaledVector(ray, -along).lengthSq() < tol * tol) front = Math.min(front, along);
+    }
+    if (front === Infinity) return false;
+    let n = 0, pick = -1;
+    for (let j = 0; j < list.length; j++) {
+        _rel.set(pts[j * 3]! - worldPoint.x, pts[j * 3 + 1]! - worldPoint.y, pts[j * 3 + 2]! - worldPoint.z);
+        const along = _rel.dot(ray);
+        if (along > front + size * 0.12) continue;
+        if (_rel.addScaledVector(ray, -along).lengthSq() >= tol * tol) continue;
+        // reservoir pick: each candidate equally likely
+        if (Math.random() * ++n < 1) pick = j;
+    }
+    out.set(pts[pick * 3]!, pts[pick * 3 + 1]!, pts[pick * 3 + 2]!);
+    return true;
+}
+
 export function instancedSkinBoneAt(
     proxy: Object3D,
     worldPoint: Vector3,
@@ -1299,6 +1349,8 @@ export function instancedSkinBoneAt(
     coreOnly = true,
     /** only what this bone alone carries (a shield welded on it) */
     onlyBone?: number,
+    /** the shaft's flight (unit vector): a shield (shieldBone) whose face the line crosses catches it */
+    ray?: Vector3,
 ): Object3D | null {
     if (!proxy.userData.instancedSkin) return null;
     const s = stateOf(proxy);
@@ -1307,6 +1359,10 @@ export function instancedSkinBoneAt(
     const wts = skin.geometry.getAttribute('skinWeight');
     if (!pos || !idx || !wts) return null;
     proxy.updateMatrixWorld(true);
+    if (ray && coreSeat && skin.shieldBone !== undefined) {
+        const hit = shieldOnRay(proxy, skin, s, worldPoint, ray, coreSeat);
+        if (hit) return boneFollower(proxy, skin, s, skin.shieldBone);
+    }
     const core = coreSeat && coreOnly ? skin.coreVertex : undefined;
     const step = Math.max(1, Math.floor(pos.count / PICK_SAMPLES));
     let bestD = Infinity;
@@ -1342,6 +1398,11 @@ export function instancedSkinBoneAt(
             bone = idx.getComponent(bestI, k);
         }
     }
+    return boneFollower(proxy, skin, s, bone);
+}
+
+/** an object riding bone `bone` of this proxy, made once per bone */
+function boneFollower(proxy: Object3D, skin: InstancedSkinData, s: SkinAnimState, bone: number): Object3D {
     const byBone = (proxy.userData.skinBones ??= {}) as Record<number, Object3D>;
     let f = byBone[bone];
     if (!f) {
