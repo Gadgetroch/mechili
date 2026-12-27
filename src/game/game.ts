@@ -13652,7 +13652,7 @@ export class Game {
                 this.fireFx.updateBurningActors(gameDt, this.sim.actors, this.sim.elapsed);
                 updateFrostSun(this.sun.intensity);
                 const battleShields = livingShieldDisks(this.placement.allUnits());
-                this.buildingHazardFx.update(gameDt, this.sim.elapsed, this.dragonFx.getStreams(), this.sim.actors, battleShields);
+                this.buildingHazardFx.update(gameDt, this.sim.elapsed, this.dragonFx.getStreams(), this.sim.actors, battleShields, this.sim.hazards);
                 this.hammerFx.update(this.sim.renderElapsed, battleShields);
                 this.meteorFx.update(this.sim.renderElapsed, battleShields);
                 this.cloudFx.update(this.sim.renderElapsed);

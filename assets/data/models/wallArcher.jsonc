@@ -5,6 +5,7 @@
 // shoulders, bow in the left hand, string on its own joint; walk / idle / draw-and-loose / death —
 // the arms first lowered from the T-pose to the big archer's hang. Atlas WebP ≤ 1280, Draco.
 // Faces +Z in the GLB (yawDeg 90). GPU-skinned in the instance pools.
+// Roughness 0.9 like the other Tripo units (the raw file says 0.5: it looked greasy).
 {
     "file": "models/units/archer-small.glb",
     "yawDeg": 90,

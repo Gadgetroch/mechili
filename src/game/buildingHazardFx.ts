@@ -12,7 +12,7 @@ import { addBuildingSplat, clearBuildingSplats, updateBuildingSplats, type Build
 import type { BreathStream } from './dragonFx';
 import { addBuildingHole, BREAKABLE_MODELS, clearBuildingHoles, holesFallen, holeSlots, MAX_R, meltMerlons, THIN_MODELS, updateBuildingHoles } from './buildingDamage';
 import type { Particles, StoneChipRenderer } from './effects';
-import { insideAnyShield, type ShieldDisk } from './fire';
+import { HAZARD_CELL, insideAnyShield, type HazardField, type ShieldDisk } from './fire';
 import type { FireFx } from './fireFx';
 import { groundHeightAt } from './map';
 import type { Actor, SimEvent } from './sim';
@@ -27,7 +27,19 @@ const FLAME_EVERY = 0.13;
 const DROP_EVERY = 0.5;
 /** a burning spot's chance of a flame each time: about one a second, as thick as on the ground */
 const FLAME_CHANCE = 0.15;
-const COLOR: Record<BuildingHazardKind, number> = { acid: 0x8dff3a, fire: 0xff6a18, heat: 0xff6a18, frost: 0xe8f6ff };
+const COLOR: Record<BuildingHazardKind, number> = { acid: 0x8dff3a, fire: 0xff6a18, heat: 0xff6a18, frost: 0xe8f6ff, oil: 0x1a140c };
+/** how often the oil and fire under the buildings are looked at (s) */
+const SCAN_EVERY = 0.3;
+/** oil on a building: spots this big, at most this many new rays a scan (roof / foot) */
+const OIL_R = 3;
+const OIL_ROOF_RAYS = 3;
+const OIL_FOOT_RAYS = 2;
+/** oiled and caught: the flames climb from its foot to its top in this long (s), a ring every this high */
+const CLIMB_SEC = 1.6;
+const CLIMB_STEP = 2.4;
+const CLIMB_R = 2.6;
+/** while it burns, this many of its fire spots are fed again a scan */
+const FEED_RAYS = 3;
 
 interface Target {
     actor: Actor;
@@ -45,6 +57,10 @@ interface Target {
     thin: boolean;
     /** it is razed and its holes know */
     fallen: boolean;
+    /** oil lay under it at the last scan (or it is burning from that oil) */
+    oiled: boolean;
+    /** its oil caught: the flames climbing it (the render clock it began at, rings placed so far) */
+    climb: { t0: number; placed: number; rings: number; rays: { a: number; y: number }[] } | null;
 }
 
 /** holes: a held flame melts this much per hit (every STREAM_EVERY), one with a fire rune more; burning ground this much at once */
@@ -81,6 +97,9 @@ export class BuildingHazardFx {
     private readonly hits: Intersection[] = [];
     private hitTarget: Target | null = null;
     private hitWood = false;
+    private scanAcc = 0;
+    /** render time (s): the climbing flames' clock */
+    private clock = 0;
 
     constructor(
         private readonly particles: Particles,
@@ -91,7 +110,7 @@ export class BuildingHazardFx {
     clear(): void {
         this.targets = null;
         this.acidDrips.length = 0;
-        this.streamAcc = this.flameAcc = this.dropAcc = 0;
+        this.streamAcc = this.flameAcc = this.dropAcc = this.scanAcc = this.clock = 0;
         clearBuildingSplats();
     }
 
@@ -110,7 +129,16 @@ export class BuildingHazardFx {
         }
     }
 
-    update(dt: number, elapsed: number, streams: readonly BreathStream[], actors: readonly Actor[], shields: readonly ShieldDisk[]): void {
+    update(dt: number, elapsed: number, streams: readonly BreathStream[], actors: readonly Actor[], shields: readonly ShieldDisk[], hazards?: HazardField): void {
+        this.clock += dt;
+        if (hazards) {
+            this.scanAcc += dt;
+            if (this.scanAcc >= SCAN_EVERY) {
+                this.scanAcc %= SCAN_EVERY;
+                this.scanOil(hazards, elapsed, actors, shields);
+            }
+            this.climbFlames(actors, shields);
+        }
         if (this.acidDrips.length > 0) {
             this.acidDrips = this.acidDrips.filter((d) => {
                 if (elapsed < d.at) return true;
@@ -159,6 +187,117 @@ export class BuildingHazardFx {
                 this.particles.burst(p.x + p.nx * 0.2, p.y, p.z + p.nz * 0.2, { count: 1, color: COLOR.acid, speed: 0.8, life: 0.6, up: 0.4, spread: 1 });
             }
         }
+    }
+
+    /**
+     * Oil under a building (the sim's hazard field, read only): a film of it on the roof where it
+     * fell and at the foot of the walls, kept up while it lies there. When that oil catches —
+     * a hit, or the fire running in along it from afar — the flames climb the building from its
+     * foot to its top, and are fed while its ground burns.
+     */
+    private scanOil(hazards: HazardField, now: number, actors: readonly Actor[], shields: readonly ShieldDisk[]): void {
+        for (const t of this.buildings(actors)) {
+            if (!t.actor.alive) {
+                t.oiled = false;
+                t.climb = null;
+                continue;
+            }
+            const b = t.box;
+            // the hazard cells on its footprint and just round it (as the sim's footprint test)
+            const x0 = Math.floor((b.min.x - 1) / HAZARD_CELL) * HAZARD_CELL + HAZARD_CELL / 2;
+            const z0 = Math.floor((b.min.z - 1) / HAZARD_CELL) * HAZARD_CELL + HAZARD_CELL / 2;
+            let roofRays = 0;
+            let footRays = 0;
+            let oil = false;
+            let fire = false;
+            const cx = (b.min.x + b.max.x) / 2;
+            const cz = (b.min.z + b.max.z) / 2;
+            for (let x = x0; x <= b.max.x + 1; x += HAZARD_CELL) {
+                for (let z = z0; z <= b.max.z + 1; z += HAZARD_CELL) {
+                    if (hazards.fireDpsAt(x, z, now) > 0) {
+                        fire = true;
+                        continue;
+                    }
+                    if (!hazards.hasOilAt(x, z)) continue;
+                    oil = true;
+                    // spots on every other cell only (OIL_R covers the gaps; fewer to keep up)
+                    if (Math.round((x - x0) / HAZARD_CELL) % 2 !== 0 || Math.round((z - z0) / HAZARD_CELL) % 2 !== 0) continue;
+                    const inside = x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z;
+                    // (the same cells each scan: their spots are fed, not piled up)
+                    if (inside && roofRays < OIL_ROOF_RAYS && Math.random() < 0.6) {
+                        roofRays++;
+                        _from.set(x, b.max.y + 1, z);
+                        const p = this.surface(_from, _dir.set(0, -1, 0), b.max.y - b.min.y + 2, actors, shields, t);
+                        if (p) addBuildingSplat('oil', p.x, p.y, p.z, _near.x, _near.y, _near.z, OIL_R);
+                    } else if (!inside && footRays < OIL_FOOT_RAYS && Math.random() < 0.5) {
+                        const dx = cx - x;
+                        const dz = cz - z;
+                        const d = Math.hypot(dx, dz);
+                        if (d < 1e-3) continue;
+                        footRays++;
+                        _from.set(x, groundHeightAt(x, z) + 0.5, z);
+                        const p = this.surface(_from, _dir.set(dx / d, 0, dz / d), d, actors, shields, t);
+                        if (p) addBuildingSplat('oil', p.x, p.y, p.z, _near.x, _near.y, _near.z, OIL_R);
+                    }
+                }
+            }
+            if (fire && (t.oiled || t.climb)) {
+                if (!t.climb) {
+                    const ground = groundHeightAt(cx, cz);
+                    const rings = Math.max(2, Math.min(10, Math.ceil((b.max.y - ground) / CLIMB_STEP)));
+                    t.climb = { t0: this.clock, placed: 0, rings, rays: [] };
+                }
+                // fed while it burns: a few of its spots again (each keeps its place)
+                const c = t.climb;
+                for (let i = 0; i < Math.min(FEED_RAYS, c.rays.length); i++) {
+                    const r = c.rays[Math.floor(Math.random() * c.rays.length)]!;
+                    this.ringFlame(t, r.a, r.y, actors, shields);
+                }
+                t.oiled = true;
+            } else {
+                t.oiled = oil;
+                if (!fire) t.climb = null;
+            }
+        }
+    }
+
+    /** the climbing flames: ring after ring up the building, then onto its roof */
+    private climbFlames(actors: readonly Actor[], shields: readonly ShieldDisk[]): void {
+        for (const t of this.targets ?? []) {
+            const c = t.climb;
+            if (!c || c.placed > c.rings || !t.actor.alive) continue;
+            const b = t.box;
+            const ground = groundHeightAt((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2);
+            while (c.placed <= c.rings && this.clock - c.t0 >= (c.placed / c.rings) * CLIMB_SEC) {
+                if (c.placed === c.rings) {
+                    // over the top: the roof catches
+                    _from.set((b.min.x + b.max.x) / 2, b.max.y + 1, (b.min.z + b.max.z) / 2);
+                    const p = this.surface(_from, _dir.set(0, -1, 0), b.max.y - b.min.y + 2, actors, shields, t);
+                    if (p) addBuildingSplat('fire', p.x, p.y, p.z, _near.x, _near.y, _near.z, CLIMB_R);
+                } else {
+                    const y = ground + (b.max.y - ground) * ((c.placed + 0.4) / c.rings);
+                    const a0 = Math.random() * Math.PI * 2;
+                    for (let k = 0; k < 3; k++) {
+                        const a = a0 + (k * Math.PI * 2) / 3;
+                        c.rays.push({ a, y });
+                        this.ringFlame(t, a, y, actors, shields);
+                    }
+                }
+                c.placed++;
+            }
+        }
+    }
+
+    /** a flame on the building's wall at height y, seen from the side at angle a (no holes: the oil burns, it doesn't melt) */
+    private ringFlame(t: Target, a: number, y: number, actors: readonly Actor[], shields: readonly ShieldDisk[]): void {
+        const b = t.box;
+        const cx = (b.min.x + b.max.x) / 2;
+        const cz = (b.min.z + b.max.z) / 2;
+        const back = Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) / 2 + 1;
+        _dir.set(-Math.cos(a), 0, -Math.sin(a));
+        _from.set(cx - _dir.x * back, y, cz - _dir.z * back);
+        const p = this.surface(_from, _dir, back + 1, actors, shields, t);
+        if (p) addBuildingSplat('fire', p.x, p.y, p.z, _near.x, _near.y, _near.z, CLIMB_R);
     }
 
     /** something heavy went off: a chunk out of every breakable building it struck */
@@ -367,7 +506,7 @@ export class BuildingHazardFx {
             }
             const maxR = Math.min(MAX_R, HOLE_SHARE * Math.min(box.max.x - box.min.x, box.max.z - box.min.z));
             const thin = THIN_MODELS.has(type.modelId ?? type.id);
-            this.targets.push({ actor, meshes, box: box.expandByScalar(0.1), breakable, floorY, ring, maxR, thin, fallen: false });
+            this.targets.push({ actor, meshes, box: box.expandByScalar(0.1), breakable, floorY, ring, maxR, thin, fallen: false, oiled: false, climb: null });
         }
         return this.targets;
     }

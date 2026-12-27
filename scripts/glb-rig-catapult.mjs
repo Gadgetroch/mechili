@@ -231,31 +231,77 @@ console.log(`  bucket ${bucket.size.toArray().map((x) => x.toFixed(3)).join(' ×
 // u 0.344–0.355, v 0.195–0.226: mean rgb 106/102/97)
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+// a rounded, lumpy stone: smooth waves over its directions push it in and out (a phase of its
+// own per stone), smooth-shaded — the faceted icosphere with flat normals read as a die
 function rock(name, bone, at, r, detail) {
-    const g = new IcosahedronGeometry(r, detail);
+    const g = new IcosahedronGeometry(1, detail);
     const gp = g.getAttribute('position');
+    const ph = rnd() * 6.283;
+    const lump = (x, y, z) =>
+        0.93 +
+        0.1 * Math.sin(x * 2.3 + y * 1.1 + ph) +
+        0.07 * Math.sin(y * 3.1 - z * 2.2 + 1.9 + ph) +
+        0.05 * Math.sin(z * 4.3 + x * 2.7 + 4.1) +
+        0.03 * Math.sin((x - y + z) * 6.2 + ph);
     const P0 = [], N0 = [], UV0 = [];
-    const bump = new Map();
     for (let i = 0; i < gp.count; i++) {
-        const v = new Vector3(gp.getX(i), gp.getY(i), gp.getZ(i));
-        const key = v.toArray().map((x) => x.toFixed(4)).join();
-        if (!bump.has(key)) bump.set(key, 0.88 + 0.2 * rnd()); // shared corners move together
-        v.multiplyScalar(bump.get(key));
+        const d = new Vector3(gp.getX(i), gp.getY(i), gp.getZ(i)).normalize();
+        const v = d.clone().multiplyScalar(r * lump(d.x, d.y, d.z));
+        v.y *= 0.9;
         P0.push(v.x + at.x, v.y + at.y, v.z + at.z);
-        N0.push(0, 1, 0);
+        N0.push(0, 0, 0);
         UV0.push(0.344 + 0.011 * (0.5 + v.x / (2 * r)), 0.195 + 0.031 * (0.5 + v.y / (2 * r)));
     }
-    // flat faces on the lumps: one normal per triangle
+    // smooth normals: each corner gets the sum of the faces around its position
+    const acc = new Map();
+    const keyAt = (t) => [P0[t], P0[t + 1], P0[t + 2]].map((x) => x.toFixed(5)).join();
     for (let t = 0; t < P0.length; t += 9) {
         const [a, b, c] = [0, 3, 6].map((o) => new Vector3(P0[t + o], P0[t + o + 1], P0[t + o + 2]));
-        const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
-        for (const o of [0, 3, 6]) { N0[t + o] = n.x; N0[t + o + 1] = n.y; N0[t + o + 2] = n.z; }
+        const n = b.clone().sub(a).cross(c.clone().sub(a));
+        for (const o of [0, 3, 6]) {
+            const k = keyAt(t + o);
+            acc.set(k, (acc.get(k) ?? new Vector3()).add(n));
+        }
+    }
+    for (let t = 0; t < P0.length; t += 3) {
+        const n = acc.get(keyAt(t)).clone().normalize();
+        N0[t] = n.x; N0[t + 1] = n.y; N0[t + 2] = n.z;
     }
     const sp = { name, P: P0, N: N0, UV: UV0, idx: Array.from({ length: gp.count }, (_, i) => i), bone };
     sp.tris = sp.idx.length / 3;
     parts.push(sp);
 }
-rock('stone', 'Stone', stoneAt, STONE_R, 1);
+// the loaded stone: the very rock the crow rider throws (models/rock.glb — the flying stone
+// at scenery high too), its longest side 2 × STONE_R, on the atlas's grey-stone texels
+{
+    const { doc: rockDoc } = await load(new URL('../assets/models/rock.glb', import.meta.url).pathname);
+    const prim = rockDoc.getRoot().listMeshes()[0].listPrimitives()[0];
+    const pa = prim.getAttribute('POSITION');
+    const na = prim.getAttribute('NORMAL');
+    const ia = prim.getIndices();
+    const lo = new Vector3(Infinity, Infinity, Infinity), hi = new Vector3(-Infinity, -Infinity, -Infinity);
+    const raw = [];
+    for (let i = 0; i < pa.getCount(); i++) {
+        const v = new Vector3(...pa.getElement(i, []));
+        raw.push(v);
+        lo.min(v);
+        hi.max(v);
+    }
+    const mid = lo.clone().add(hi).multiplyScalar(0.5);
+    const size = hi.clone().sub(lo);
+    const k = (2 * STONE_R) / Math.max(size.x, size.y, size.z);
+    const P0 = [], N0 = [], UV0 = [];
+    raw.forEach((v, i) => {
+        const q = v.clone().sub(mid).multiplyScalar(k);
+        P0.push(q.x + stoneAt.x, q.y + stoneAt.y, q.z + stoneAt.z);
+        const n = new Vector3(...na.getElement(i, [])).normalize();
+        N0.push(n.x, n.y, n.z);
+        UV0.push(0.344 + 0.011 * (0.5 + q.x / (2 * STONE_R)), 0.195 + 0.031 * (0.5 + q.y / (2 * STONE_R)));
+    });
+    const idx = ia ? Array.from(ia.getArray()) : raw.map((_, i) => i);
+    parts.push({ name: 'stone', P: P0, N: N0, UV: UV0, idx, bone: 'Stone', tris: idx.length / 3 });
+    console.log(`  stone: rock.glb, ${raw.length} verts, ${idx.length / 3} tris, × ${k.toFixed(4)}`);
+}
 // Grapeshot (the Shot bone, shown instead of the ball once the talent is owned — models/mortar.jsonc
 // altLoad): a heap of small stones the size of the flying ones (0.84 × 0.5 = 0.42 m ≈ 0.045 here):
 // a ring of five and one in the middle on the cup's floor, three on top
@@ -266,7 +312,7 @@ const floor = cupMid.clone().add(rimOff).addScaledVector(cupAxis, cupBase + 0.03
 const heap = [[0, 0, 0]];
 for (let k = 0; k < 5; k++) heap.push([0.058 * Math.cos((k / 5) * Math.PI * 2), 0.058 * Math.sin((k / 5) * Math.PI * 2), 0]);
 for (let k = 0; k < 3; k++) heap.push([0.032 * Math.cos((k / 3) * Math.PI * 2 + 0.5), 0.032 * Math.sin((k / 3) * Math.PI * 2 + 0.5), 0.062]);
-heap.forEach(([a, b, h], k) => rock(`shot${k}`, 'Shot', floor.clone().addScaledVector(lengthwise, a).addScaledVector(cupSide, b).addScaledVector(cupAxis, h), SHOT_R * (0.85 + 0.3 * rnd()), 0));
+heap.forEach(([a, b, h], k) => rock(`shot${k}`, 'Shot', floor.clone().addScaledVector(lengthwise, a).addScaledVector(cupSide, b).addScaledVector(cupAxis, h), SHOT_R * (0.85 + 0.3 * rnd()), 1));
 defs.find((d) => d[0] === 'Shot')[2] = floor.clone().addScaledVector(cupAxis, 0.03);
 const names = defs.map((d) => d[0]);
 const joints = new Map();
@@ -293,6 +339,8 @@ for (const p of parts) {
 }
 for (const n of root.listNodes()) if (n.getMesh()) { const m = n.getMesh(); n.setMesh(null); m.dispose(); }
 for (const n of [...root.listNodes()]) if (n !== armature && !n.getSkin() && !names.includes(n.getName()) && n.getName() !== 'AttackNode' && n.listChildren().length === 0) n.dispose();
+// matte like the other Tripo units (the raw file says 0.5: wood and rope shone)
+material.setRoughnessFactor(0.9);
 const count = P.length / 3;
 const prim = doc.createPrimitive()
     .setMaterial(material)

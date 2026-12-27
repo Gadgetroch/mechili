@@ -1,5 +1,5 @@
 /**
- * Acid, fire and frost ON buildings, walls and towers: the spots they were hit at, drawn by the
+ * Acid, fire, frost and oil ON buildings, walls and towers: the spots they were hit at, drawn by the
  * buildings' own material (world-space splats, like the puddles on the ground). Render-only.
  *
  * This file holds the spots and the shader; buildingHazardFx.ts finds where a building is hit.
@@ -11,7 +11,7 @@ import { FIRE_PATCH_TEX_GLSL, firePatchesGlsl, firePatchTexUniform, firePatchUlt
 import { FROST_SUN_GLSL, frostSunUniform } from './frostSun';
 
 /** heat: a flame that sets nothing alight (no fire rune) — the fire's look, gone again in a moment */
-export type BuildingHazardKind = 'acid' | 'fire' | 'heat' | 'frost';
+export type BuildingHazardKind = 'acid' | 'fire' | 'heat' | 'frost' | 'oil';
 
 /** how many spots the shader draws at once (two vec4 each) */
 const MAX_SPLATS = 40;
@@ -26,6 +26,8 @@ const KINDS: Record<BuildingHazardKind, { id: number; hold: number; fade: number
     fire: { id: 1, hold: 3.5, fade: 3.5, mark: 0.8 },
     heat: { id: 1, hold: 0.3, fade: 1.2, mark: 0 },
     frost: { id: 2, hold: 5, fade: 4, mark: 0 },
+    // kept up while oil lies under the building (buildingHazardFx scans it); gone soon after
+    oil: { id: 3, hold: 1.5, fade: 2.5, mark: 0 },
 };
 
 export interface BuildingSplat {
@@ -75,7 +77,10 @@ export function addBuildingSplat(kind: BuildingHazardKind, x: number, y: number,
                 near = s;
                 nearD = d;
             }
-        } else if ((s.kind === 'frost' ? kind !== 'acid' : s.kind !== 'acid' && kind === 'frost') && d < (s.r + radius) * 0.6) {
+        } else if (s.kind === 'oil' && (kind === 'fire' || kind === 'heat') && d < (s.r + radius) * 0.7) {
+            // the oil catches: it burns away under the flames
+            s.last = Math.min(s.last, clock - KINDS.oil.hold - KINDS.oil.fade * 0.7);
+        } else if ((s.kind === 'frost' ? kind !== 'acid' && kind !== 'oil' : s.kind !== 'acid' && s.kind !== 'oil' && kind === 'frost') && d < (s.r + radius) * 0.6) {
             // fire melts the ice, frost puts the fire out
             s.last = Math.min(s.last, clock - KINDS[s.kind].hold - KINDS[s.kind].fade * 0.6);
         }
@@ -165,20 +170,27 @@ const FRAGMENT_COLOR = `
     // the same from top to bottom: where acid runs down and flames lick up
     float bhRun = bhNoise(vec3(vBHPos.x * 1.9, vBHPos.y * 0.12, vBHPos.z * 1.9));
     bhRun *= bhRun;
-    float acid = 0.0, stain = 0.0, fire = 0.0, soot = 0.0, ice = 0.0;
+    float acid = 0.0, stain = 0.0, fire = 0.0, soot = 0.0, ice = 0.0, oil = 0.0;
     for (int i = 0; i < ${MAX_SPLATS}; i++) {
       if (i >= uBHCount) break;
       vec4 p = uBHPos[i];
       vec3 d = vBHPos - p.xyz;
       if (dot(d.xz, d.xz) > p.w * p.w * ${(REACH * REACH).toFixed(2)}) continue;
       vec4 s = uBHData[i];
-      if (s.x < 0.5) d.y *= d.y < 0.0 ? mix(1.0, 0.3, bhRun) : 1.15;
+      if (s.x < 0.5 || s.x > 2.5) d.y *= d.y < 0.0 ? mix(1.0, 0.3, bhRun) : 1.15;
       else if (s.x < 1.5) d.y *= d.y > 0.0 ? mix(0.95, 0.4, bhRun) : 1.1;
       float m = 1.0 - smoothstep(0.55, 1.0, length(d) / p.w + bhEdge * 0.75);
       if (m <= 0.0) continue;
       if (s.x < 0.5) { acid = max(acid, m * s.y); stain = max(stain, m * s.z); }
       else if (s.x < 1.5) { fire = max(fire, m * s.y); soot = max(soot, m * s.z); }
-      else ice = max(ice, smoothstep(0.0, 0.35, m - (1.0 - s.y)));
+      else if (s.x < 2.5) ice = max(ice, smoothstep(0.0, 0.35, m - (1.0 - s.y)));
+      else oil = max(oil, m * s.y);
+    }
+    if (oil > 0.0) {
+      // pitch: a dark, glossy film, thicker in runs down the wall
+      float film = oil * (0.7 + 0.3 * bhNoise(vBHPos * 2.2));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.16, 0.13, 0.1) + vec3(0.02, 0.015, 0.005), film * 0.9);
+      bhWet = max(bhWet, film);
     }
     if (soot > 0.0) {
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.22, soot * 0.8);
@@ -262,7 +274,7 @@ vBHPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
                 .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bhGlow;');
     };
     material.customProgramCacheKey = function () {
-        return (prevKey ? prevKey.call(this) : '') + '|building-hazard-v4';
+        return (prevKey ? prevKey.call(this) : '') + '|building-hazard-v5';
     };
     material.needsUpdate = true;
 }

@@ -40,7 +40,7 @@ import {
     type Scene,
     type Texture,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGltfLoader } from '../engine/gltfLoader';
 import type { Projectile, SimEvent } from './sim';
 import { bloodParticleScale, bloodIntensityScale, stuckProjectileCap, prefs } from './prefs';
@@ -188,10 +188,45 @@ function sampleStoneEmberTint(out: Color, timeSec: number): void {
 
 /** Crow-rider thrown rock — flight pool and ground debris share this geometry. */
 const CROW_STONE_GEO_R = 0.84;
-let crowStoneGeometry: IcosahedronGeometry | null = null;
-function getCrowStoneGeometry(): IcosahedronGeometry {
-    if (!crowStoneGeometry) crowStoneGeometry = new IcosahedronGeometry(CROW_STONE_GEO_R, 0);
-    return crowStoneGeometry;
+const lumpyStones = new Map<number, BufferGeometry>();
+/** a rounded, lumpy boulder: a subdivided icosahedron pushed in and out by a few smooth waves
+ *  over its directions, a little flattened, smooth-shaded, mottled in its vertex colours (the
+ *  old bare icosahedron's 20 faces read as a die). Detail 2: 320 faces (ground chips without
+ *  rock.glb), 3: 1280 (the flying stone — catapult, crow — seen big) */
+function lumpyStoneGeometry(detail: number): BufferGeometry {
+    const cached = lumpyStones.get(detail);
+    if (cached) return cached;
+    const geo = mergeVertices(new IcosahedronGeometry(1, detail));
+    const pos = geo.getAttribute('position');
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const bump =
+            0.11 * Math.sin(x * 2.3 + y * 1.1 + 0.7) +
+            0.08 * Math.sin(y * 3.1 - z * 2.2 + 1.9) +
+            0.06 * Math.sin(z * 4.3 + x * 2.7 + 4.1) +
+            0.035 * Math.sin((x - y + z) * 6.2) +
+            0.018 * Math.sin(x * 11.0 + z * 9.0) * Math.sin(y * 10.0 - x * 7.0);
+        const r = CROW_STONE_GEO_R * (0.93 + bump);
+        pos.setXYZ(i, x * r * 1.06, y * r * 0.86, z * r);
+        // mottled: darker in the hollows, a few lighter flecks
+        const fleck = Math.sin(x * 17.0 + y * 13.0) * Math.sin(z * 15.0 - y * 11.0);
+        const shade = 0.78 + bump * 1.2 + fleck * 0.07;
+        col[i * 3] = shade;
+        col[i * 3 + 1] = shade * 0.98;
+        col[i * 3 + 2] = shade * 0.95;
+    }
+    geo.setAttribute('color', new BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    lumpyStones.set(detail, geo);
+    return geo;
+}
+/** ground chips without rock.glb (scenery below high) */
+function getCrowStoneGeometry(): BufferGeometry {
+    return lumpyStoneGeometry(2);
 }
 
 const BOLT_URL = (): string => assetUrl('models/bolt.glb');
@@ -2811,7 +2846,7 @@ export class ProjectileRenderer {
 
     constructor(scene: Scene) {
         const wood = new MeshLambertMaterial({ color: 0x8a6a3c, flatShading: true });
-        const rockFallback = new MeshLambertMaterial({ color: THEME.scenery.rock, flatShading: true });
+        const rockFallback = new MeshStandardMaterial({ color: THEME.scenery.rock, vertexColors: true, roughness: 0.92, metalness: 0 });
         this.orbMaterial = makeOrbMaterial();
 
         const bolt = boltAsset;
@@ -2826,8 +2861,10 @@ export class ProjectileRenderer {
         this.sharedRockGeo = rock?.geometry ?? null;
         this.sharedRockMat = rock?.material ?? null;
         if (rock) crowStoneHalfExtentY = rock.height * 0.5;
-        // Own geo+mat so instanceTint / shader patch don't touch chip debris.
-        const stoneGeo = (rock?.geometry ?? getCrowStoneGeometry()).clone();
+        // Own geo+mat so instanceTint / shader patch don't touch chip debris. rock.glb at
+        // scenery high (the crow's stone; the catapult's bucket holds the same), else the fine
+        // lumpy boulder.
+        const stoneGeo = (rock?.geometry ?? lumpyStoneGeometry(3)).clone();
         this.stoneTint = new InstancedBufferAttribute(new Float32Array(MAX_PROJECTILES * 4), 4);
         this.stoneTint.setUsage(DynamicDrawUsage);
         stoneGeo.setAttribute('instanceTint', this.stoneTint);
