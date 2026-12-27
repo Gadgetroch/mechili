@@ -4,6 +4,10 @@
 // model viewer's Attach panel (recipe: misc/model-viewer/recipes/misc_model_viewer_raw_swordsman.json).
 // Then one material (glb-merge-materials, 2048 atlas), clips cut with glb-prep-clips, textures
 // 1024² WebP q80, Draco. Faces +Z in the GLB, hence yawDeg 90.
+// The guard (UnitType.shieldBlock): both arms hold the first frame of Tripo's "shield holding,
+// slash" clip — shield up in front, sword raised — over the walk and the idle; in the fire clip
+// the shield arm holds it too and lets go for the cut (glb-prep-clips "pose", release 0.4–0.5 s).
+// The raw file keeps all of Tripo's clips for the viewer.
 // Clips: walk → walk; angry_02 0–0.72 s → fire (sword up across the chest, then a cut forward
 // and down; the shield stays on its side — the Tripo "shield holding, slash" clip spun him round
 // with the shield leading); defeat_03 1.4–3.8 s → death; standing_relax, all 17.6 s → idle.
@@ -13,6 +17,8 @@
     "scale": 3,
     "offset": { "y": -0.04 },
     "instancedSkin": true,
+    // blocked arrows stick in what this bone carries: the shield
+    "shieldBone": "mixamorigLeftForeArm",
     "animation": {
         // the same Tripo walk as the teutonic: a loop covers 1.36 GLB units
         "walk": { "clip": "walk", "stride": 1.36 },

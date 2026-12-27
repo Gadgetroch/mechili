@@ -2130,6 +2130,8 @@ function muzzleCue(
 function impactCue(e: Extract<SimEvent, { kind: 'impact' }>): string {
     if (e.melee) return 'melee_hit';
     if (e.ward) return 'impact_ward';
+    // a shaft caught on a shield: a hard knock, no flesh
+    if (e.blocked) return 'impact_masonry';
     if (e.dropStone) return 'impact_stone_drop';
     if (e.masonry) return 'impact_masonry';
     if (e.flesh) return 'impact_flesh';

@@ -111,6 +111,8 @@ export interface InstancedSkinData {
      * {@link measureCoreVertices}). Absent when the mesh gives no clear body.
      */
     coreVertex?: Uint8Array;
+    /** ModelSpec.shieldBone: the bone carrying the shield, for blocked shafts */
+    shieldBone?: number;
 }
 
 /** One shared clock for every skinned pool — advanced with sim-scaled dt. */
@@ -301,6 +303,8 @@ export function bakeInstancedSkin(
     goreBone?: string,
     /** ModelSpec.clutchBones: carried kills hang from the soles of these bones */
     clutchBones?: readonly string[],
+    /** ModelSpec.shieldBone: blocked shafts stick in what this bone carries */
+    shieldBone?: string,
 ): { geometry: BufferGeometry; material: MeshStandardMaterial; skin: InstancedSkinData } | null {
     let sm: SkinnedMesh | undefined;
     root.traverse((o) => {
@@ -459,6 +463,11 @@ export function bakeInstancedSkin(
         }
         if (points.length) out.gore = { bone: b, points };
         else console.warn(`[instancedSkin] gore bone '${goreBone}' gives no tusk points`);
+    }
+    if (shieldBone) {
+        const b = mesh.skeleton.bones.findIndex((bone) => bone.name === shieldBone);
+        if (b >= 0) out.shieldBone = b;
+        else console.warn(`[instancedSkin] shield bone '${shieldBone}' not found`);
     }
     // clutch: the sole of each claw bone's own geometry (like a foot's, below)
     if (clutchBones?.length) {
@@ -1272,6 +1281,8 @@ export function instancedSkinBoneAt(
     coreSeat?: Vector3,
     /** false: any vertex counts (a small arrow), and its posed position still goes to `coreSeat` */
     coreOnly = true,
+    /** only what this bone alone carries (a shield welded on it) */
+    onlyBone?: number,
 ): Object3D | null {
     if (!proxy.userData.instancedSkin) return null;
     const s = stateOf(proxy);
@@ -1284,8 +1295,10 @@ export function instancedSkinBoneAt(
     const step = Math.max(1, Math.floor(pos.count / PICK_SAMPLES));
     let bestD = Infinity;
     let bestI = -1;
-    for (let i = 0; i < pos.count; i += step) {
+    // (a shield is few vertices: every one of them; the whole body is sampled)
+    for (let i = 0; i < pos.count; i += onlyBone === undefined ? step : 1) {
         if (core && !core[i]) continue;
+        if (onlyBone !== undefined && (idx.getComponent(i, 0) !== onlyBone || wts.getComponent(i, 0) < 0.99)) continue;
         _best.set(0, 0, 0);
         for (let k = 0; k < 4; k++) {
             const w = wts.getComponent(i, k);
@@ -1301,7 +1314,7 @@ export function instancedSkinBoneAt(
             if (coreSeat) coreSeat.copy(_best);
         }
     }
-    if (bestI < 0) return core ? instancedSkinBoneAt(proxy, worldPoint, skin, coreSeat, false) : null;
+    if (bestI < 0) return core || onlyBone !== undefined ? instancedSkinBoneAt(proxy, worldPoint, skin, coreSeat, false) : null;
     let bone = 0;
     let top = -1;
     for (let k = 0; k < 4; k++) {

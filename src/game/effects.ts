@@ -946,6 +946,13 @@ export class Particles {
                 case 'impact': {
                     // spray exits the far side, along the bullet/strike direction
                     const dir = e.dx !== undefined ? { x: e.dx, y: e.dy ?? 0, z: e.dz ?? 0 } : undefined;
+                    if (e.blocked) {
+                        // caught on a shield: wood splinters glance back off its face
+                        const back = dir ? { x: -dir.x, y: 0.4, z: -dir.z } : undefined;
+                        this.burst(e.x, e.y, e.z, { count: 7, color: 0x8a6a42, speed: 7, life: 0.4, up: 2, dir: back, spread: 1.4 });
+                        this.burst(e.x, e.y, e.z, { count: 3, color: 0xd8c8a0, speed: 5, life: 0.3, up: 1.5, dir: back });
+                        break;
+                    }
                     if (!e.flesh) {
                         if (e.masonry) {
                             // tower-stone dust at the contact — outward from facade, then down
@@ -1749,7 +1756,7 @@ export type StuckAttachRef = {
      * Animated units: the bone under a world point, so the shaft rides the skeleton (death
      * clips). With `coreSeat` only the body counts, and the body point is written there.
      */
-    boneAt?: (world: Vector3, coreSeat?: Vector3, coreOnly?: boolean) => Object3D | null;
+    boneAt?: (world: Vector3, coreSeat?: Vector3, coreOnly?: boolean, shield?: boolean) => Object3D | null;
     /**
      * Seat the shaft where the sim says it hit, not on the model's box (a wall:
      * its box spans tower to tower, so a miss fell back to its middle, high up)
@@ -2586,7 +2593,7 @@ export class StuckBoltRenderer {
                     // is drawn running / shooting — snap onto the posed skin nearest it, so
                     // the shaft sits in the body and not in the air where the body would rest
                     _coreSeat.set(NaN, NaN, NaN);
-                    attach = ref.boneAt(this.pos, _coreSeat, false);
+                    attach = ref.boneAt(this.pos, _coreSeat, false, !!e.shield);
                     if (!Number.isNaN(_coreSeat.x)) this.pos.copy(_coreSeat).addScaledVector(this.dir, dig * 0.5);
                 }
                 attach ??= root;

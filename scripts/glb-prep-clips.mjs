@@ -17,6 +17,10 @@
 //   joint at one fixed angle for the clip, turned so a prop that points along `prop` (world,
 //   bind pose) points along `dir` (world) at the clip's average parent orientation. A rigid
 //   wrist like "freeze", but a different carry per clip (axe upright in idle, forward when running).
+// clip "pose": { "from": "<clip>", "t": 0, "joints": ["mixamorig:LeftArm", …], "release": [0.4, 0.5] }
+//   — those joints hold their pose at time t of another clip (a guard: the shield up in front)
+//   over this one; "release" [from, to] (this clip's seconds) eases them back into the clip's
+//   own motion and leaves them there (the shield lowered for the strike). "idleLoop" takes one too.
 // plan.freeze: joint names whose keys are dropped in every clip, so they hold their rest
 //   pose relative to their parent — e.g. a wrist the exporter retargeted badly (the
 //   dwarf's axe hand bent 90° off the arm); the hand then rides the forearm rigidly.
@@ -98,7 +102,7 @@ if (plan.idleLoop) {
         if (d < best.d) best = { t, d };
     }
     console.log(`idle loop: ${first.toFixed(3)} → ${best.t.toFixed(2)}s (pose mismatch ${best.d.toFixed(4)})`);
-    plan.clips.idle = { from: plan.idleLoop.from, start: first, end: best.t, loopFix: plan.idleLoop.loopFix };
+    plan.clips.idle = { from: plan.idleLoop.from, start: first, end: best.t, loopFix: plan.idleLoop.loopFix, pose: plan.idleLoop.pose };
 }
 
 const hips = root.listNodes().find((n) => n.getName() === plan.hips);
@@ -174,6 +178,40 @@ for (const [role, spec] of Object.entries(plan.clips)) {
         const want = new Vector3(...spec.aim.dir).normalize().applyQuaternion(parentMean.clone().multiply(restLocal).invert());
         aimRot = restLocal.clone().multiply(new Quaternion().setFromUnitVectors(propLocal, want)).toArray();
     }
+    // posed joints: their local rotation at spec.pose.t of the pose clip, and the weight per frame
+    const posed = new Map();
+    let poseW = null;
+    if (spec.pose) {
+        const pc = byName(spec.pose.from);
+        if (!pc) throw new Error(`pose: no clip ${spec.pose.from}`);
+        for (const name of spec.pose.joints) {
+            const node = root.listNodes().find((n) => n.getName() === name);
+            if (!node) throw new Error(`pose: no joint ${name}`);
+            const ch = pc.listChannels().find((c) => c.getTargetNode() === node && c.getTargetPath() === 'rotation');
+            const q = ch ? sampleTrack(ch.getSampler().getInput().getArray(), ch.getSampler().getOutput().getArray(), 4, spec.pose.t ?? 0) : node.getRotation();
+            posed.set(node, { q, done: false });
+        }
+        poseW = new Float32Array(frames);
+        const [r0, r1] = spec.pose.release ?? [Infinity, Infinity];
+        for (let f = 0; f < frames; f++) {
+            const u = r0 === Infinity ? 0 : Math.min(1, Math.max(0, (times[f] - r0) / Math.max(1e-6, r1 - r0)));
+            poseW[f] = 1 - u * u * (3 - 2 * u);
+        }
+    }
+    /** blend a rotation track toward a posed joint's held rotation by the frame weights */
+    const applyPose = (node, out) => {
+        const p = posed.get(node);
+        p.done = true;
+        for (let f = 0; f < frames; f++) {
+            const w = poseW[f];
+            let d = 0;
+            for (let k = 0; k < 4; k++) d += out[f * 4 + k] * p.q[k];
+            const sg = d < 0 ? -1 : 1;
+            for (let k = 0; k < 4; k++) out[f * 4 + k] = out[f * 4 + k] * (1 - w) + sg * p.q[k] * w;
+            const l = Math.hypot(out[f * 4], out[f * 4 + 1], out[f * 4 + 2], out[f * 4 + 3]);
+            for (let k = 0; k < 4; k++) out[f * 4 + k] /= l;
+        }
+    };
     for (const ch of src.listChannels()) {
         if (ch.getTargetNode() === aimNode) {
             if (ch.getTargetPath() === 'rotation') {
@@ -235,6 +273,7 @@ for (const [role, spec] of Object.entries(plan.clips)) {
                 }
             }
         }
+        if (path === 'rotation' && posed.has(ch.getTargetNode())) applyPose(ch.getTargetNode(), out);
         if (ch.getTargetNode() === hips && path === 'translation') {
             // the sim owns horizontal travel: hold the hips over the feet, keep the bob/fall
             for (let f = 0; f < frames; f++) {
@@ -252,6 +291,17 @@ for (const [role, spec] of Object.entries(plan.clips)) {
         const output = doc.createAccessor().setType(n === 4 ? 'VEC4' : 'VEC3').setArray(out).setBuffer(buffer);
         const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
         anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(ch.getTargetNode()).setTargetPath(path).setSampler(sampler));
+        kept++;
+    }
+    // posed joints the clip never moved: a track of their own (the rest blended to the pose)
+    for (const [node, p] of posed) {
+        if (p.done) continue;
+        const out = new Float32Array(frames * 4);
+        for (let f = 0; f < frames; f++) out.set(node.getRotation(), f * 4);
+        applyPose(node, out);
+        const output = doc.createAccessor().setType('VEC4').setArray(out).setBuffer(buffer);
+        const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+        anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(node).setTargetPath('rotation').setSampler(sampler));
         kept++;
     }
     made.push(anim);

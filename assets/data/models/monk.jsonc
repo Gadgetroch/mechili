@@ -12,7 +12,7 @@
     "yawDeg": 90,
     "instancedSkin": true,
     // the feet a step prints under (the unit's "steps": where a foot is set down)
-    "hoofprints": { "bones": ["mixamorig:LeftFoot", "mixamorig:RightFoot"], "size": 0.1 },
+    "hoofprints": { "bones": ["mixamorigLeftFoot", "mixamorigRightFoot"], "size": 0.1 },
     // the ray is drawn from midway between the two hands (the sim keeps the AttackNode)
     "beamBones": ["mixamorigLeftHandMiddle1", "mixamorigRightHandMiddle1"],
     "animation": {

@@ -49,9 +49,35 @@
           "type": "number",
           "description": "uniform scale applied to each mech mesh"
         },
+        "shieldBlock": {
+          "type": "object",
+          "properties": {
+            "ranged": {
+              "type": "number"
+            },
+            "arcDeg": {
+              "type": "number"
+            },
+            "downFrom": {
+              "type": "number"
+            },
+            "downTo": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "ranged"
+          ],
+          "additionalProperties": false,
+          "description": "A shield held up in front: arrows and bolts (not stones, blasts, fire or magic) that come from within `arcDeg` of its facing (default 150) lose `ranged` of their damage (0.85 = 85 %) — except while it strikes: from `downFrom` to `downTo` seconds after a melee swing begins the shield is down. Melee hits it as ever. Blocked shafts stick in the shield."
+        },
         "sizeVariance": {
           "type": "number",
           "description": "Members drawn a little bigger or smaller than one another: each one's size × 1 ± up to this (0.06 = ±6 %), fixed per formation slot — looks only, the sim keeps `meshScale`."
+        },
+        "leaderScale": {
+          "type": "number",
+          "description": "The pack's leader — the middle of its front row (`formationRows`) — drawn this much bigger than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`."
         },
         "walkAnimRate": {
           "type": "number",

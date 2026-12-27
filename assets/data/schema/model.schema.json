@@ -108,6 +108,10 @@
           },
           "description": "GPU-skinned: a carried kill (UnitType.carryKills — the whelps') hangs from the claws of these bones: the middle of the lowest vertices each moves. Visual only."
         },
+        "shieldBone": {
+          "type": "string",
+          "description": "GPU-skinned: the bone the shield is welded to (UnitType.shieldBlock) — a blocked arrow sticks in what this bone alone carries, the shield, not the body behind it. Three.js names (no ':' — \"mixamorigLeftForeArm\")."
+        },
         "turret": {
           "type": "object",
           "properties": {

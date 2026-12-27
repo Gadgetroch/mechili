@@ -622,10 +622,22 @@ export interface UnitType {
     /** uniform scale applied to each mech mesh */
     meshScale: number;
     /**
+     * A shield held up in front: arrows and bolts (not stones, blasts, fire or magic) that come
+     * from within `arcDeg` of its facing (default 150) lose `ranged` of their damage (0.85 =
+     * 85 %) — except while it strikes: from `downFrom` to `downTo` seconds after a melee swing
+     * begins the shield is down. Melee hits it as ever. Blocked shafts stick in the shield.
+     */
+    shieldBlock?: { ranged: number; arcDeg?: number; downFrom?: number; downTo?: number };
+    /**
      * Members drawn a little bigger or smaller than one another: each one's size × 1 ± up to
      * this (0.06 = ±6 %), fixed per formation slot — looks only, the sim keeps `meshScale`.
      */
     sizeVariance?: number;
+    /**
+     * The pack's leader — the middle of its front row (`formationRows`) — drawn this much bigger
+     * than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`.
+     */
+    leaderScale?: number;
     /**
      * GPU-skinned walk playback at a ground speed of 1.0; the clip plays at this × the
      * unit's current speed, so `speed` (and slows) never need a leg retune. Without it
@@ -2406,6 +2418,10 @@ export class Unit {
                 }
                 // (each member its own size, if the type wants it: fixed by its slot, so the same on every client)
                 if (type.sizeVariance) mesh.userData.sizeJitter = 1 + (hash01(slot.key + 7919) * 2 - 1) * type.sizeVariance;
+                // the leader: the middle of the front row (formationSlots keys it i·131, row 0)
+                if (type.leaderScale && type.formationRows?.length && slot.key === Math.floor((type.formationRows[0]! - 1) / 2) * 131) {
+                    mesh.userData.sizeJitter = type.leaderScale;
+                }
                 mesh.scale.setScalar(type.meshScale * (mesh.userData.sizeJitter ?? 1));
                 let ox = slot.x;
                 let oz = slot.z;

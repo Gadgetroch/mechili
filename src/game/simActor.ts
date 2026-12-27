@@ -379,6 +379,8 @@ export interface Actor {
     meleePendingAt: number;
     /** {@link Actor.index} of the swing's / shot's focus target */
     meleePendingFocus: number;
+    /** sim elapsed when its last melee swing began — a shield is lowered for the strike (UnitType.shieldBlock) */
+    swingAt: number;
     /**
      * Center distance to hold while peeling after a ground melee hit
      * ({@link UnitType.meleeRetreat}). 0 = not retreating.
@@ -543,6 +545,7 @@ class ActorRecord {
         this.meleePendingDamage = 0;
         this.meleePendingAt = 0;
         this.meleePendingFocus = 0;
+        this.swingAt = -1e9;
         this.meleeRetreatGoal = 0;
         this.flyPassPhase = 0;
         this.flyPassUntil = 0;
@@ -767,6 +770,8 @@ export type SimEvent =
           scar?: boolean;
           /** Ward dome absorb — hull ripple (render-only). */
           ward?: boolean;
+          /** caught on a raised shield (UnitType.shieldBlock): splinters, no blood */
+          blocked?: boolean;
           /** Melee contact (vs projectile) — drives melee_hit SFX. */
           melee?: boolean;
           /** Flesh victim {@link UnitType.id} — drives unit hurt VO when set. */
@@ -790,6 +795,8 @@ export type SimEvent =
           /** mesh scale vs style default; omit = 1 */
           scale?: number | { length?: number; thickness?: number };
           attachIndex?: number;
+          /** caught on a raised shield: it sticks in the shield (ModelSpec.shieldBone) */
+          shield?: boolean;
       }
     | {
           kind: 'explosion';

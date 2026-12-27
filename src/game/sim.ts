@@ -2555,6 +2555,7 @@ export class BattleSim {
             z: a.z,
             unitTypeId: a.unit.type.id,
         });
+        a.swingAt = this.elapsed;
         const delay = a.unit.type.meleeHitDelay ?? 0;
         if (delay <= 0) {
             this.strikeMelee(a, target, damage, dx, dz, dist);
@@ -3372,6 +3373,7 @@ export class BattleSim {
         sz: number,
         attach?: Actor,
         scale?: Projectile['scale'],
+        shield = false,
     ): void {
         if (style !== 'arrow' && style !== 'largeArrow') return;
         const slen = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1;
@@ -3386,7 +3388,25 @@ export class BattleSim {
             style,
             scale,
             attachIndex: attach?.index,
+            ...(shield ? { shield: true } : {}),
         });
+    }
+
+    /**
+     * How much of a shaft a raised shield takes (UnitType.shieldBlock): arrows and bolts from
+     * the front while the shield is up — not in the strike after a melee swing. 0 = none.
+     */
+    private shieldBlockOf(target: Actor, style: Projectile['style'], sx: number, sz: number): number {
+        const sb = target.unit.type.shieldBlock;
+        if (!sb || (style !== 'arrow' && style !== 'bolt' && style !== 'largeArrow')) return 0;
+        const since = this.elapsed - target.swingAt;
+        if (since >= (sb.downFrom ?? 0) && since < (sb.downTo ?? 0)) return 0;
+        const len = hypot(sx, sz);
+        if (len < 1e-9) return 0;
+        // the shot flies against its facing (forward = −sin, −cos of it): it comes from the front
+        const against = (sx * detSin(target.facing) + sz * detCos(target.facing)) / len;
+        const half = ((sb.arcDeg ?? 150) * Math.PI) / 360;
+        return against >= detCos(half) ? sb.ranged : 0;
     }
 
     /**
@@ -3448,7 +3468,12 @@ export class BattleSim {
         sz: number,
         hit?: Actor,
         scale?: Projectile['scale'],
+        shield = false,
     ): void {
+        if (shield && hit) {
+            this.emitStuckBolt(style, x, y, z, sx, sy, sz, hit, scale, true);
+            return;
+        }
         if (style === 'largeArrow') {
             if (hit?.unit.type.structure || (hit && hit.unit.type.collisionRadius >= BALLISTA_STICK_MIN_RADIUS)) {
                 this.emitStuckBolt(style, x, y, z, sx, sy, sz, hit, scale);
@@ -8331,7 +8356,8 @@ export class BattleSim {
                     }
                     this.emitStuckAtImpact(p.style, ix, iy, iz, sx, sy, sz, hit, p.scale);
                 } else {
-                    const dealt = p.damage * this.damageTakenMult(hit) * this.shotCover(hit, sx, sy, sz, !!p.fromAir);
+                    const blocked = this.shieldBlockOf(hit, p.style, sx, sz);
+                    const dealt = p.damage * this.damageTakenMult(hit) * this.shotCover(hit, sx, sy, sz, !!p.fromAir) * (1 - blocked);
                     this.hitSeq++;
                     this.applyDamage(
                         p.source,
@@ -8357,8 +8383,9 @@ export class BattleSim {
                         dz: sz / slen,
                         ...stoneDropFields(p),
                         bloodScale: hit.unit.type.bloodScale,
+                        ...(blocked > 0 ? { blocked: true, flesh: false, blood: undefined } : {}),
                     });
-                    this.emitStuckAtImpact(p.style, ix, iy, iz, sx, sy, sz, hit, p.scale);
+                    this.emitStuckAtImpact(p.style, ix, iy, iz, sx, sy, sz, hit, p.scale, blocked > 0);
                     this.applyFireAt(ix, iz, hit.radius, this.fireProfileOf(p.source), {
                         shotDir: { x: sx, z: sz },
                     });
