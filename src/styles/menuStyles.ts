@@ -368,6 +368,93 @@ ${chatFloatStyles(u, pc, ec)}
     cursor: pointer;
 }
 .mechili-friends .fr-overlay-btn:hover { color: ${u.text}; border-color: ${u.hover}; }
+/* The hall (steamHall.ts): bottom centre of the main menu, where a room's chat sits
+   later — the same ChatBar, its scrollback slot holding who is online and who waits. */
+.mechili-hall {
+    position: absolute;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: min(380px, calc(100vw - 24px));
+    box-sizing: border-box;
+    color: ${u.text};
+    z-index: 30;
+}
+.mechili-hall .mechili-chat.hall-rooms .c-strip { color: ${u.brassLight}; }
+.mechili-hall .hl-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: min(46vh, 380px);
+    overflow-y: auto;
+    padding-bottom: 6px;
+}
+.mechili-hall .hl-title {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1.3px;
+    text-transform: uppercase;
+    color: ${u.brass};
+}
+.mechili-hall .hl-count, .mechili-hall .hl-empty { font-size: 11.5px; color: ${u.textMuted}; line-height: 1.4; }
+.mechili-hall .hl-row { display: flex; align-items: center; gap: 6px; padding: 2px 2px; }
+.mechili-hall .hl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.mechili-hall .hl-row.me .hl-name { color: ${u.textMuted}; }
+.mechili-hall .hl-state { flex: none; font-size: 11px; color: ${u.textMuted}; }
+.mechili-hall .hl-mute { opacity: 0.7; }
+.mechili-hall .mechili-chat-log { max-height: 140px; overflow-y: auto; }
+.mechili-hall .hl-btn, .mechili-hall-toasts .hl-btn {
+    flex: none;
+    padding: 2px 9px;
+    font: inherit;
+    font-size: 11.5px;
+    color: ${u.text};
+    background: ${u.techBuyBg};
+    border: 1px solid ${u.border};
+    border-radius: 3px;
+    cursor: pointer;
+}
+.mechili-hall .hl-btn:hover, .mechili-hall-toasts .hl-btn:hover { border-color: ${u.hover}; color: ${u.brassLight}; }
+.mechili-hall-toasts {
+    position: absolute;
+    left: 50%;
+    top: calc(12px + env(safe-area-inset-top));
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 45;
+}
+.mechili-hall-toasts .hl-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: min(520px, calc(100vw - 24px));
+    padding: 7px 10px 7px 12px;
+    font-size: 13px;
+    color: ${u.text};
+    background: linear-gradient(180deg, rgba(40, 32, 24, 0.96), rgba(20, 16, 12, 0.98));
+    border: 1.5px solid ${u.border};
+    border-radius: 5px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    animation: hl-toast-in 0.25s ease-out;
+}
+.mechili-hall-toasts .hl-toast-text { flex: 1; min-width: 0; line-height: 1.35; }
+.mechili-hall-toasts .hl-toast-x {
+    flex: none;
+    padding: 0 3px;
+    background: none;
+    border: none;
+    color: ${u.textMuted};
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+@keyframes hl-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 /* Positioning only. The panel chrome belongs to the ChatBar inside, which
    collapses to a strip — a box drawn out here would stay behind as an empty
    frame around it. Mounted on the wrapper rather than inside .mechili-menu,

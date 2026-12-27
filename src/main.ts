@@ -64,8 +64,14 @@ import {
     hostOrJoinSteamStar,
     hostSteamStarRoom,
     joinSteamLobby,
+    HallLobbyError,
     onSteamJoinRequested,
 } from './game/net-steam';
+import { hall, type HallMember, type HallRoom } from './game/steamHall';
+import { HallPanel } from './ui/hallPanel';
+
+/** set once the menu chrome is built (syncHall may run from a menu change before that) */
+let hallPanelRef: HallPanel | null = null;
 import {
     resolveMultiplayerTransport,
     resolveStartupTransport,
@@ -1853,6 +1859,7 @@ function showMenuView(view: MenuViewId, opts?: { quiet?: boolean }): void {
     if (swapping) animateMenuSwap(menu, menuViews[view], fromHeight);
     syncMenuSites();
     scheduleLayoutTitle();
+    syncHall();
     if (!opts?.quiet && view !== prev && menuChromeVisible) {
         audio.unlock();
         audio.playUi('ui_page');
@@ -1909,6 +1916,8 @@ function hostCustomGame(mode: CustomGameMode): void {
 }
 
 let started = false;
+/** the running match is online (a star seat, or watching one) — the hall stays out of it */
+let matchOnline = false;
 /** set while the Practice lobby is on screen */
 let practiceLobby: { config: CustomGameConfig; roster: CanonicalSeatDef[] } | null = null;
 /** set while a scenario started from the editor runs: the menu hands back to the editor */
@@ -2058,6 +2067,80 @@ const friendsPanel = new FriendsPanel();
 menuChromeEl.appendChild(friendsPanel.el);
 
 mountLobbyChat(menuChromeEl);
+
+// ---- the hall: who else is around, in the menu and during single player (steamHall.ts)
+
+/**
+ * Leave a single-player match for the menu, then run `next` — joining someone from a hall
+ * notice while playing alone. The notice said the game ends; its save goes with it, as with
+ * any quit to the menu.
+ */
+function leaveSoloThen(next: () => void): void {
+    const game = activeGame;
+    if (!started || !game) {
+        next();
+        return;
+    }
+    if (matchOnline) return;
+    const back = game.onReturnToMenu;
+    game.onReturnToMenu = () => {
+        back?.();
+        setTimeout(next, 50);
+    };
+    game.quitToMenu();
+}
+
+/** a challenge we sent: the room we opened for them, until they come or say no */
+let hallChallengeTo: string | null = null;
+
+const hallPanel = new HallPanel({
+    joinRoom: (room: HallRoom) => leaveSoloThen(() => acceptSteamInvite(room.lobbyId)),
+    challenge: (member: HallMember) =>
+        leaveSoloThen(() => {
+            if (pending || hosting) return;
+            void beginHost({
+                transport: 'steam',
+                waitForJoined: 2,
+                buildRoster: initial1v1Roster,
+                mode: '1v1',
+                offerAiStart: false,
+                isPublic: true,
+            }).then(async () => {
+                const room = hosting;
+                if (!room || room.transport !== 'steam') return;
+                // public so they can get in by id, reserved so quick match and the room list pass it by
+                await steamLobby.mergeFullData({ reserved: member.id });
+                hallChallengeTo = member.id;
+                hall.sendChallenge(member.id, room.id, '1v1');
+                setStatus(t('menu:hallChallengeSent', { name: member.name }), 8000);
+            });
+        }),
+    acceptChallenge: (_from: string, lobbyId: string) => leaveSoloThen(() => acceptSteamInvite(lobbyId)),
+    inSoloMatch: () => started && !matchOnline,
+    menuShowing: () => menuChromeVisible && !started && currentMenuView !== 'session',
+});
+hallPanelRef = hallPanel;
+menuChromeEl.appendChild(hallPanel.el);
+// on the wrapper, not the menu chrome: the notices also show over a single-player match
+wrapper.appendChild(hallPanel.toastsEl);
+hall.subscribe((e) => {
+    // they said no: the room opens to everyone again
+    if (e?.kind === 'declined' && hosting?.transport === 'steam' && hallChallengeTo) {
+        hallChallengeTo = null;
+        void steamLobby.mergeFullData({ reserved: '' });
+    }
+});
+
+/** where the hall should be, from what this client is doing — cheap, run often */
+function syncHall(): void {
+    const panel = hallPanelRef;
+    if (!hall.available || !panel) return;
+    if (!hosting) hallChallengeTo = null;
+    hall.setProfile(getPlayerName(), started ? 'solo' : 'menu');
+    hall.setWanted(!pending && !hosting && !(started && matchOnline));
+    panel.sync();
+}
+if (hall.available) setInterval(syncHall, 1500);
 
 /**
  * Bring someone into the room we are hosting, by whatever means this transport
@@ -2338,6 +2421,7 @@ function finishReturnToMenu(): void {
     setReplayUrl(null); // a reload in the menu must not start the replay again
     replaceThreeCanvas();
     started = false;
+    matchOnline = false;
     setGameLayerVisible(false);
     // Fade the Pixi menu logo back in after the outro cover is removed.
     // This avoids an abrupt "bam" when the HTML outro cover disappears.
@@ -2629,6 +2713,8 @@ function startGame(
         return;
     }
     started = true;
+    matchOnline = !!star || !!spectate;
+    syncHall();
     destroyMenuGamepadCursor();
     // setMenuChromeVisible(false) is never called anywhere
     // (menuChromeEl.remove() below tears the chrome down permanently
@@ -4873,6 +4959,8 @@ function joinSteamAd(lobbyId: string): void {
  */
 function acceptSteamInvite(lobbySteamId: string): void {
     if (started || pending || hosting) return;
+    // a friend's "Join Game" while they sit in the hall points at the hall: we are there already
+    if (hall.isHall(lobbySteamId)) return;
     leavePracticeLobby();
     showMenuView('session');
     setMenuBusy(true);
@@ -4921,6 +5009,11 @@ function acceptSteamInvite(lobbySteamId: string): void {
             if (cancelled) return;
             pending = null;
             setMenuBusy(false);
+            if (e instanceof HallLobbyError) {
+                showMenuView('main');
+                setStatus(t('menu:hallIsNotAMatch'), 5000);
+                return;
+            }
             setStatus(t('menu:couldNotJoin', { error: e instanceof Error ? e.message : e }));
         }
     })();
@@ -5027,7 +5120,8 @@ async function listRoomAds(transport: MultiplayerTransport, waitMs = 900): Promi
                     // so the room offered a Join that the host could only
                     // answer with "Room is full". Watch is unaffected — it
                     // keys off `spectate`, not this.
-                    hasOpenSeat: r.memberCount < limit && !r.data.round,
+                    // a challenge room (see the hall) is held for the one player it was opened for
+                    hasOpenSeat: r.memberCount < limit && !r.data.round && (!r.data.reserved || r.data.reserved === mySteamId),
                     join: { transport: 'steam' as const, lobbyId: r.id },
                 };
             })

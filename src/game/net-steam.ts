@@ -107,6 +107,94 @@ function keepUnrouted(steamId64: string, msg: NetMessage): void {
     }
 }
 
+// ── the hall shares the runtime's one lobby slot ─────────────────────────────
+// The runtime tracks ONE current lobby, and leaving it closes every P2P
+// connection. The hall (steamHall.ts) is a lobby too, so a match lobby is only
+// ever opened after the hall has been left, and the hall comes back once the
+// match lobby is gone. Every create/join/leave of a match lobby goes through
+// openMatchLobby / leaveMatchLobby below for that reason.
+
+/** lobby data `game` of the hall — anything but 'melodan', so room lists and quick match never see it */
+export const HALL_GAME = 'melodan-hall';
+
+/** a joined lobby turned out to be the hall (a friend's "Join Game" can point there) */
+export class HallLobbyError extends Error {
+    constructor(readonly lobbyId: string) {
+        super('That is the player hall, not a match.');
+    }
+}
+
+interface HallHooks {
+    /** leave the hall, resolved once its lobby is gone */
+    suspend(): Promise<void>;
+    /** the match lobby is gone (or never came): the hall may come back */
+    released(): void;
+    /** a hall packet: `hall*` types never reach a channel */
+    receive(steamId64: string, msg: { type: string } & Record<string, unknown>): void;
+}
+let hallHooks: HallHooks | null = null;
+export function setHallHooks(hooks: HallHooks | null): void {
+    hallHooks = hooks;
+    installDispatcher();
+}
+
+/** bumped by every open AND every leave, so a late leave never releases a newer lobby */
+let matchLobbyGen = 0;
+let inMatchLobby = false;
+/** true from a match lobby being asked for until it is left */
+export function steamMatchLobbyActive(): boolean {
+    return inMatchLobby;
+}
+
+async function openMatchLobby<T>(open: () => Promise<T | null>): Promise<T | null> {
+    const gen = ++matchLobbyGen;
+    inMatchLobby = true;
+    await hallHooks?.suspend();
+    let result: T | null = null;
+    try {
+        result = await open();
+    } finally {
+        if (!result && gen === matchLobbyGen) {
+            inMatchLobby = false;
+            hallHooks?.released();
+        }
+    }
+    return result;
+}
+
+function leaveMatchLobby(): void {
+    const gen = ++matchLobbyGen;
+    void lobby.leave().then(() => {
+        if (gen !== matchLobbyGen) return;
+        inMatchLobby = false;
+        hallHooks?.released();
+    });
+}
+
+/**
+ * Match traffic with no lobby of its own (a spectator dials the host directly): the hall is
+ * left all the same, since its next lobby change would close the connection. The returned
+ * release lets it come back.
+ */
+async function holdMatchNet(): Promise<() => void> {
+    const gen = ++matchLobbyGen;
+    inMatchLobby = true;
+    await hallHooks?.suspend();
+    let done = false;
+    return () => {
+        if (done) return;
+        done = true;
+        if (gen !== matchLobbyGen) return;
+        inMatchLobby = false;
+        hallHooks?.released();
+    };
+}
+
+/** send to anyone by account, outside any channel (the hall's own traffic) */
+export function sendSteamRaw(steamId64: string, msg: { type: string } & Record<string, unknown>): void {
+    void net.send(steamId64, msg);
+}
+
 function installDispatcher(): void {
     if (dispatcherInstalled) return;
     dispatcherInstalled = true;
@@ -126,6 +214,12 @@ function installDispatcher(): void {
     });
     net.onData((packet) => {
         const { steamId64, data } = packet as { steamId64: string; data: NetMessage };
+        if (!data || typeof data !== 'object' || typeof (data as { type?: unknown }).type !== 'string') return;
+        // the hall's traffic never belongs to a match channel
+        if ((data.type as string).startsWith('hall')) {
+            hallHooks?.receive(steamId64, data as unknown as { type: string } & Record<string, unknown>);
+            return;
+        }
         // A spectate handshake always goes to the acceptor, even from a sender
         // we already have a channel for: that is a watcher whose first attempt
         // timed out and who is trying again, and delivering it to the stale
@@ -287,7 +381,7 @@ function multiplexed<T>(subscribe: (cb: (v: T) => void) => void): (cb: (v: T) =>
     };
 }
 
-const onLobbyChatUpdate = multiplexed(lobby.onChatUpdate);
+export const onLobbyChatUpdate = multiplexed(lobby.onChatUpdate);
 /** fires when the user accepts a Steam overlay/friends-list "Join Game" invite */
 export const onSteamJoinRequested = multiplexed(lobby.onJoinRequested);
 
@@ -356,7 +450,7 @@ export class SteamGuestSession implements GuestSession {
         for (;;) {
             if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
             try {
-                const room = await lobby.join(this.lobbyId);
+                const room = await openMatchLobby(() => lobby.join(this.lobbyId));
                 if (!room) throw new Error('lobby gone');
                 const next = new SteamGuestSession(room.owner, this.lobbyId);
                 this.handoff();
@@ -395,7 +489,7 @@ export class SteamGuestSession implements GuestSession {
 
     close(): void {
         this.handoff();
-        void lobby.leave();
+        leaveMatchLobby();
     }
 }
 
@@ -908,7 +1002,7 @@ export class SteamStarHub implements HostHub {
         this.reclaimableSeats.clear();
         for (const { channel } of this.bySeat.values()) channel?.dispose();
         this.bySeat.clear();
-        void lobby.leave();
+        leaveMatchLobby();
     }
 }
 
@@ -919,7 +1013,7 @@ export async function hostSteamStarRoom(
     isPublic: boolean,
     mode: '1v1' | '2v2' = '2v2',
 ): Promise<{ hub: SteamStarHub; lobbyId: string }> {
-    const room = await lobby.create(isPublic ? 'public' : 'private', initialRoster.length);
+    const room = await openMatchLobby(() => lobby.create(isPublic ? 'public' : 'private', initialRoster.length));
     if (!room) throw new Error('Could not open a Steam lobby — is Steam running?');
     // tagged even for a private (invite-only) lobby — see hostSteamRoom's note.
     // The mode is what the room list shows, so it has to be the real one: this
@@ -1029,7 +1123,10 @@ export class SteamSpectatorTransport implements SpectatorTransport {
 class SteamSpectatorSession implements SpectatorLink {
     onClose: (() => void) | null = null;
 
-    constructor(private readonly channel: SteamChannel) {
+    constructor(
+        private readonly channel: SteamChannel,
+        private readonly release: () => void,
+    ) {
         channel.onClose = () => this.onClose?.();
     }
 
@@ -1044,6 +1141,7 @@ class SteamSpectatorSession implements SpectatorLink {
     close(): void {
         this.onClose = null;
         this.channel.dispose();
+        this.release();
     }
 }
 
@@ -1057,6 +1155,7 @@ export async function joinSteamAsSpectator(
     name: string,
     signal?: AbortSignal,
 ): Promise<SpectateResult> {
+    const release = await holdMatchNet();
     const channel = new SteamChannel(hostSteamId);
     try {
         // rebuilt per send: after fetching the match's scenario the hash includes it
@@ -1107,7 +1206,7 @@ export async function joinSteamAsSpectator(
         }
         if (!isSameBuild(msg)) throw new Error(t('menu:versionMismatchShort'));
         return {
-            session: new SteamSpectatorSession(channel),
+            session: new SteamSpectatorSession(channel, release),
             seed: msg.seed,
             settings: msg.settings,
             actions: msg.actions,
@@ -1119,14 +1218,19 @@ export async function joinSteamAsSpectator(
         };
     } catch (e) {
         channel.dispose();
+        release();
         throw e;
     }
 }
 
 /** Join a 2v2+ star room over Steam by lobby id — same `starJoin` handshake as `joinStarRoom`. */
 export async function joinSteamStarRoom(lobbyId: string): Promise<SteamGuestSession> {
-    const room = await lobby.join(lobbyId);
+    const room = await openMatchLobby(() => lobby.join(lobbyId));
     if (!room) throw new Error('Could not join the Steam lobby.');
+    if (room.data.game === HALL_GAME) {
+        leaveMatchLobby();
+        throw new HallLobbyError(lobbyId);
+    }
     const session = new SteamGuestSession(room.owner, lobbyId);
     session.send(starJoinMessage());
     return session;
@@ -1147,8 +1251,12 @@ export async function joinSteamLobby(lobbySteamId: string): Promise<{
     spectate: string | null;
     hostName: string;
 }> {
-    const room = await lobby.join(lobbySteamId);
+    const room = await openMatchLobby(() => lobby.join(lobbySteamId));
     if (!room) throw new Error('Could not join the Steam lobby.');
+    if (room.data.game === HALL_GAME) {
+        leaveMatchLobby();
+        throw new HallLobbyError(lobbySteamId);
+    }
     const session = new SteamGuestSession(room.owner, room.id);
     session.send(starJoinMessage());
     return {
@@ -1178,6 +1286,7 @@ export async function hostOrJoinSteamStar(
             (!r.data.version || r.data.version === String(GAME_VERSION)) &&
             r.data.mode === mode &&
             !r.data.round &&
+            (!r.data.reserved || r.data.reserved === me) &&
             r.owner !== me &&
             r.memberCount < (r.memberLimit ?? initialRoster.length),
     );
