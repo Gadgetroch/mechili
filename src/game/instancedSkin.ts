@@ -324,7 +324,7 @@ export function bakeInstancedSkin(
             console.warn(`[instancedSkin] no clip '${String(spec.clip)}' for ${role}`);
             continue;
         }
-        const fps = Math.min(MAX_BAKE_FPS, Math.max(BAKE_FPS, (MIN_CLIP_FRAMES - 1) / Math.max(clip.duration, 1e-3)));
+        const fps = Math.min(MAX_BAKE_FPS, Math.max(BAKE_FPS, spec.bakeFps ?? 0, (MIN_CLIP_FRAMES - 1) / Math.max(clip.duration, 1e-3)));
         plan.push({ role, clip, speed: spec.speed ?? 1, frames: Math.max(2, Math.round(clip.duration * fps) + 1) });
     }
     const rows = plan.reduce((n, p) => n + p.frames, 0);

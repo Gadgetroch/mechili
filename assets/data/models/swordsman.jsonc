@@ -8,9 +8,35 @@
 // slash" clip — shield up in front, sword raised — over the walk and the idle; in the fire clip
 // the shield arm holds it too and lets go for the cut (glb-prep-clips "pose", release 0.4–0.5 s).
 // The raw file keeps all of Tripo's clips for the viewer.
-// Clips: walk → walk; angry_02 0–0.72 s → fire (sword up across the chest, then a cut forward
-// and down; the shield stays on its side — the Tripo "shield holding, slash" clip spun him round
-// with the shield leading); defeat_03 1.4–3.8 s → death; standing_relax, all 17.6 s → idle.
+// Steps on the GLB above, in this order (each script edits the shipped Draco/WebP file):
+// 1. scripts/glb-regrip.mjs '{"clip":"idle","inward":0.7}': the sword re-seated in the fist — across the
+//    palm along the knuckle line, pinky → index, tip on the thumb side, edge with the knuckles,
+//    the grip between fingers and thumb
+//    (glb-attach had it sticking out along the fingers).
+// 2. scripts/glb-slash-ik.mjs, clip fire: a slow lift of the sword high over the right shoulder,
+//    then a very fast hew in a round arc over the top and down to the left, the torso twisting
+//    into it — hand path + blade direction keyed, the arm by IK, the wrist kept near the idle's
+//    grip. Plan:
+//      {"clip": "fire", "fps": 60, "side": "Right", "pole": [-1, 0, -0.3], "maxWrist": 45, "maxRoll":
+//      130, "elbowRange": [-60, 150], "elbowStick": 1.0, "rollStick": 1.5, "perp": 1, "neutralClip":
+//      "idle",
+//      "blend": [[0, 0], [0.12, 1], [0.64, 1], [0.72, 0]], "keys": [
+//      [0.0, {"hand": [-0.14, 0.62, 0.06], "blade": [-0.25, 0.92, -0.15]}],
+//      [0.24, {"hand": [-0.19, 0.85, -0.03], "blade": [-0.45, 0.6, -0.65], "twist": -18, "lean": -3}],
+//      [0.42, {"hand": [-0.22, 0.96, -0.06], "blade": [-0.3, 0.1, -0.95], "twist": -30, "lean": -6}],
+//      [0.49, {"hand": [-0.23, 0.98, -0.08], "blade": [-0.35, 0.0, -0.94], "twist": -34, "lean": -8}],
+//      [0.53, {"hand": [-0.31, 0.86, 0.06], "blade": [-0.85, 0.5, 0.1], "twist": -20, "lean": -2, "ease": "in"}],
+//      [0.565, {"hand": [-0.2, 0.76, 0.24], "blade": [-0.2, 0.3, 0.93], "twist": 5, "lean": 6, "ease": "lin", "perp": 0.3}],
+//      [0.6, {"hand": [0.02, 0.66, 0.26], "blade": [0.55, -0.15, 0.82], "twist": 25, "lean": 14, "ease": "lin", "perp": 0.3}],
+//      [0.67, {"hand": [0.1, 0.56, 0.12], "blade": [0.6, -0.55, 0.55], "twist": 30, "lean": 12, "ease": "out", "perp": 0.3}]]}
+// 3. glb-slash-ik.mjs again for the guard, clip idle, then clip walk (+ "neutralClip": "idle"),
+//    one key held all through — the blade up and back over the right shoulder, its tip
+//    between shoulder and head, the grip kept (wrist ≤ 15°):
+//      {"fps": 30, "pole": [-1, -0.5, -0.3], "maxWrist": 15, "maxRoll": 80, "elbowRange": [-90, 90],
+//      "blend": [[0, 1]], "keys": [[0, {"hand": [-0.16, 0.72, 0.06], "blade": [0.16, 0.8, -0.55]}]]}
+// Clips: walk → walk; angry_02 0–0.72 s → fire (re-authored as above; the legs and the shield arm
+// are still angry_02's — the Tripo "shield holding, slash" clip spun him round with the shield
+// leading); defeat_03 1.4–3.8 s → death; standing_relax, all 17.6 s → idle.
 {
     "file": "models/units/swordsman.glb",
     "yawDeg": 90,
@@ -23,8 +49,9 @@
         // the same Tripo walk as the teutonic: a loop covers 1.36 GLB units
         "walk": { "clip": "walk", "stride": 1.36 },
         "idle": { "clip": "idle" },
-        // 0.72 s ×0.8 (0.9 s, a breath before the next of attackInterval 1.0); the cut lands 0.6 s in
-        "fire": { "clip": "fire", "speed": 0.8, "hitAt": 0.6 },
+        // 0.72 s ×0.8 (0.9 s, a breath before the next of attackInterval 1.0); the cut lands 0.6 s in,
+        // the hew itself 0.49–0.60 — baked at 90 fps so the sweep stays whole
+        "fire": { "clip": "fire", "speed": 0.8, "hitAt": 0.6, "bakeFps": 90 },
         // falls forward and to his right
         "death": { "clip": "death", "fallLocal": { "x": 0.58, "z": -0.82 } },
     },

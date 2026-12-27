@@ -42,6 +42,12 @@ export interface AnimClip {
     clip: ClipPick;
     /** Playback rate (default 1). Higher = less slide on walks, faster long swings. */
     speed?: number;
+    /**
+     * Instanced-skin bake rate, frames per authored second (default 30, more for short clips;
+     * at most 120). Raise it for a very fast move — a cut sweeping far between two frames
+     * shrinks the limb, as the frames are blended linearly.
+     */
+    bakeFps?: number;
 }
 
 /**

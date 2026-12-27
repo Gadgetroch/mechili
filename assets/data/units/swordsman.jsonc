@@ -22,8 +22,8 @@
     "soundSize": "small",
     "colliders": [{ "y": 0.7, "r": 0.9 }],
     "hp": 130, // the shield: the pack (13 × 130 = 1690) outlasts the dwarfs' (960)
-    "damage": 15,
-    "range": 2.5,
+    "damage": 17,
+    "range": 4,
     "attackInterval": 1.0,
     "meleeHitDelay": 0.75, // the cut lands 0.75 s into the swing (fire clip hitAt 0.6 / speed 0.8)
     "speed": 2.5, // mail and shield: a slow, steady advance (dwarf 6, archer 3.5)
