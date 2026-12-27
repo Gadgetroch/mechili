@@ -235,13 +235,20 @@ void main() {
         vec2 gp = floor(s * asp2 * 700.0);
         float g = step(0.996, hash1(gp + floor(uTime * 2.0 + hash1(gp) * 10.0)));
         col += vec3(1.0, 0.95, 0.88) * g * smoothstep(0.6, 1.0, amount) * up * 0.35;
-        // the objects back over it: a thin cap along their tops (where they begin, seen from above)
+        // the objects back over it, snowed in too: caps along their tops (where they begin, seen
+        // from above — thin at once, thicker as it settles), a patchy dusting over the rest, and
+        // what stays bare turns cold
         if (objA > 0.001) {
             vec3 sa = texture2D(uSites, s - vec2(0.0, 2.5 / 1072.0)).rgb;
-            float cap = clamp((obj - max(sa.r, max(sa.g, sa.b))) * 2.2, 0.0, 1.0) * smoothstep(0.15, 0.6, level);
+            vec3 sb = texture2D(uSites, s - vec2(0.0, 7.0 / 1072.0)).rgb;
+            float thin = clamp((obj - max(sa.r, max(sa.g, sa.b))) * 2.2, 0.0, 1.0);
+            float thick = clamp((obj - max(sb.r, max(sb.g, sb.b))) * 1.6, 0.0, 1.0) * smoothstep(0.35, 0.8, level);
             float ol = lumOf(objCol);
+            float dust = smoothstep(0.5, 0.85, fbm4(np * 70.0 + 2.0) + ol * 0.5) * 0.6;
+            float white = max(max(thin, thick * 0.85), dust) * smoothstep(0.15, 0.6, level);
             vec3 capCol = mix(shade, lit, clamp(ol * 2.4 + 0.5, 0.0, 1.0)) * (0.74 + 1.1 * max(ol, 0.3));
-            col = mix(col, mix(objCol, capCol, cap * 0.9), objA);
+            vec3 cold = mix(objCol, objCol * 0.8 + shade * 0.22, smoothstep(0.1, 0.7, level) * 0.6);
+            col = mix(col, mix(cold, capCol, white * 0.92), objA);
         }
     }
     col += vec3(0.95, 0.97, 1.0) * clamp(flakes, 0.0, 1.0) * 0.8;
