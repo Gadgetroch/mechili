@@ -168,6 +168,11 @@ export function showNameEditor(): void {
         }
         nameInput.style.borderColor = '';
         setError('');
+        // nothing changed (on the way to the loadout or the replays, say): no round trip to wait for
+        if (next === getPlayerName() && pendingAvatar === undefined) {
+            close();
+            return true;
+        }
         setBusy(true);
 
         if (!steamLocked) setPlayerName(next);
