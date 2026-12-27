@@ -7,6 +7,7 @@
 //      the wrist "aim"s the hammer: forward-up in the walk, upright in the idle
 //   4. node scripts/glb-hammerer.mjs clips …     arms spread 17° in every clip + the spin ("fire")
 //   5. glb-merge-materials (atlas 1024) → glb-textures-webp --quality 80 --max 1024 → Draco
+//   6. roughness 0.9 like the other Tripo units (the raw file says 0.5: the cloak shone like oilcloth)
 // No death clip: the procedural tip-over handles it.
 {
     "file": "models/units/hammerer.glb",

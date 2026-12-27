@@ -2625,7 +2625,8 @@ export class Game {
             if (previous !== unit) {
                 if (unit.type.id === 'stronghold') {
                     this.playStrongholdSelectBark(unit);
-                } else if (unit.type.structure) {
+                } else if (unit.type.structure && !audio.hasUnitVoice(unit.type.id)) {
+                    // (a structure with a crew's voice — the watchtower's archers — barks like a unit)
                     audio.playBuildingSelect(unit.type.id);
                 } else if (unit.team === 'player') {
                     audio.playUnitSelect(unit.type.id);
@@ -2743,7 +2744,8 @@ export class Game {
             if (next) {
                 if (next.unit.type.id === 'stronghold') {
                     this.playStrongholdSelectBark(next.unit);
-                } else if (next.unit.type.structure) {
+                } else if (next.unit.type.structure && !audio.hasUnitVoice(next.unit.type.id)) {
+                    // (a structure with a crew's voice — the watchtower's archers — barks like a unit)
                     audio.playBuildingSelect(next.unit.type.id);
                 } else if (next.unit.team === 'player') {
                     audio.playUnitSelect(next.unit.type.id);

@@ -55,6 +55,13 @@ const UNIT_VOICE_ALIAS: Record<string, string> = {
     // the living Farmer draft, pressed into service — pushing and rowing the siege gear
     ram: 'hordeFarmerAlive',
     siegeTower: 'hordeFarmerAlive',
+    // the Paladin draft's "Shield up." / "Behind me." — the Swordsman for now
+    swordsman: 'paladin',
+    // the Assassin draft whispers for the watchtower's archers
+    tower: 'assassin',
+    // the Duelist draft's diva — the dragons, big and young
+    dragon: 'duelist',
+    dragonWhelp: 'duelist',
 };
 
 /**
@@ -900,6 +907,11 @@ class AudioBus {
      * Building select SFX (towers / tent). Normal UI group — not gated by
      * voicesEnabled. Shares the unit-select cooldown so rapid clicks stay tidy.
      */
+    /** A select-bark voice of its own or borrowed (UNIT_VOICE_ALIAS) — some structures have a crew's. */
+    hasUnitVoice(typeId: string): boolean {
+        return !!CUES[`unit_${UNIT_VOICE_ALIAS[typeId] ?? typeId}`];
+    }
+
     playBuildingSelect(typeId: string): void {
         const cueId = BUILDING_SELECT_CUE[typeId];
         if (!cueId || !CUES[cueId]) return;
