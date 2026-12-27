@@ -9,9 +9,9 @@
     "name": "Swordsman",
     "cost": 100,
     "unlockCost": 0,
-    "footprint": { "cols": 5, "rows": 1 }, // one cell deep: a single line
-    "formation": { "cols": 7, "rows": 1 },
-    "formationRows": [7], // 7 shoulder to shoulder, their leader in the middle
+    "footprint": { "cols": 5, "rows": 2 }, // two lines deep
+    "formation": { "cols": 7, "rows": 2 },
+    "formationRows": [7, 6], // 7 shoulder to shoulder, their leader in the middle; 6 behind in the gaps
     "meshScale": 1.62, // 4.1 tall in game (0.85 dwarf probe × 3 × 1.62): under the hammerer (5.4)
     "sizeVariance": 0.07, // not all the same height: each ±7 %
     "leaderScale": 1.2, // their leader, a big lump of a man: 4.9 tall — the same stats
@@ -21,15 +21,12 @@
     "height": 4.6, // as drawn: it wades water up to half of it, deeper it drowns
     "soundSize": "small",
     "colliders": [{ "y": 0.7, "r": 0.9 }],
-    // the shield up in front: arrows and bolts from the front lose 85 % — not while he strikes
-    // (0.55–1.0 s after a swing begins the shield is down; the fire clip lowers it then)
-    "shieldBlock": { "ranged": 0.85, "arcDeg": 150, "downFrom": 0.55, "downTo": 1.0 },
-    "hp": 260, // the shield: the pack (7 × 260 = 1820) outlasts the dwarfs' (960)
+    "hp": 130, // the shield: the pack (13 × 130 = 1690) outlasts the dwarfs' (960)
     "damage": 15,
     "range": 2.5,
     "attackInterval": 1.0,
     "meleeHitDelay": 0.75, // the cut lands 0.75 s into the swing (fire clip hitAt 0.6 / speed 0.8)
-    "speed": 4.5, // mail and shield: slower than the dwarf's 6
+    "speed": 2.5, // mail and shield: a slow, steady advance (dwarf 6, archer 3.5)
     "turnRate": 10,
     "proceduralModel": "dwarf",
     "talents": ["legs", "armor", "bloodRage", "looseRank", "ladder"],

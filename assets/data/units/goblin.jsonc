@@ -22,7 +22,7 @@
     "aimSpread": 0.35, // tighter still — AA vs fast free-flight bats needs to land
     "hp": 18,
     "damage": 4,
-    "range": 16,
+    "range": 21,
     "attackInterval": 1.45,
     "speed": 4.2, // slower than dwarf rush
     "walkLean": 1,
