@@ -43,6 +43,8 @@ export function createProfilePlate(opts: { onOpen: () => void; title: (done: num
     card.className = 'fighter player';
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
+    // (data-act: the controller's cursor counts it among the buttons to step to)
+    card.dataset.act = 'profile';
     card.addEventListener('click', () => opts.onOpen());
     card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -110,7 +112,8 @@ export function createProfilePlate(opts: { onOpen: () => void; title: (done: num
         val.style.setProperty('--hp', String(shown));
         const mmr = getCachedProfile()?.mmr;
         val.textContent = mmr !== undefined ? String(mmr) : '';
-        val.hidden = mmr === undefined;
+        // (not `hidden`: the fight bar's display:flex would win over it)
+        val.style.display = mmr === undefined ? 'none' : '';
         val.classList.toggle('outside', shown < 0.9);
         card.title = opts.title(done, total);
     };

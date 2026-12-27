@@ -41,6 +41,8 @@ const PARALLAX_SRC = `
 vec2 parallax(vec2 uv) {
     // the painting point s whose depth-shifted place is uv: s + cam·(depth(s) − ½) = uv
     // (fixed-point steps; the depth map is soft, so it settles in a few)
+    // (the camera still — PARALLAX off: no shift, and four dependent texture reads saved per pixel)
+    if (uCam.x == 0.0 && uCam.y == 0.0) return uv;
     vec2 s = uv;
     for (int i = 0; i < 4; i++) s = uv - uCam * (texture2D(uDepth, s).r - 0.5);
     return s;

@@ -63,6 +63,9 @@ const SUN: [number, number] = [0.1, 0.35];
 export interface MenuScene {
     el: HTMLCanvasElement;
     setLive(live: boolean): void;
+    /** something opaque covers it for a while (the loadout screen): it stops drawing, and goes
+     *  on where it was after — not a fresh start like setLive (the fog doesn't gather again) */
+    setPaused(paused: boolean): void;
     /** the painting point (uv, y down) drawn under a client point now (parallax and all) */
     toPainting(clientX: number, clientY: number): [number, number] | null;
     /** a painting point (uv, y down) where it shows now, in client px — null: not laid out */
@@ -81,8 +84,15 @@ const PARALLAX = false;
 /** how far the pointer turns the camera (at the screen's edge) */
 const LOOK: [number, number] = [0.008, 0.004];
 
-/** what a click may land on without being meant for the scene: the menu's own UI */
-const UI_TARGET = '.mechili-menu-chrome, .mechili-version, .mechili-dialog-fade, button, a, input, select, textarea, label, [role="dialog"]';
+/** what a pointer is on when it points at the painting: the painting's canvases, the menu's
+ *  full-screen layers — anything else (the menu's UI, a dialog's dimmed backdrop over it) is not */
+const PAINTING_TARGET = 'canvas, .mechili-menu-backdrop, .mechili-menu-chrome, .m-sites';
+export const onPainting = (target: EventTarget | null): boolean =>
+    target === document.body ||
+    target === document.documentElement ||
+    (target instanceof Element && target.matches(PAINTING_TARGET)) ||
+    // the page's own root layer (main.ts wrapper: a bare full-screen div)
+    (target instanceof HTMLElement && target.parentElement === document.body && !target.className);
 
 /**
  * onReady: its first frame is drawn (the painted fallback may go); onLost: its WebGL context
@@ -346,7 +356,7 @@ export function createMenuScene(
         (e) => {
             if (!live || e.button !== 0) return;
             // (a click on the menu's own UI is meant for it, not for the scene)
-            if (e.target instanceof Element && e.target.closest(UI_TARGET)) return;
+            if (!onPainting(e.target)) return;
             if (claimed(e.clientX, e.clientY)) return;
             const c = toCanvas(e.clientX, e.clientY);
             if (!c) return;
@@ -539,9 +549,10 @@ export function createMenuScene(
         gl!.uniform3f(compU.flagPhase, flagPhase[0]! % 6283.19, flagPhase[1]! % 6283.19, flagPhase[2]! % 6283.19);
         gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     }
+    let paused = false;
     const loop = () => {
         raf = 0;
-        if (!live || document.hidden) return;
+        if (!live || paused || document.hidden) return;
         draw();
         raf = requestAnimationFrame(loop);
     };
@@ -589,6 +600,10 @@ export function createMenuScene(
         },
         setHover(i: number) {
             hoverWant = i;
+        },
+        setPaused(on: boolean) {
+            paused = on;
+            if (!on) start();
         },
         setLive(on: boolean) {
             if (on && !live) shownAt = now();

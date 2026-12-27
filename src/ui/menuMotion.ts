@@ -122,6 +122,8 @@ export function playMenuArrival(chrome: HTMLElement, view: HTMLElement): void {
 export interface MenuBackdrop {
     el: HTMLElement;
     setLive(live: boolean): void;
+    /** covered by something opaque (the loadout screen): the live scene stops drawing meanwhile */
+    setPaused(paused: boolean): void;
     /** the menu sites are in use (menuSites.ts): clicks on them aren't the scene's, the slow
      *  zoom rests (the labels stand still beside them) */
     setSitesOn(on: boolean): void;
@@ -148,6 +150,7 @@ export function createMenuBackdrop(
     img.style.backgroundImage = cssUrl(url);
     el.append(img);
     let live = false;
+    let paused = false;
     // the live fog: built the first time it's wanted (a machine on low never loads it)
     let fog: MenuScene | null = null;
     let fogFailed = false;
@@ -189,6 +192,7 @@ export function createMenuBackdrop(
         // the parallax camera moves it now: the slow zoom rests
         el.classList.toggle('has-fog', on);
         fog?.setLive(on && live);
+        fog?.setPaused(paused);
     };
     onPrefsChange(syncFog);
     if (typeof matchMedia === 'function') {
@@ -234,6 +238,10 @@ export function createMenuBackdrop(
             el.classList.toggle('is-live', on);
             if (on) stopEndWeather();
             syncFog();
+        },
+        setPaused(on: boolean) {
+            paused = on;
+            fog?.setPaused(on);
         },
         setSitesOn(on: boolean) {
             sitesOn = on;

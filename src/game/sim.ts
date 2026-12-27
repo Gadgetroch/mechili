@@ -6127,7 +6127,7 @@ export class BattleSim {
                 const held = this.stepBurrow(a, target, canAttack, stats);
                 if (held === 'stone') {
                     // under a wall's stone with its foe at hand: on through it first, the way it digs
-                    this.steerToward(a, -Math.sin(a.facing), -Math.cos(a.facing), DIG_THROUGH_AHEAD, dt, stats, d, null, bigs);
+                    this.steerToward(a, -detSin(a.facing), -detCos(a.facing), DIG_THROUGH_AHEAD, dt, stats, d, null, bigs);
                     continue;
                 }
                 if (held) canAttack = false;

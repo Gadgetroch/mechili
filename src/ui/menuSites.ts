@@ -7,6 +7,7 @@
  * keeps its buttons in the panel (`onActive(false)`).
  */
 import type { MenuBackdrop } from './menuMotion';
+import { onPainting } from './menuScene';
 
 export interface MenuSite {
     /** the main menu button it stands for (data-mode) */
@@ -29,11 +30,18 @@ const MIN_W = 900;
 const MIN_H = 560;
 /** as the panel's touch-only About button (menuStyles .m-about-touch) */
 const TOUCH_QUERY = '(pointer: coarse)';
+/** (one query list, asked every frame) */
+const touchMq = typeof matchMedia === 'function' ? matchMedia(TOUCH_QUERY) : null;
 /** a sign must keep this far from the window's edges (px) */
 const EDGE = 12;
 
-/** what a pointer may be on without pointing at the painting: the menu's own UI */
-const UI_TARGET = 'button, a, input, select, textarea, label, [role="dialog"], .mechili-menu, .mechili-dialog-fade';
+
+/** would the sites hold the menu in this window (size and pointer — not yet whether every sign
+ *  fits)? For what must be laid out before they are up: the intro cover's logo */
+export function sitesLikely(): boolean {
+    if (window.innerWidth < MIN_W || window.innerHeight < MIN_H) return false;
+    return !touchMq?.matches;
+}
 
 export interface MenuSites {
     /** the main menu's first screen is up: use the sites if they fit */
@@ -93,20 +101,23 @@ export function createMenuSites(opts: {
         signs.forEach((b, k) => b.classList.toggle('is-hover', k === i));
         document.documentElement.classList.toggle('m-site-pointing', i >= 0);
     };
+    const placed: string[] = [];
     /** each sign where its place shows now; false: one of them is off the window */
     const place = (): boolean => {
         const w = window.innerWidth;
         const h = window.innerHeight;
         if (w < MIN_W || h < MIN_H) return false;
         // touch screens keep the panel (its About button is only there on them)
-        if (typeof matchMedia === 'function' && matchMedia(TOUCH_QUERY).matches) return false;
+        if (touchMq?.matches) return false;
         for (let i = 0; i < MENU_SITES.length; i++) {
             const p = backdrop.toClient(MENU_SITES[i]!.at[0], MENU_SITES[i]!.at[1]);
             if (!p) return false;
             const b = signs[i]!;
             const half = b.offsetWidth / 2;
             if (p.x - half < EDGE || p.x + half > w - EDGE || p.y < EDGE || p.y + b.offsetHeight > h - EDGE) return false;
-            b.style.transform = `translate(${Math.round(p.x - half)}px, ${Math.round(p.y)}px)`;
+            // (only when it moved: a style written every frame dirties layout for the next read)
+            const tf = `translate(${Math.round(p.x - half)}px, ${Math.round(p.y)}px)`;
+            if (placed[i] !== tf) b.style.transform = placed[i] = tf;
         }
         return true;
     };
@@ -169,8 +180,7 @@ export function createMenuSites(opts: {
         (e) => {
             if (!active || e.pointerType === 'touch' || covered()) return;
             if (e.target instanceof Element && e.target.closest('.m-site-sign')) return;
-            const onUi = e.target instanceof Element && e.target.closest(UI_TARGET);
-            pointerAt = onUi ? null : { x: e.clientX, y: e.clientY };
+            pointerAt = onPainting(e.target) ? { x: e.clientX, y: e.clientY } : null;
             pointAt();
         },
         { passive: true },
@@ -179,7 +189,7 @@ export function createMenuSites(opts: {
     window.addEventListener('blur', () => (pointerAt = null));
     window.addEventListener('pointerdown', (e) => {
         if (!active || e.button !== 0 || covered()) return;
-        if (e.target instanceof Element && e.target.closest(UI_TARGET)) return;
+        if (!onPainting(e.target)) return;
         const i = backdrop.siteAt(e.clientX, e.clientY);
         if (i >= 0) opts.onPick(MENU_SITES[i]!.mode);
     });

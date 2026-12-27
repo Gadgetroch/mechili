@@ -79,7 +79,7 @@ import { getAvatarDataUrl, setSteamAvatarDataUrl, wireAvatar } from './game/avat
 import { activeLoadout, normalizeLoadout, randomLoadout } from './game/loadouts';
 import { createLoadoutPanel } from './ui/loadoutPanel';
 import { animateMenuSwap, createMenuBackdrop, playMenuArrival, prefersReducedMotion } from './ui/menuMotion';
-import { createMenuSites } from './ui/menuSites';
+import { createMenuSites, sitesLikely } from './ui/menuSites';
 import { createProfilePlate } from './menu/profilePlate';
 import { ensureHudStyleSheet } from './ui/hud';
 import {
@@ -908,7 +908,8 @@ app.ticker.add((ticker) => {
 });
 
 const MENU_TOP_CHROME = 52;
-/** where the wordmark sits in ui/logo.webp (1500×818): share of width, height, top margin */
+/** where the wordmark sits in ui/logo.webp (1500×818): share of the texture's width, height,
+ *  and the clear margin above it (so the wordmark is (w / h) × the texture's aspect wide) */
 const LOGO_INK = { w: 1315 / 1500, h: 431 / 818, top: 129 / 818 };
 let measuringMenuTop = false;
 
@@ -936,34 +937,38 @@ function estimateMenuTop(): number {
     return top;
 }
 
-function layoutTitle() {
+/**
+ * Where the menu logo stands — the Pixi logo and the intro cover's HTML copy of it alike:
+ * centre, and its texture's display width. Over the menu panel; or, while the sites hold the
+ * menu (no panel), bigger and high in the sky (its wordmark fills LOGO_INK of the texture).
+ */
+function logoPlace(aspect: number): { cx: number; cy: number; displayW: number; halfH: number } {
     const w = app.screen.width;
     const h = app.screen.height;
     const cx = w / 2;
-    const menuTop = estimateMenuTop();
-    const spaceAbove = Math.max(56, menuTop - MENU_TOP_CHROME);
-
-    const byWidth = Math.min(w * 0.62, 600);
-    const byHeight = spaceAbove * 0.84;
-    const aspect = logo.texture.width / logo.texture.height;
-    const logoDisplayW = Math.min(byWidth, byHeight * aspect);
-    let scale = logoDisplayW / logo.texture.width;
-    let logoHalfH = (logo.texture.height * scale) / 2;
-
-    const gap = Math.min(18, Math.max(8, h * 0.014));
-    let cy = menuTop - gap - logoHalfH;
-    cy = Math.max(MENU_TOP_CHROME + logoHalfH, cy);
-
-    // the sites hold the menu (no panel under the logo): the logo stands bigger, high in
-    // the sky, centred. Its wordmark fills LOGO_INK of the texture (the rest is clear).
-    if (menu.classList.contains('m-sited')) {
-        const inkW = Math.min(w * 0.41, 640, h * 0.2 * (LOGO_INK.w / LOGO_INK.h));
-        scale = inkW / (logo.texture.width * LOGO_INK.w);
-        logoHalfH = (logo.texture.height * scale) / 2;
+    // (the intro cover comes before the sites are up: it goes by whether they will be)
+    const sited = menu.classList.contains('m-sited') || (introCoverEl !== null && sitesLikely());
+    if (sited) {
+        const inkW = Math.min(w * 0.41, 640, h * 0.2 * (LOGO_INK.w / LOGO_INK.h) * aspect);
+        const displayW = inkW / LOGO_INK.w;
+        const halfH = displayW / aspect / 2;
         const inkTop = Math.max(MENU_TOP_CHROME, h * 0.066);
         // the texture's middle, from where the ink's top must sit
-        cy = inkTop + logo.texture.height * scale * (0.5 - LOGO_INK.top);
+        return { cx, cy: inkTop + 2 * halfH * (0.5 - LOGO_INK.top), displayW, halfH };
     }
+    const menuTop = estimateMenuTop();
+    const spaceAbove = Math.max(56, menuTop - MENU_TOP_CHROME);
+    const displayW = Math.min(Math.min(w * 0.62, 600), spaceAbove * 0.84 * aspect);
+    const halfH = displayW / aspect / 2;
+    const gap = Math.min(18, Math.max(8, h * 0.014));
+    const cy = Math.max(MENU_TOP_CHROME + halfH, menuTop - gap - halfH);
+    return { cx, cy, displayW, halfH };
+}
+
+function layoutTitle() {
+    const aspect = logo.texture.width / logo.texture.height;
+    const { cx, cy, displayW: logoDisplayW, halfH: logoHalfH } = logoPlace(aspect);
+    const scale = logoDisplayW / logo.texture.width;
 
     logoBaseScale = scale;
     logo.scale.set(scale * logoAnimScale());
@@ -989,23 +994,10 @@ function showPlaytestBadge(): void {
 
 /** place the HTML intro-cover logo exactly where the Pixi menu logo sits */
 function layoutIntroLogo(logoImg: HTMLImageElement): void {
-    const w = app.screen.width;
-    const h = app.screen.height;
-    const cx = w / 2;
-    const menuTop = estimateMenuTop();
-    const spaceAbove = Math.max(56, menuTop - MENU_TOP_CHROME);
-
-    const byWidth = Math.min(w * 0.62, 600);
-    const byHeight = spaceAbove * 0.84;
     const aspect = (logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0)
         ? logoImg.naturalWidth / logoImg.naturalHeight
         : logo.texture.width / logo.texture.height;
-    const logoDisplayW = Math.min(byWidth, byHeight * aspect);
-    const logoHalfH = logoDisplayW / aspect / 2;
-
-    const gap = Math.min(18, Math.max(8, h * 0.014));
-    let cy = menuTop - gap - logoHalfH;
-    cy = Math.max(MENU_TOP_CHROME + logoHalfH, cy);
+    const { cx, cy, displayW: logoDisplayW } = logoPlace(aspect);
 
     logoImg.style.left = `${cx}px`;
     logoImg.style.top = `${cy}px`;
@@ -1241,6 +1233,8 @@ loadoutCornerEl.innerHTML = `<span class="u-name" data-i18n-loadout></span>`;
 loadoutCornerEl.addEventListener('click', () => {
     if (started || pending) return;
     menuChromeEl.style.display = 'none';
+    // (the screen is opaque: the menu's live painting rests behind it)
+    menuBackdrop.setPaused(true);
     loadoutPanel.open();
 });
 // the old username chip (kept for the profile editor's label, not shown): the player's
@@ -1423,7 +1417,7 @@ const MENU_PAGE_MODES = new Set([
 /** Main-menu chrome that opens a full overlay (book page, not a click tick). */
 function opensMenuOverlay(hit: HTMLElement): boolean {
     if (hit === settingsCornerEl || hit === suggestCornerEl) return true;
-    if (hit === loadoutCornerEl || hit === usernameEl) return true;
+    if (hit === loadoutCornerEl || hit === usernameEl || hit.closest('.m-profile-plate')) return true;
     // Settings tabs (General / Audio / Graphics)
     if (hit.classList.contains('s-tab') && hit.closest('.mechili-settings')) return true;
     return false;
@@ -1741,6 +1735,7 @@ function paintMenuChrome(): void {
 // until opened from the profile dialog.
 const loadoutPanel = createLoadoutPanel(() => {
     menuChromeEl.style.display = '';
+    menuBackdrop.setPaused(false);
 });
 wrapper.appendChild(loadoutPanel.el);
 
