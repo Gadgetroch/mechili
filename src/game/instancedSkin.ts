@@ -1274,6 +1274,22 @@ const PICK_SAMPLES = 1500;
  * so a big bolt that struck a leg sits in the body instead. Without core data
  * `coreSeat` is left untouched.
  */
+/** the vertices bone `bone` alone carries (a shield welded on it) — per skin, found once */
+const boneOnly = new WeakMap<InstancedSkinData, Map<number, Uint32Array>>();
+function boneOnlyVertices(skin: InstancedSkinData, bone: number): Uint32Array {
+    let byBone = boneOnly.get(skin);
+    if (!byBone) boneOnly.set(skin, (byBone = new Map()));
+    let list = byBone.get(bone);
+    if (!list) {
+        const idx = skin.geometry.getAttribute('skinIndex');
+        const wts = skin.geometry.getAttribute('skinWeight');
+        const out: number[] = [];
+        for (let i = 0; i < idx.count; i++) if (idx.getComponent(i, 0) === bone && wts.getComponent(i, 0) >= 0.99) out.push(i);
+        byBone.set(bone, (list = Uint32Array.from(out)));
+    }
+    return list;
+}
+
 export function instancedSkinBoneAt(
     proxy: Object3D,
     worldPoint: Vector3,
@@ -1295,10 +1311,12 @@ export function instancedSkinBoneAt(
     const step = Math.max(1, Math.floor(pos.count / PICK_SAMPLES));
     let bestD = Infinity;
     let bestI = -1;
-    // (a shield is few vertices: every one of them; the whole body is sampled)
-    for (let i = 0; i < pos.count; i += onlyBone === undefined ? step : 1) {
+    // (a shield is few vertices: every one of them, listed once; the whole body is sampled)
+    const only = onlyBone === undefined ? null : boneOnlyVertices(skin, onlyBone);
+    const n = only ? only.length : pos.count;
+    for (let j = 0; j < n; j += only ? 1 : step) {
+        const i = only ? only[j]! : j;
         if (core && !core[i]) continue;
-        if (onlyBone !== undefined && (idx.getComponent(i, 0) !== onlyBone || wts.getComponent(i, 0) < 0.99)) continue;
         _best.set(0, 0, 0);
         for (let k = 0; k < 4; k++) {
             const w = wts.getComponent(i, k);
