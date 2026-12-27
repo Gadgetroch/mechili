@@ -12,6 +12,8 @@
     "file": "models/units/hammerer.glb",
     "yawDeg": 90,
     "instancedSkin": true,
+    // the feet a step prints under (the unit's "steps": where a foot is set down)
+    "hoofprints": { "bones": ["mixamorig:LeftFoot", "mixamorig:RightFoot"], "size": 0.1 },
     "animation": {
         "walk": { "clip": "walk", "speed": 1.35 },
         "idle": { "clip": "idle" },

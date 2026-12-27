@@ -9,6 +9,8 @@
     "file": "models/units/wizard.glb",
     "yawDeg": 90,
     "instancedSkin": true,
+    // the feet a step prints under (the unit's "steps": where a foot is set down)
+    "hoofprints": { "bones": ["mixamorig:LeftFoot", "mixamorig:RightFoot"], "size": 0.1 },
     "animation": {
         "walk": { "clip": "walk" }, // Tripo walk
         // Tripo surf 1.8–3.0 s, seam spread over the loop — running on air while Sky-Lifted

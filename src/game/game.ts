@@ -1239,6 +1239,10 @@ export class Game {
     private readonly feetDown = new WeakMap<object, boolean[]>();
     /** wheel tracks per actor: where each wheel last printed */
     private readonly wheelLast = new WeakMap<object, { x: number; z: number }[]>();
+    /** a biped's last print (UnitType.steps): where, and which foot comes next */
+    private readonly stepLast = new WeakMap<object, { x: number; z: number; left: boolean }>();
+    /** …with its model's feet: the body's last spot and each foot's (and whether it was swinging) */
+    private readonly stepFeet = new WeakMap<object, { bx: number; bz: number; feet: { x: number; z: number; swing: boolean }[] }>();
     /** restamp once when the async sand mask finishes loading */
     private sandBootstrapped = false;
     /** wall-clock timestamp (performance.now()) of the last tick — used to
@@ -14052,6 +14056,10 @@ export class Game {
                 // stamp at all) — so horde never stamps ground wear, on or
                 // off the board
                 if (t.structure || t.extra || t.flying || a.unit.team === 'horde') continue;
+                if (t.steps && prefs().groundEffects !== 'medium') {
+                    this.stampSteps(a);
+                    continue;
+                }
                 const prev = this.sandLastPos.get(a);
                 if (!prev) {
                     this.sandLastPos.set(a, { x: a.x, z: a.z });
@@ -14067,6 +14075,68 @@ export class Game {
             }
         }
         this.map.flushSandMask();
+    }
+
+    /**
+     * A biped's footprints (UnitType.steps), render-only. With its model's feet (ModelSpec
+     * hoofprints bones): a print where a foot is set down — the moment it stops swinging
+     * forward and starts sliding back under the walking body (its walk clips lift the feet
+     * too little to read heights, and this holds even when the clip's pace doesn't match the
+     * ground's). Without: every step's length walked, a print to the side, the feet taking turns.
+     */
+    private stampSteps(a: Actor): void {
+        const t = a.unit.type;
+        const spec = typeof t.steps === 'object' ? t.steps : {};
+        const h = t.height ?? 2 * t.meshScale;
+        const r = Math.max(0.2, h * (spec.size ?? 0.04));
+        const strength = spec.strength ?? 0.45;
+        const modelId = t.modelId ?? t.id;
+        const skin = hoofprintsOf(modelId) ? instancedSkinOf(modelId) : null;
+        if (skin?.feet?.length) {
+            let s = this.stepFeet.get(a);
+            if (!s) {
+                s = { bx: a.x, bz: a.z, feet: skin.feet.map(() => ({ x: NaN, z: NaN, swing: false })) };
+                this.stepFeet.set(a, s);
+            }
+            const dbx = a.x - s.bx;
+            const dbz = a.z - s.bz;
+            const db = Math.hypot(dbx, dbz);
+            s.bx = a.x;
+            s.bz = a.z;
+            for (let i = 0; i < skin.feet.length; i++) {
+                if (instancedSkinFoot(a.mesh, skin, i, _hoof) === null || !Number.isFinite(_hoof.x)) continue;
+                const f = s.feet[i]!;
+                const fx = f.x;
+                const fz = f.z;
+                f.x = _hoof.x;
+                f.z = _hoof.z;
+                // standing (or the first look): nothing to tell
+                if (Number.isNaN(fx) || db < 1e-4) continue;
+                // the foot's pace along the way walked, against the body's: + swings ahead, − slides back
+                const rel = ((_hoof.x - fx - dbx) * dbx + (_hoof.z - fz - dbz) * dbz) / (db * db);
+                if (rel > 0.3) f.swing = true;
+                else if (f.swing && rel < -0.3) {
+                    f.swing = false;
+                    this.map.stampSand(_hoof.x, _hoof.z, r, strength);
+                }
+            }
+            return;
+        }
+        const last = this.stepLast.get(a);
+        if (!last) {
+            this.stepLast.set(a, { x: a.x, z: a.z, left: true });
+            return;
+        }
+        const dx = a.x - last.x;
+        const dz = a.z - last.z;
+        const d = Math.hypot(dx, dz);
+        if (d < h * (spec.stride ?? 0.375)) return;
+        // to the side of the way it went: left foot left of it, then the right
+        const side = (last.left ? 1 : -1) * h * (spec.width ?? 0.06);
+        this.map.stampSand(a.x + (-dz / d) * side, a.z + (dx / d) * side, r, strength);
+        last.x = a.x;
+        last.z = a.z;
+        last.left = !last.left;
     }
 
     /**

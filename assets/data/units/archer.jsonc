@@ -12,6 +12,7 @@
     "targets": { "ground": true, "air": true }, // picks off anything
     "collisionRadius": 1.0,
     "height": 6.0, // as drawn: it wades water up to half of it, deeper it drowns
+    "steps": true, // left, right: footprints instead of the wear trail
     "soundSize": "medium",
     "colliders": [{ "y": 1.1, "r": 0.75 }],
     "projectileSpeed": 100,

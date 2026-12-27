@@ -9,6 +9,8 @@
     "file": "models/units/archer.glb",
     "yawDeg": 90,
     "instancedSkin": true,
+    // the feet a step prints under (the unit's "steps": where a foot is set down)
+    "hoofprints": { "bones": ["LeftFoot", "RightFoot"], "size": 0.1 },
     "animation": {
         // a walk, 1 s a loop
         "walk": { "clip": "walk", "stride": 0.75 },

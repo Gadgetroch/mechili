@@ -640,6 +640,15 @@ export interface UnitType {
      */
     hoofprints?: boolean;
     /**
+     * A biped's steps print the ground — left, right, left — instead of the body-wide wear
+     * trail: where its model's feet (ModelSpec.hoofprints bones) are set down; a model without
+     * them prints every `stride` walked, `width` off its path to the side. All as shares of
+     * `height`; true = the defaults (stride 0.375, width 0.06, size 0.04, strength 0.45). For
+     * figures big enough to show them — a pack's tiny feet would be less than a texel of the
+     * wear mask: they keep the trail. Medium ground effects: the trail.
+     */
+    steps?: boolean | { stride?: number; width?: number; size?: number; strength?: number };
+    /**
      * Soft sand pad stamped under a structure, as a multiple of its footprint
      * (default 1). Visual only.
      */

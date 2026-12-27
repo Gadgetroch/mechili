@@ -15,6 +15,7 @@
     "targets": { "ground": true, "air": false },
     "collisionRadius": 0.9,
     "height": 6.0, // as drawn: it wades water up to half of it, deeper it drowns
+    "steps": true, // left, right: footprints instead of the wear trail
     "soundSize": "medium",
     "sandWeight": 0.38, // light-footed: a fifth of the trail his cost would give (1.88)
     "colliders": [{ "y": 1.0, "r": 0.7 }],
