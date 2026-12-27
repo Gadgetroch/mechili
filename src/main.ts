@@ -908,9 +908,6 @@ app.ticker.add((ticker) => {
 });
 
 const MENU_TOP_CHROME = 52;
-/** where the wordmark sits in ui/logo.webp (1500×818): share of the texture's width, height,
- *  and the clear margin above it (so the wordmark is (w / h) × the texture's aspect wide) */
-const LOGO_INK = { w: 1315 / 1500, h: 431 / 818, top: 129 / 818 };
 let measuringMenuTop = false;
 
 /** top edge of the menu panel — measures the real panel even while chrome is hidden
@@ -939,24 +936,16 @@ function estimateMenuTop(): number {
 
 /**
  * Where the menu logo stands — the Pixi logo and the intro cover's HTML copy of it alike:
- * centre, and its texture's display width. Over the menu panel; or, while the sites hold the
- * menu (no panel), bigger and high in the sky (its wordmark fills LOGO_INK of the texture).
+ * centre, and its texture's display width, over the menu panel.
  */
 function logoPlace(aspect: number): { cx: number; cy: number; displayW: number; halfH: number } {
     const w = app.screen.width;
     const h = app.screen.height;
     const cx = w / 2;
-    // (the intro cover comes before the sites are up: it goes by whether they will be)
-    const sited = menu.classList.contains('m-sited') || (introCoverEl !== null && sitesLikely());
-    if (sited) {
-        const inkW = Math.min(w * 0.41, 640, h * 0.2 * (LOGO_INK.w / LOGO_INK.h) * aspect);
-        const displayW = inkW / LOGO_INK.w;
-        const halfH = displayW / aspect / 2;
-        const inkTop = Math.max(MENU_TOP_CHROME, h * 0.066);
-        // the texture's middle, from where the ink's top must sit
-        return { cx, cy: inkTop + 2 * halfH * (0.5 - LOGO_INK.top), displayW, halfH };
-    }
-    const menuTop = estimateMenuTop();
+    // over the panel; where the sites stand in for it, the panel's height (which varies with
+    // its contents, and differed between boot and menu) no longer counts: a fixed share of the
+    // screen, the size and place the logo has on the loading screen
+    const menuTop = sitesLikely() ? h * 0.3 : estimateMenuTop();
     const spaceAbove = Math.max(56, menuTop - MENU_TOP_CHROME);
     const displayW = Math.min(Math.min(w * 0.62, 600), spaceAbove * 0.84 * aspect);
     const halfH = displayW / aspect / 2;
