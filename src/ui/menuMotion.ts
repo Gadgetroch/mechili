@@ -133,6 +133,8 @@ export interface MenuBackdrop {
     toClient(u: number, v: number): { x: number; y: number } | null;
     /** light up a site (the live scene only; −1: none) */
     setHover(i: number): void;
+    /** site i glows softly, breathing (the live scene, while the sites are on) */
+    setNudge(i: number, on: boolean): void;
 }
 
 /** the painting's size (all its data images share its shape) */
@@ -193,6 +195,7 @@ export function createMenuBackdrop(
         el.classList.toggle('has-fog', on);
         fog?.setLive(on && live);
         fog?.setPaused(paused);
+        fog?.setNudge(sitesOn ? nudge : -1);
     };
     onPrefsChange(syncFog);
     if (typeof matchMedia === 'function') {
@@ -200,6 +203,8 @@ export function createMenuBackdrop(
     }
     // the sites' pointer areas (menu-sites-area.png: grey 85 / 170 / 255 = site 0 / 1 / 2)
     let sitesOn = false;
+    /** the site that calls for attention (−1: none) */
+    let nudge = -1;
     let area: { px: Uint8ClampedArray; w: number; h: number } | null = null;
     if (fogAssets) {
         const im = new Image();
@@ -247,6 +252,7 @@ export function createMenuBackdrop(
             sitesOn = on;
             el.classList.toggle('has-sites', on);
             if (!on) fog?.setHover(-1);
+            fog?.setNudge(on ? nudge : -1);
         },
         siteAt(clientX: number, clientY: number) {
             const scene = liveScene();
@@ -265,6 +271,11 @@ export function createMenuBackdrop(
         },
         setHover(i: number) {
             fog?.setHover(i);
+        },
+        setNudge(i: number, on: boolean) {
+            if (on) nudge = i;
+            else if (nudge === i) nudge = -1;
+            fog?.setNudge(sitesOn ? nudge : -1);
         },
     };
     return api;

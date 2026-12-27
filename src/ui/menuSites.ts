@@ -14,15 +14,15 @@ export interface MenuSite {
     mode: string;
     /** i18n key of its name */
     label: string;
-    /** where its sign hangs: the sign's top middle, just under the place, painting uv (y down) */
+    /** where its sign stands: the sign's centre, on the middle of the place, painting uv (y down) */
     at: [number, number];
 }
 
 /** in the masks' channel order (menu-sites.png R, G, B) */
 export const MENU_SITES: readonly MenuSite[] = [
-    { mode: 'single', label: 'menu:singlePlayer', at: [0.204, 0.725] },
-    { mode: 'multiplayer', label: 'settings:multiplayer', at: [0.596, 0.66] },
-    { mode: 'tutorial', label: 'menu:tutorial', at: [0.819, 0.796] },
+    { mode: 'single', label: 'menu:singlePlayer', at: [0.196, 0.735] },
+    { mode: 'multiplayer', label: 'settings:multiplayer', at: [0.578, 0.602] },
+    { mode: 'tutorial', label: 'menu:tutorial', at: [0.813, 0.747] },
 ];
 
 /** smallest window the sites are used in (below it: the panel's buttons) */
@@ -46,6 +46,8 @@ export function sitesLikely(): boolean {
 export interface MenuSites {
     /** the main menu's first screen is up: use the sites if they fit */
     setWanted(on: boolean): void;
+    /** a site calls for attention: its place glows softly, breathing (the live scene) */
+    setNudge(mode: string, on: boolean): void;
     /** names again (the language changed) */
     relabel(): void;
 }
@@ -114,9 +116,10 @@ export function createMenuSites(opts: {
             if (!p) return false;
             const b = signs[i]!;
             const half = b.offsetWidth / 2;
-            if (p.x - half < EDGE || p.x + half > w - EDGE || p.y < EDGE || p.y + b.offsetHeight > h - EDGE) return false;
+            const top = p.y - b.offsetHeight / 2;
+            if (p.x - half < EDGE || p.x + half > w - EDGE || top < EDGE || top + b.offsetHeight > h - EDGE) return false;
             // (only when it moved: a style written every frame dirties layout for the next read)
-            const tf = `translate(${Math.round(p.x - half)}px, ${Math.round(p.y)}px)`;
+            const tf = `translate(${Math.round(p.x - half)}px, ${Math.round(top)}px)`;
             if (placed[i] !== tf) b.style.transform = placed[i] = tf;
         }
         return true;
@@ -201,6 +204,10 @@ export function createMenuSites(opts: {
             if (on) {
                 if (!raf) raf = requestAnimationFrame(update);
             } else stop();
+        },
+        setNudge(mode: string, on: boolean) {
+            const i = MENU_SITES.findIndex((s) => s.mode === mode);
+            if (i >= 0) backdrop.setNudge(i, on);
         },
         relabel,
     };

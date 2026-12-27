@@ -1806,33 +1806,36 @@ html.m-site-pointing { cursor: pointer; }
     padding: 9px 18px 10px;
     white-space: nowrap;
     font-family: inherit;
-    font-size: 17px;
+    font-size: 24px;
     font-weight: bold;
     letter-spacing: 1.5px;
-    color: ${u.cream};
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-    background:
-        repeating-linear-gradient(1.5deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 4px),
-        linear-gradient(180deg, #5a4029 0%, #3b2a1c 55%, #24180e 100%);
-    border: 1.5px solid #6b5536;
+    color: #fff6e4;
+    /* just the words over the painting: a tight dark outline, a soft halo, and a faint dark
+       cloud behind them keep them legible on any ground (bright fog, fire, snow) */
+    text-shadow:
+        0 0 1px rgba(0, 0, 0, 1),
+        0 1px 2px rgba(0, 0, 0, 1),
+        0 0 4px rgba(0, 0, 0, 0.9),
+        0 0 10px rgba(0, 0, 0, 0.75),
+        0 0 22px rgba(0, 0, 0, 0.5);
+    background: radial-gradient(ellipse 50% 50% at 50% 52%, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.2) 55%, transparent 100%);
+    border: none;
     border-radius: 4px;
-    box-shadow:
-        0 4px 14px rgba(0, 0, 0, 0.5),
-        inset 0 1px 0 rgba(255, 230, 180, 0.16),
-        inset 0 -2px 4px rgba(0, 0, 0, 0.4);
+    box-shadow: none;
     cursor: pointer;
-    transition: color 0.16s ease, border-color 0.16s ease, box-shadow 0.2s ease, translate 0.16s ease;
+    transition: color 0.16s ease, text-shadow 0.2s ease, translate 0.16s ease;
 }
 .m-site-sign.is-hover,
 .m-site-sign:focus-visible {
     outline: none;
     color: ${u.brassLight};
-    border-color: ${u.brassLight};
     translate: 0 -2px;
-    box-shadow:
-        0 6px 20px rgba(0, 0, 0, 0.55),
-        0 0 18px rgba(255, 190, 90, 0.45),
-        inset 0 1px 0 rgba(255, 230, 180, 0.2);
+    text-shadow:
+        0 0 1px rgba(0, 0, 0, 1),
+        0 1px 2px rgba(0, 0, 0, 1),
+        0 0 4px rgba(0, 0, 0, 0.9),
+        0 0 10px rgba(0, 0, 0, 0.7),
+        0 0 20px rgba(255, 190, 90, 0.55);
 }
 .m-site-sign:active { translate: 0 0; }
 

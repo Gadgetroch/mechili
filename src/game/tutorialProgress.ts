@@ -5,6 +5,15 @@
 const DONE_KEY = 'melodan.tutorial.done';
 const HINT_KEY = 'melodan.tutorial.hintDismissed';
 
+/** the Tutorial page's lessons (its buttons tutorial-<id>) */
+export const TUTORIAL_LESSONS: readonly number[] = [1, 2, 3, 4, 6, 7];
+
+/** is any lesson still unwon (the main menu's Tutorial calls for attention then) */
+export function tutorialUnfinished(): boolean {
+    const done = new Set(doneTutorialLessons());
+    return TUTORIAL_LESSONS.some((id) => !done.has(id));
+}
+
 export function doneTutorialLessons(): number[] {
     try {
         const raw = JSON.parse(localStorage.getItem(DONE_KEY) ?? '[]') as unknown;

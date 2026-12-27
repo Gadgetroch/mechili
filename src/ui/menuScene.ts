@@ -72,6 +72,8 @@ export interface MenuScene {
     toClient(u: number, v: number): { x: number; y: number } | null;
     /** light up site i (−1: none) — eased in the shader */
     setHover(i: number): void;
+    /** site i glows softly, breathing — a weaker hover light (−1: none) */
+    setNudge(i: number): void;
 }
 
 /** the parallax camera's own slow drift, wider than high (image uv per unit of depth) */
@@ -450,6 +452,7 @@ export function createMenuScene(
     };
     /** the sites' light: wanted (setHover) and as lit now */
     let hoverWant = -1;
+    let nudgeSite = -1;
     const hoverLit = [0, 0, 0];
     /** the banners' wind phase, counted up by its speed (a gust speeds it up smoothly — time ×
      *  speed would leap through many waves the moment the speed changes) */
@@ -539,7 +542,9 @@ export function createMenuScene(
         gl!.uniform3fv(compU.win, winData);
         // a site comes up in ~0.15 s, goes down in ~0.3 s
         for (let i = 0; i < 3; i++) {
-            const want = i === hoverWant ? 1 : 0;
+            // the nudged site breathes at about a quarter of the hover light (2.4 s a breath)
+            const breath = i === nudgeSite ? 0.26 * (0.5 - 0.5 * Math.cos(t * (Math.PI * 2 / 2.4))) : 0;
+            const want = i === hoverWant ? 1 : breath;
             hoverLit[i]! += (want - hoverLit[i]!) * (1 - Math.exp(-dt * (want ? 14 : 7)));
         }
         gl!.uniform3f(compU.hover, hoverLit[0]!, hoverLit[1]!, hoverLit[2]!);
@@ -600,6 +605,9 @@ export function createMenuScene(
         },
         setHover(i: number) {
             hoverWant = i;
+        },
+        setNudge(i: number) {
+            nudgeSite = i;
         },
         setPaused(on: boolean) {
             paused = on;

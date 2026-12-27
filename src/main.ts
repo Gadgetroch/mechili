@@ -1,4 +1,4 @@
-import { dismissTutorialHint, doneTutorialLessons, shouldOfferTutorial } from './game/tutorialProgress';
+import { dismissTutorialHint, doneTutorialLessons, shouldOfferTutorial, tutorialUnfinished } from './game/tutorialProgress';
 import { isBenignBrowserError, setDiagnosticsMode } from './game/diagnostics';
 import { Application, Assets, Container, Sprite, Text } from 'pixi.js';
 import { retryFailedUnitModels } from './game/unitModels';
@@ -1762,6 +1762,8 @@ const menuSites = createMenuSites({
 });
 /** the sites only on the main menu's first screen, while the menu shows */
 function syncMenuSites(): void {
+    // the training yard glows softly, breathing, until every lesson is won
+    menuSites.setNudge('tutorial', tutorialUnfinished());
     menuSites.setWanted(menuChromeVisible && currentMenuView === 'main');
 }
 let statusClearTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1836,8 +1838,11 @@ function showMenuView(view: MenuViewId, opts?: { quiet?: boolean }): void {
     if (currentMenuView === 'session' && view !== 'session') {
         resetSessionChrome();
     }
-    // a room / lobby / connection returns to the screen it was opened from
-    if (view === 'session' && currentMenuView !== 'session') sessionReturnView = currentMenuView;
+    // a room / lobby / connection returns to the screen it was opened from (not to the
+    // one-time tutorial hint, already answered by then: to the main menu)
+    if (view === 'session' && currentMenuView !== 'session') {
+        sessionReturnView = currentMenuView === 'sp-hint' ? 'main' : currentMenuView;
+    }
     const swapping = view !== prev && menuChromeVisible;
     const fromHeight = swapping ? menu.getBoundingClientRect().height : 0;
     currentMenuView = view;

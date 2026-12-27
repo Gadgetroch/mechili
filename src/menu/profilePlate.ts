@@ -9,10 +9,9 @@ import { builtInCampaigns, campaignSummary, completedLevels } from '../game/camp
 import { getCachedProfile } from '../game/account';
 import { getAvatarDataUrl } from '../game/avatar';
 import { getPlayerName } from '../game/player';
-import { doneTutorialLessons } from '../game/tutorialProgress';
+import { doneTutorialLessons, TUTORIAL_LESSONS } from '../game/tutorialProgress';
 
 /** the tutorial's lessons (menu data-mode tutorial-N) */
-const TUTORIAL_LESSONS = [1, 2, 3, 4, 6, 7];
 
 /** lessons and campaign levels won, of all there are */
 export function playerProgress(): { done: number; total: number } {
