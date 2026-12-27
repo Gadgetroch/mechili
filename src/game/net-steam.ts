@@ -82,6 +82,31 @@ let onUnrouted: ((steamId64: string, msg: NetMessage) => void) | null = null;
 const liveChannels = new Map<string, SteamChannel>();
 let dispatcherInstalled = false;
 
+/**
+ * Packets from a sender with no channel YET, held a moment for the channel that is about to
+ * open. A joiner's `starJoin` races the host's view of the lobby: it is sent the moment the
+ * guest's `lobby.join` resolves, while the host only opens that member's channel after Steam's
+ * membership change has reached it AND a `getMembers()` round trip has come back. When the
+ * P2P packet wins, it used to be dropped — and the guest (quick match has no timeout) waited
+ * on "Connecting…" forever. Bounded: a few packets per sender, for a few seconds.
+ */
+const UNROUTED_KEEP_MS = 15_000;
+const UNROUTED_MAX = 16;
+const unrouted = new Map<string, { at: number; msgs: NetMessage[] }>();
+function keepUnrouted(steamId64: string, msg: NetMessage): void {
+    if (msg.type === 'ping' || msg.type === 'pong') return;
+    const now = Date.now();
+    for (const [id, held] of unrouted) if (now - held.at > UNROUTED_KEEP_MS) unrouted.delete(id);
+    const held = unrouted.get(steamId64);
+    if (!held) {
+        // a stranger may not fill memory by sending noise at us: a handful of senders only
+        if (unrouted.size >= UNROUTED_MAX) return;
+        unrouted.set(steamId64, { at: now, msgs: [msg] });
+    } else if (held.msgs.length < UNROUTED_MAX) {
+        held.msgs.push(msg);
+    }
+}
+
 function installDispatcher(): void {
     if (dispatcherInstalled) return;
     dispatcherInstalled = true;
@@ -111,8 +136,12 @@ function installDispatcher(): void {
             return;
         }
         const route = routes.get(steamId64);
-        if (route) route(data);
-        else onUnrouted?.(steamId64, data);
+        if (route) {
+            route(data);
+            return;
+        }
+        onUnrouted?.(steamId64, data);
+        keepUnrouted(steamId64, data);
     });
 }
 
@@ -180,6 +209,17 @@ class SteamChannel {
             // racing to fire the same callback twice
             () => this.markClosed(),
         );
+        // what this sender said before we had a channel for it (see `unrouted`)
+        const early = unrouted.get(remoteSteamId);
+        if (early) {
+            unrouted.delete(remoteSteamId);
+            if (Date.now() - early.at <= UNROUTED_KEEP_MS) {
+                queueMicrotask(() => {
+                    if (this.closed) return;
+                    for (const msg of early.msgs) this.route(msg);
+                });
+            }
+        }
     }
 
     attach(handler: (msg: NetMessage) => void): void {
@@ -1127,19 +1167,28 @@ export async function hostOrJoinSteamStar(
     mode: '1v1' | '2v2' = '2v2',
 ): Promise<{ role: 'host'; hub: SteamStarHub; lobbyId: string } | { role: 'guest'; session: SteamGuestSession; lobbyId: string }> {
     const openRooms = await lobby.getLobbies();
-    // Same filter the browsable room list applies: matching on mode alone let
-    // quick match connect to a lobby running another build, only to be rejected
-    // by the host's version check after the round trip.
-    const open = openRooms.find(
+    const me = String(await steam.getSteamId());
+    // Same filter the browsable room list applies (listRoomAds in main.ts): matching on mode
+    // alone let quick match connect to a lobby running another build, only to be rejected by
+    // the host's version check after the round trip — and a lobby with a round advertised is
+    // a match already running, whose free lobby slot is a seat held for a reconnect.
+    const open = openRooms.filter(
         (r) =>
             r.data.game === 'melodan' &&
             (!r.data.version || r.data.version === String(GAME_VERSION)) &&
             r.data.mode === mode &&
+            !r.data.round &&
+            r.owner !== me &&
             r.memberCount < (r.memberLimit ?? initialRoster.length),
     );
-    if (open) {
-        const session = await joinSteamStarRoom(open.id);
-        return { role: 'guest', session, lobbyId: open.id };
+    // a lobby can fill (or close) between the list and the join: try the next one
+    for (const room of open) {
+        try {
+            const session = await joinSteamStarRoom(room.id);
+            return { role: 'guest', session, lobbyId: room.id };
+        } catch {
+            /* gone or full meanwhile */
+        }
     }
     const { hub, lobbyId } = await hostSteamStarRoom(initialRoster, true, mode);
     return { role: 'host', hub, lobbyId };

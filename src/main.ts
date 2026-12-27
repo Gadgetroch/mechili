@@ -5625,6 +5625,12 @@ menu.addEventListener('click', (e) => {
                                     offerAiStart: false,
                                 });
                             }
+                        }).catch((e: unknown) => {
+                            // no lobby could be opened (Steam offline, rate limited): say so and
+                            // give the buttons back instead of "Looking…" forever
+                            setStatus(t('menu:connectionFailed', { error: e instanceof Error ? e.message : e }));
+                            mmModeEl.querySelectorAll<HTMLInputElement>('input').forEach((i) => (i.disabled = false));
+                            mmInviteEl.disabled = false;
                         });
                     }
                     return;
