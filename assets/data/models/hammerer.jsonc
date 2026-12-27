@@ -8,7 +8,10 @@
 //   4. node scripts/glb-hammerer.mjs clips …     arms spread 17° in every clip + the spin ("fire")
 //   5. glb-merge-materials (atlas 1024) → glb-textures-webp --quality 80 --max 1024 → Draco
 //   6. roughness 0.9 like the other Tripo units (the raw file says 0.5: the cloak shone like oilcloth)
-// No death clip: the procedural tip-over handles it.
+//   7. death: glb-prep-clips on the raw file, {"death":{"from":"defeat_03","start":1.4,"end":3.8}}
+//      (the swordsman's fall), copied in with scripts/glb-copy-clip.mjs — the procedural tip-over
+//      left him half standing; then scripts/glb-settle-prop.mjs {"clip":"death","from":1.0,"to":1.9}
+//      lays the hammer down alongside him (it ended pointing at the sky).
 {
     "file": "models/units/hammerer.glb",
     "yawDeg": 90,
@@ -20,5 +23,7 @@
         "idle": { "clip": "idle" },
         // the spin, authored 1.2 s with the blow at 0.56 s; ×1.2 fits attackInterval 1.0
         "fire": { "clip": "fire", "speed": 1.2, "hitAt": 0.56 },
+        // falls forward and to his right (the swordsman's defeat_03 cut)
+        "death": { "clip": "death", "fallLocal": { "x": 0.58, "z": -0.82 } },
     },
 }

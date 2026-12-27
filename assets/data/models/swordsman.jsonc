@@ -34,6 +34,8 @@
 //    grip kept (wrist ≤ 15°):
 //      {"fps": 30, "pole": [-1, -0.5, -0.3], "maxWrist": 15, "maxRoll": 80, "elbowRange": [-90, 90],
 //      "blend": [[0, 1]], "keys": [[0, {"hand": [-0.16, 0.60, 0.14], "blade": [0.05, 0.7, 0.7]}]]}
+// 4. scripts/glb-settle-prop.mjs {"clip":"death","from":1.0,"to":1.9}: the sword laid down
+//    alongside the body as he falls (the fall ended with it pointing at the sky).
 // Clips: walk → walk; angry_02 0–0.72 s → fire (re-authored as above; the legs and the shield arm
 // are still angry_02's — the Tripo "shield holding, slash" clip spun him round with the shield
 // leading); defeat_03 1.4–3.8 s → death; standing_relax, all 17.6 s → idle.
