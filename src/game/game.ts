@@ -1344,7 +1344,7 @@ export class Game {
             return;
         }
         if (e.code === 'KeyO' && e.shiftKey) {
-            // Shift+O cycles ambient occlusion: off → low → medium → high → ultra
+            // Shift+O cycles ambient occlusion: off → high → ultra
             // (not Shift+A — A is camera strafe)
             this.cycleAoQuality();
             return;
