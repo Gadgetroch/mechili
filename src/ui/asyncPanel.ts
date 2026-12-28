@@ -1,6 +1,5 @@
 /** Correspondence match windows (src/game/asyncMatch.ts): match list, invitation, other device, leaving, status banner. */
 import { AsyncError, call, createAsyncMatch, listAsyncMatches, matchLink, playAnyone, type MatchKey, type MatchSummary } from '../game/asyncMatch';
-import { formatGameVersion, GAME_VERSION } from '../game/net';
 import { t } from '../i18n';
 import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './turnAlerts';
 
@@ -100,7 +99,6 @@ async function attempt(action: () => Promise<void>): Promise<void> {
 
 function stateText(m: MatchSummary): string {
     if (m.over) return t('menu:correspondence.playAgain');
-    if (m.version !== GAME_VERSION) return t('menu:correspondence.otherBuild', { version: formatGameVersion(m.version) });
     if (m.myTurn) return t('menu:correspondence.yourTurn');
     if (!m.joined) return t(m.open ? 'menu:correspondence.waitingAnyone' : 'menu:correspondence.waitingFriend');
     return t('menu:correspondence.theirTurn', { name: m.opponent });
@@ -110,7 +108,7 @@ function addMatch(list: HTMLElement, m: MatchSummary & MatchKey): void {
     const who = m.opponent ?? t(m.open ? 'menu:correspondence.anyone' : 'menu:correspondence.friend');
     const where = m.over ? t('menu:correspondence.finished') : m.round < 1 ? t('menu:correspondence.commander') : t('menu:correspondence.round', { round: m.round });
     const open = m.over ? () => void attempt(async () => go(await createAsyncMatch({ rematch: m.id }))) : () => go(m);
-    addButton(list, `${who} · ${where}`, open, stateText(m)).disabled = m.over ? !m.joined : m.version !== GAME_VERSION;
+    addButton(list, `${who} · ${where}`, open, stateText(m)).disabled = m.over && !m.joined;
     if (m.invite && !m.open && !m.over) addButton(list, t('menu:correspondence.inviteAgain'), () => showInvite(m, m.invite!));
 }
 

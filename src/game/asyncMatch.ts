@@ -6,6 +6,7 @@
 import { Game } from './game';
 import type { Action, LoggedAction } from './actions';
 import type { GuestSession, NetMessage } from './net';
+import { findBuild, leaveOldBuild } from './builds';
 import { clearStarResumeMarker, contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
 import type { ChatItem } from './emotes';
 import { getPlayerName } from './player';
@@ -197,6 +198,10 @@ export class AsyncSession implements GuestSession {
 
     get version(): number {
         return this.summary.version;
+    }
+
+    get contentHash(): string {
+        return this.base.contentHash ?? '';
     }
 
     /** a battle is only the same on the build the match was started with */
@@ -593,7 +598,7 @@ type Play = (session: AsyncSession, first: NetMessage) => void;
 export async function startAsync(play: Play): Promise<boolean> {
     followTurnCount();
     const key = parseLink(location.search);
-    if (!key) return false;
+    if (!key) return leaveOldBuild();
     try {
         const session = await AsyncSession.open(key, new URLSearchParams(location.search).has('rewatch'));
         if (session.playable) {
@@ -604,6 +609,11 @@ export async function startAsync(play: Play): Promise<boolean> {
             return true;
         }
         session.close();
+        const build = session.over ? null : await findBuild(session.version, session.contentHash);
+        if (build) {
+            location.replace(build + location.search);
+            return true;
+        }
         void openAsyncPanel(session.over ? t('menu:correspondence.finished') : t('menu:correspondence.otherBuild', { version: formatGameVersion(session.version) }));
     } catch (e) {
         const known = e instanceof AsyncError && ['unknown', 'not-yours', 'own-invite'].includes(e.message) ? e.message : 'unreachable';
