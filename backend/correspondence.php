@@ -10,6 +10,7 @@
  *
  * Storage, below players/ (denied to browsers, left alone by the deploy):
  *   correspondence/matches/{id}.json    correspondence/of/{player}.json     match ids of a player
+ *   correspondence/alerts/{player}.json browsers to notify, with their texts
  *   correspondence/devices/{hash}.json  correspondence/codes/{hash}.json    correspondence/open.json
  *
  * POST ?action=… with a JSON body that always holds `key`; answers { ok, … } or { ok: false, error }.
@@ -18,7 +19,10 @@
  *   join       { id, token, seat }            enters a seat, or refreshes its name and picture
  *   sync       { id, token, from, messages, have, heard, chat, full? }
  *   list       → { matches }                  linkCode → { code }       linkDevice { code }
+ *   pushKey    → { key }                      alertOn { endpoint, keys, texts }     alertOff { endpoint }
  */
+
+require __DIR__ . '/push.php';
 
 const MAX_BODY = 600000;
 const MAX_FILE = 8000000;
@@ -28,6 +32,8 @@ const MAX_LISTED = 60;
 const KEEP_SECONDS = 90 * 24 * 3600;
 const CODE_SECONDS = 600;
 const CREATE_COOLDOWN = 5;
+// browsers of one player that are notified
+const MAX_ALERTED = 5;
 // the most the game shows, and the length it allows
 const CHAT_LINES = 100;
 const CHAT_TEXT = 120;
@@ -39,13 +45,26 @@ function store(string $below = ''): string {
 }
 
 function prepareStore(): void {
-    foreach (['', '/matches', '/of', '/devices', '/codes'] as $below) if (!is_dir(store($below))) @mkdir(store($below), 0750, true);
+    foreach (['', '/matches', '/of', '/devices', '/codes', '/alerts'] as $below) if (!is_dir(store($below))) @mkdir(store($below), 0750, true);
     $deny = store('/.htaccess');
     if (!is_file($deny)) @file_put_contents($deny, "Require all denied\n");
 }
 
 function reply(array $data): never {
     echo json_encode($data, JSON_STYLE);
+    exit;
+}
+
+/** Answers right away, then carries on: a player never waits for the notification services. */
+function replyThen(array $data, callable $after): never {
+    $text = json_encode($data, JSON_STYLE);
+    ignore_user_abort(true);
+    header('Content-Length: ' . strlen($text));
+    echo $text;
+    while (ob_get_level() > 0) ob_end_flush();
+    flush();
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    $after();
     exit;
 }
 
@@ -159,6 +178,9 @@ function linkDevice(object $body, string $before): never {
         fclose($handle);
     }
     if (@file_put_contents(store('/devices/' . deviceOf($body) . '.json'), json_encode(['player' => $player]), LOCK_EX) === false) refuse('storage');
+    // its notifications come along too
+    foreach (alertedOf($before) as $one) setAlerted($player, $one);
+    @unlink(store("/alerts/$before.json"));
     reply(['ok' => true]);
 }
 
@@ -173,6 +195,72 @@ function seatOf(object $match, mixed $token, string $player): int {
     $seat = seatNamed($match, $token);
     if ($match->owners[$seat] !== $player) refuse('not-yours');
     return $seat;
+}
+
+// --- "It's your turn" ----------------------------------------------------------
+
+function serverKey(): OpenSSLAsymmetricKey {
+    return pushKey(store('/push-key.pem'));
+}
+
+/** The browsers of a player to notify. */
+function alertedOf(string $player): array {
+    return readShared(store("/alerts/$player.json")) ?? [];
+}
+
+/** Adds a browser, replaces the one with the same address, or (null texts) forgets it. */
+function setAlerted(string $player, object $device): void {
+    changeList(store("/alerts/$player.json"), static function (array &$known) use ($device): void {
+        $others = array_values(array_filter($known, static fn($one) => $one['endpoint'] !== $device->endpoint));
+        $known = isset($device->texts) ? array_slice([...$others, $device], -MAX_ALERTED) : $others;
+    });
+}
+
+/** The sentences this browser shows, in its player's language: {{name}} and {{round}} are filled in here. */
+function cleanTexts(mixed $texts): object {
+    $clean = (object) [];
+    foreach (['title', 'commander', 'round'] as $name) {
+        $text = $texts->$name ?? null;
+        if (!is_string($text) || trim($text) === '') refuse('bad-request');
+        $clean->$name = mb_strcut(trim($text), 0, 200);
+    }
+    return $clean;
+}
+
+function alertOn(object $body, string $player): never {
+    $device = cleanDevice($body) ?? refuse('bad-request');
+    $device->texts = cleanTexts($body->texts ?? null);
+    setAlerted($player, $device);
+    reply(['ok' => true]);
+}
+
+function alertOff(object $body, string $player): never {
+    if (is_string($body->endpoint ?? null)) setAlerted($player, (object) ['endpoint' => $body->endpoint]);
+    reply(['ok' => true]);
+}
+
+/** Is this seat the one to play? */
+function isAwaited(object $match, int $seat): bool {
+    return $match->owners[$seat] !== null && !isOver($match) && summary($match, $seat)['myTurn'];
+}
+
+/** The match file is released by now: a slow notification service blocks nobody, a browser that is gone is forgotten. */
+function alertSeat(string $id, object $match, int $seat): void {
+    $player = $match->owners[$seat];
+    $devices = alertedOf($player);
+    if (!$devices) return;
+    ['round' => $round, 'opponent' => $opponent] = summary($match, $seat);
+    $content = static fn(object $device): array => [
+        'match' => $id,
+        'title' => $device->texts->title,
+        'body' => strtr($round < 1 ? $device->texts->commander : $device->texts->round, ['{{name}}' => $opponent ?? '…', '{{round}}' => (string) $round]),
+        'link' => "./?async=$id.{$match->tokens[$seat]}",
+    ];
+    try {
+        foreach (sendToAll($devices, $content, $id, serverKey()) as $endpoint) setAlerted($player, (object) ['endpoint' => $endpoint]);
+    } catch (Throwable $error) {
+        error_log('notification: ' . $error->getMessage());
+    }
 }
 
 // --- match state -------------------------------------------------------------
@@ -282,7 +370,10 @@ function createMatch(object $body, string $player): never {
             $waiting[] = ['id' => $id, 'version' => $match->version, 'contentHash' => $match->contentHash];
         });
     }
-    reply(['ok' => true, 'id' => $id, 'token' => $match->tokens[0]] + ($rival === null ? ['invite' => $match->tokens[1]] : []));
+    replyThen(
+        ['ok' => true, 'id' => $id, 'token' => $match->tokens[0]] + ($rival === null ? ['invite' => $match->tokens[1]] : []),
+        static fn() => isAwaited($match, 1) && alertSeat($id, $match, 1),
+    );
 }
 
 /** The second seat gets its owner; the match leaves the open ones. */
@@ -380,6 +471,7 @@ function syncMatch(object $body, string $player): never {
     [$handle, $match] = openMatch($body->id ?? null);
     $seat = seatOf($match, $body->token ?? null, $player);
     $sent = is_array($body->messages ?? null) ? $body->messages : [];
+    $waited = !isAwaited($match, 1 - $seat);
     $played = $sent && append($match, $seat, (int) ($body->from ?? -1), $sent);
     $spoken = addChat($match, $seat, is_array($body->chat ?? null) ? $body->chat : []);
     if ($played || $spoken) saveMatch($handle, $match);
@@ -391,7 +483,8 @@ function syncMatch(object $body, string $player): never {
         $answer['mine'] = $match->log[$seat];
         foreach (['contentHash', 'seed', 'settings', 'roster'] as $field) $answer[$field] = $match->$field;
     }
-    reply($answer);
+    fclose($handle);
+    replyThen($answer, static fn() => $waited && isAwaited($match, 1 - $seat) && alertSeat($body->id, $match, 1 - $seat));
 }
 
 function listMatches(string $player): never {
@@ -431,5 +524,8 @@ match ($_GET['action'] ?? '') {
     'list' => listMatches($player),
     'linkCode' => linkCode($player),
     'linkDevice' => linkDevice($body, $player),
+    'pushKey' => reply(['ok' => true, 'key' => pushPublicKey(serverKey())]),
+    'alertOn' => alertOn($body, $player),
+    'alertOff' => alertOff($body, $player),
     default => refuse('bad-request'),
 };

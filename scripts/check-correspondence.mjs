@@ -1,14 +1,36 @@
 // Checks backend/correspondence.php on a local PHP server: npm run check:correspondence (needs php).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const box = mkdtempSync(join(tmpdir(), 'correspondence-'));
 const port = 8700 + (process.pid % 200);
-const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', join(import.meta.dirname, '../backend')], { stdio: 'ignore', env: { ...process.env, CORRESPONDENCE_DIR: box, PHP_CLI_SERVER_WORKERS: '4' } });
+// no notification leaves this machine: PHP's https is replaced by a file of what would have been sent
+const sentFile = join(box, 'sent.txt');
+writeFileSync(join(box, 'fake-push.php'), `<?php
+class FakePush implements ArrayAccess {
+    public $context;
+    private string $status = 'HTTP/1.1 201 Created';
+    function stream_open($url, $mode, $options, &$opened) {
+        if (str_contains($url, '/gone')) $this->status = 'HTTP/1.1 410 Gone';
+        file_put_contents(getenv('SENT_FILE'), json_encode(['url' => $url, 'body' => base64_encode(stream_context_get_options($this->context)['http']['content'])]) . "\\n", FILE_APPEND | LOCK_EX);
+        return true;
+    }
+    function stream_read($count) { return ''; }
+    function stream_eof() { return true; }
+    function stream_stat() { return []; }
+    function offsetExists(mixed $at): bool { return $at === 0; }
+    function offsetGet(mixed $at): mixed { return $this->status; }
+    function offsetSet(mixed $at, mixed $value): void {}
+    function offsetUnset(mixed $at): void {}
+}
+stream_wrapper_unregister('https');
+stream_wrapper_register('https', 'FakePush');
+`);
+const php = spawn('php', ['-d', `auto_prepend_file=${join(box, 'fake-push.php')}`, '-S', `127.0.0.1:${port}`, '-t', join(import.meta.dirname, '../backend')], { stdio: 'ignore', env: { ...process.env, CORRESPONDENCE_DIR: box, SENT_FILE: sentFile, PHP_CLI_SERVER_WORKERS: '4' } });
 const post = async (action, body) => (await fetch(`http://127.0.0.1:${port}/correspondence.php?action=${action}`, { method: 'POST', body: JSON.stringify(body) })).json();
 const player = (name) => {
     const key = randomBytes(32).toString('hex');
@@ -20,6 +42,30 @@ const start = async (who, more = {}) => {
     return who.ask('create', { ...build, seed: 5, settings: { a: [], b: {} }, seat: { name: who.name }, ...more });
 };
 const enter = (who, id, token, more = {}) => who.ask('join', { id, token, seat: { name: who.name, ...more } });
+/** a browser that asked for notifications, and what reached it (RFC 8291, decrypted as the browser does) */
+const browser = (name) => {
+    const mine = createECDH('prime256v1');
+    const p256dh = mine.generateKeys();
+    const auth = randomBytes(16);
+    const endpoint = `https://fcm.googleapis.com/fcm/send/${name}`;
+    const open = (sealed) => {
+        const [salt, theirs] = [sealed.subarray(0, 16), sealed.subarray(21, 86)];
+        const secret = hkdfSync('sha256', mine.computeSecret(theirs), auth, Buffer.concat([Buffer.from('WebPush: info\0'), p256dh, theirs]), 32);
+        const part = (label, size) => Buffer.from(hkdfSync('sha256', Buffer.from(secret), salt, `Content-Encoding: ${label}\0`, size));
+        const box = createDecipheriv('aes-128-gcm', part('aes128gcm', 16), part('nonce', 12));
+        box.setAuthTag(sealed.subarray(-16));
+        const text = Buffer.concat([box.update(sealed.subarray(86, -16)), box.final()]);
+        return JSON.parse(text.subarray(0, text.lastIndexOf(2)).toString());
+    };
+    return {
+        subscription: { endpoint, keys: { p256dh: p256dh.toString('base64url'), auth: auth.toString('base64url') }, texts: { title: 'Your turn', commander: 'Commander, {{name}}', round: 'Round {{round}}, {{name}}' } },
+        async received(count) {
+            const all = () => (existsSync(sentFile) ? readFileSync(sentFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []).filter((one) => one.url === endpoint);
+            for (let i = 0; i < 20 && all().length < count; i++) await new Promise((done) => setTimeout(done, 50));
+            return all().map((one) => open(Buffer.from(one.body, 'base64')));
+        },
+    };
+};
 const pick = { type: 'action', round: 0, action: { kind: 'chooseCard' } };
 const buy = { type: 'action', round: 1, action: { kind: 'buy', anchor: { x: 1.5 } } };
 const finish = (round) => ({ type: 'action', round, action: { kind: 'endDeployment' } });
@@ -109,6 +155,34 @@ const checks = {
         assert.equal((await enter(bob, again.id, found.token, { loadout: ['new'] })).ok, true);
         assert.deepEqual((await bob.ask('sync', { ...found, full: true })).roster[1].loadout, ['new']);
         assert.equal((await enter(thief, again.id, found.token)).error, 'not-yours');
+    },
+    async "it's your turn: the right player, once, in their own words"() {
+        const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Thief')];
+        const [bobs, alices, gone] = [browser('bob'), browser('alice'), browser('gone')];
+        assert.match((await bob.ask('pushKey')).key, /^[\w-]{87}$/);
+        for (const device of [bobs, gone]) assert.equal((await bob.ask('alertOn', device.subscription)).ok, true);
+        assert.equal((await alice.ask('alertOn', alices.subscription)).ok, true);
+        assert.equal((await thief.ask('alertOn', { ...bobs.subscription, endpoint: 'https://example.com/x' })).error, 'bad-request', 'browser services only');
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        assert.deepEqual(await bobs.received(1), [], 'it was already his turn');
+        await bob.ask('sync', { id, token, from: 0, messages: [pick, buy, finish(1)] });
+        await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
+        const [told, ...more] = await bobs.received(1);
+        assert.deepEqual([told, more], [{ match: id, title: 'Your turn', body: 'Round 2, Alice', link: `./?async=${id}.${token}` }, []]);
+        assert.deepEqual((await alices.received(1)).map((one) => one.body), ['Round 1, Bob'], 'nor is she told of her own turns');
+        assert.equal((await gone.received(1)).length, 1);
+        await new Promise((done) => setTimeout(done, 100));
+        const kept = readdirSync(join(box, 'alerts')).map((name) => readFileSync(join(box, 'alerts', name), 'utf8')).join();
+        assert.ok(!kept.includes('/gone'), 'a browser that is gone is forgotten');
+        await alice.ask('sync', { id, token: invite, from: 2, messages: [quit] });
+        const again = await start(alice, { rematch: id });
+        const [, rematch] = await bobs.received(2);
+        assert.deepEqual([rematch?.match, rematch?.body], [again.id, 'Commander, Alice']);
+        await bob.ask('alertOff', bobs.subscription);
+        await start(alice, { rematch: id });
+        assert.equal((await bobs.received(3)).length, 2, 'turned off');
     },
     async 'names, chat and limits'() {
         const [bob, alice] = [player('Bob'), player('Alice')];

@@ -43,6 +43,17 @@
     "stay": "Bleiben",
     "forfeit": "Aufgeben",
     "forfeitHint": "Eine endgültige Niederlage",
+    "alertCommander": "Wähle deinen Kommandanten gegen {{name}}.",
+    "alertRound": "Runde {{round}} gegen {{name}}.",
+    "alert": {
+      "off": "Sag mir, wenn ich dran bin",
+      "offHint": "Eine Benachrichtigung, auch wenn das Spiel geschlossen ist",
+      "on": "Benachrichtigungen sind an",
+      "onHint": "Tippen, um sie auf diesem Gerät auszuschalten",
+      "blocked": "Benachrichtigungen sind blockiert: Erlaube sie für diese Seite im Browser.",
+      "install": "Für Benachrichtigungen auf dem iPhone: Teilen, Zum Home-Bildschirm, dann das Spiel von dort öffnen.",
+      "failed": "Dieser Browser hat die Benachrichtigungen abgelehnt. In Brave: Einstellungen, Datenschutz, Google-Dienste für Push-Nachrichten verwenden."
+    },
     "error": {
       "unreachable": "Der Server antwortet nicht. Versuche es noch einmal.",
       "unknown": "Dieser Link führt zu keiner Partie.",

@@ -2,6 +2,7 @@
 import { AsyncError, call, createAsyncMatch, listAsyncMatches, matchLink, playAnyone, type MatchKey, type MatchSummary } from '../game/asyncMatch';
 import { formatGameVersion, GAME_VERSION } from '../game/net';
 import { t } from '../i18n';
+import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './turnAlerts';
 
 const STYLE = `
 .async-back { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: rgb(8 10 14 / .72); font: 16px/1.4 system-ui, sans-serif; color: #f1e9d8; }
@@ -107,6 +108,32 @@ function addMatch(list: HTMLElement, m: MatchSummary & MatchKey): void {
     if (m.invite && !m.open && !m.over) addButton(list, t('menu:correspondence.inviteAgain'), () => showInvite(m, m.invite!));
 }
 
+/** "Tell me when it is my turn": on, off, or what the browser needs first. */
+async function addAlerts(place: HTMLElement): Promise<void> {
+    const state = await alertState();
+    if (state === 'unsupported') return;
+    if (state === 'install' || state === 'blocked') {
+        addText(place, t(`menu:correspondence.alert.${state}`));
+        return;
+    }
+    if (state === 'on') void refreshTurnAlerts().catch((e: unknown) => console.warn('correspondence', e));
+    const button = addButton(place, t(`menu:correspondence.alert.${state}`), () => {
+        button.disabled = true;
+        const change = state === 'on' ? turnAlertsOff() : turnAlertsOn();
+        void change.then(
+            () => {
+                place.textContent = '';
+                return addAlerts(place);
+            },
+            (e: unknown) => {
+                console.warn('correspondence', e);
+                place.textContent = '';
+                addText(place, t('menu:correspondence.alert.failed'));
+            },
+        );
+    }, t(`menu:correspondence.alert.${state}Hint`));
+}
+
 export async function openAsyncPanel(notice = ''): Promise<void> {
     const { box, close } = openBox(t('menu:correspondence.title'));
     if (notice) addText(box, notice).setAttribute('role', 'status');
@@ -118,6 +145,9 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
         const made = await createAsyncMatch();
         showInvite(made, made.invite!);
     }), t('menu:correspondence.playFriendHint'));
+    const alerts = document.createElement('div');
+    box.append(alerts);
+    void addAlerts(alerts);
     addButton(box, t('menu:correspondence.device'), openDevicePanel, t('menu:correspondence.deviceHint'));
     addButton(box, t('common:close'), close);
     try {

@@ -43,6 +43,17 @@
     "stay": "Rester",
     "forfeit": "Abandonner",
     "forfeitHint": "Une défaite, pour de bon",
+    "alertCommander": "Choisis ton commandant contre {{name}}.",
+    "alertRound": "Manche {{round}} contre {{name}}.",
+    "alert": {
+      "off": "Me prévenir quand c’est à moi",
+      "offHint": "Une notification, même jeu fermé",
+      "on": "Les notifications sont activées",
+      "onHint": "Toucher pour les couper sur cet appareil",
+      "blocked": "Les notifications sont bloquées : autorise-les pour ce site dans ton navigateur.",
+      "install": "Pour être prévenu sur iPhone : Partager, Sur l’écran d’accueil, puis ouvre le jeu depuis là.",
+      "failed": "Ce navigateur a refusé les notifications. Dans Brave : Paramètres, Confidentialité, Utiliser les services Google pour la messagerie push."
+    },
     "error": {
       "unreachable": "Le serveur ne répond pas. Réessaie.",
       "unknown": "Ce lien ne mène à aucune partie.",

@@ -43,6 +43,17 @@
     "stay": "Stay",
     "forfeit": "Forfeit",
     "forfeitHint": "A defeat, for good",
+    "alertCommander": "Pick your commander against {{name}}.",
+    "alertRound": "Round {{round}} against {{name}}.",
+    "alert": {
+      "off": "Tell me when it is my turn",
+      "offHint": "A notification, even with the game closed",
+      "on": "Notifications are on",
+      "onHint": "Tap to turn them off on this device",
+      "blocked": "Notifications are blocked: allow them for this site in your browser.",
+      "install": "To be told when it is your turn on an iPhone: Share, Add to Home Screen, then open the game from there.",
+      "failed": "This browser refused the notifications. In Brave: Settings, Privacy, Use Google services for push messaging."
+    },
     "error": {
       "unreachable": "The server is not responding. Try again.",
       "unknown": "This link leads to no match.",
