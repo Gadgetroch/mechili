@@ -65,6 +65,7 @@ let cgSiegeEl!: HTMLSelectElement;
 let cgVictoryEl!: HTMLSelectElement;
 export let cgPlayersEl!: HTMLSelectElement;
 let cgFogEl!: HTMLSelectElement;
+let cgRacesEl!: HTMLSelectElement;
 let cgPresetButtons!: HTMLButtonElement[];
 let cgResetEl!: HTMLButtonElement;
 let lobbySettingsEl!: HTMLDivElement;
@@ -139,6 +140,10 @@ function fillRoomShapeOptions(): void {
     fill(cgFogEl, [
         ['on', t('menu:fogOn')],
         ['off', t('menu:fogOff')],
+    ]);
+    fill(cgRacesEl, [
+        ['off', t('menu:fogOff')],
+        ['on', t('menu:fogOn')],
     ]);
 }
 
@@ -283,6 +288,10 @@ function populateLobbySettingsForm(cfg: CustomGameConfig): void {
     cgVictoryEl.value = cfg.victory === 'rounds' ? 'rounds' : 'hp';
     cgPlayersEl.value = cfg.mode === '2v2' ? '2v2' : '1v1';
     cgFogEl.value = cfg.fog === false ? 'off' : 'on';
+    const racesBefore = cgRacesEl.value;
+    cgRacesEl.value = cfg.races ? 'on' : 'off';
+    // a guest hears of the switch here: its seats show their race, or no longer
+    if (cgRacesEl.value !== racesBefore && lobbyRoom.army && lastRosterRender) renderRosterTable(...lastRosterRender);
     cgPaceEl.value = customGamePaceById(cfg.pace).id;
     cgHordeEl.value = hordeAlgorithmById(cfg.hordePreset).id;
     cgRoundCardsEl.value = roundCardAlgorithmById(cfg.roundCardPreset).id;
@@ -332,6 +341,7 @@ function changedLobbySettings(cfg: CustomGameConfig): [HTMLSelectElement, boolea
         [cgSiegeEl, !!cfg.siege !== preset.siege],
         [cgVictoryEl, (cfg.victory === 'rounds' ? 'rounds' : 'hp') !== preset.victory],
         [cgFogEl, cfg.fog === false],
+        [cgRacesEl, !!cfg.races],
         [cgPaceEl, cfg.pace !== d.pace],
         [cgHordeEl, cfg.hordePreset !== d.hordePreset],
         [cgRoundCardsEl, cfg.roundCardPreset !== d.roundCardPreset],
@@ -449,7 +459,7 @@ function wireLobbySettingTips(): void {
 function readLobbySettingsForm(): Pick<
     CustomGameConfig,
     | 'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode'
-    | 'map' | 'boardSize' | 'terrainShape' | 'siege' | 'victory' | 'fog'
+    | 'map' | 'boardSize' | 'terrainShape' | 'siege' | 'victory' | 'fog' | 'races'
 > {
     const hpOpt = commanderHpOptionById(cgCommanderHpEl.value);
     return {
@@ -457,6 +467,7 @@ function readLobbySettingsForm(): Pick<
         siege: false,
         victory: 'hp',
         fog: cgFogEl.value !== 'off',
+        races: cgRacesEl.value === 'on',
         map: mapChoice.value,
         boardSize: mapChoice.boardSize,
         terrainShape: terrainShapeOption(cgTerrainEl.value),
@@ -607,7 +618,7 @@ let activeLobbyHost: {
 /** every setting of the room's panel, editable or not */
 function setLobbyControlsDisabled(disabled: boolean): void {
     for (const el of [
-        cgSiegeEl, cgVictoryEl, cgPlayersEl, cgFogEl, cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl,
+        cgSiegeEl, cgVictoryEl, cgPlayersEl, cgFogEl, cgRacesEl, cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl,
         cgStartMoneyEl, cgBuysEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl, cgLandscapeEl, cgTerrainEl, cgResetEl,
         ...cgPresetButtons,
     ]) {
@@ -909,8 +920,26 @@ export function renderRosterTable(
             // the seat's tags (army, role) on a line of their own under the name
             const tags = document.createElement('div');
             tags.className = 'm-roster-tags';
-            // No army or AI-style chip, debug or not — like Single Player, a seat
-            // shows only an AI's strength (the army stays standard, the style Random).
+            // the seat's race, in a room with Races on: a chip that walks the armies where this client may change it
+            if (lobbyRoom.army && cgRacesEl.value === 'on') {
+                const army = entry.army ?? 'standard';
+                const editable = lobbyRoom.army.canEdit(seat);
+                const chip = document.createElement(editable ? 'button' : 'span');
+                chip.className = `m-roster-army is-${army}${editable ? ' is-editable' : ''}`;
+                chip.textContent = t(`menu:armies.${army}`, { defaultValue: army });
+                if (editable) {
+                    (chip as HTMLButtonElement).type = 'button';
+                    chip.title = t('menu:racePick');
+                    chip.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const armies = roomArmies();
+                        lobbyRoom.army?.pick(seat, armies[(armies.indexOf(army) + 1) % armies.length]!);
+                    });
+                }
+                tags.appendChild(chip);
+            }
+            // No AI-style chip, debug or not — like Single Player, a seat
+            // shows only an AI's strength (the style stays Random).
             // an AI seat (or an open one a bot will fill, where this client sets the bots): its strength
             if (lobbyRoom.army && seat !== mySeat && (entry.controller === 'ai' || guaranteedAi || (!filled && !!lobbyRoom.army.pickAi && !onSeatAi))) {
                 const editable = !!lobbyRoom.army.pickAi && lobbyRoom.army.canEdit(seat);
@@ -1031,6 +1060,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
     cgVictoryEl = menu.querySelector<HTMLSelectElement>('.cg-victory')!;
     cgPlayersEl = menu.querySelector<HTMLSelectElement>('.cg-players')!;
     cgFogEl = menu.querySelector<HTMLSelectElement>('.cg-fog')!;
+    cgRacesEl = menu.querySelector<HTMLSelectElement>('.cg-races')!;
     cgPresetButtons = [...menu.querySelectorAll<HTMLButtonElement>('.cg-preset [data-preset]')];
     cgResetEl = menu.querySelector<HTMLButtonElement>('.m-lobby-settings-reset')!;
     lobbySettingsEl = menu.querySelector<HTMLDivElement>('.m-lobby-advanced')!;
@@ -1091,6 +1121,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
         cgSiegeEl.addEventListener('change', onChange);
         cgVictoryEl.addEventListener('change', onChange);
         cgFogEl.addEventListener('change', onChange);
+        cgRacesEl.addEventListener('change', onChange);
         // other players is a new room: Practice lays its seats out again; a hosted
         // room is closed and opened afresh (only while nobody has joined it)
         cgPlayersEl.addEventListener('change', () => {
@@ -1121,6 +1152,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
             const practice = !!activeLobbyHost.save && !activeLobbyHost.guest;
             Object.assign(activeLobbyHost.config, practice ? defaultPracticeSettings() : defaultLobbySettings(), {
                 fog: true,
+                races: false,
             }, DEFAULT_ROOM_PRESET.values);
             populateLobbySettingsForm(activeLobbyHost.config);
             (activeLobbyHost.save ?? saveCustomGameConfig)(activeLobbyHost.config);

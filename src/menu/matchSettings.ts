@@ -205,6 +205,7 @@ export function loadCustomGameConfig(): CustomGameConfig {
             siege: parsed.siege === true,
             victory: parsed.victory === 'rounds' ? 'rounds' : 'hp',
             fog: parsed.fog !== false,
+            races: parsed.races === true,
         };
         return roomConfig(loaded);
     } catch {
@@ -437,6 +438,7 @@ export function loadPracticeConfig(): CustomGameConfig {
             siege: parsed.siege === true,
             victory: parsed.victory === 'rounds' ? 'rounds' : 'hp',
             fog: parsed.fog !== false,
+            races: parsed.races === true,
             pace: customGamePaceById(parsed.pace ?? defaults.pace).id,
             hordePreset: hordeAlgorithmById(parsed.hordePreset ?? defaults.hordePreset).id,
             roundCardPreset: roundCardAlgorithmById(parsed.roundCardPreset ?? defaults.roundCardPreset).id,

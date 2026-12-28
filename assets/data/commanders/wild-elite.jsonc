@@ -1,0 +1,16 @@
+{
+    "id": "wild-elite",
+    "army": "wild",
+    "title": "Elite Prince",
+    "portrait": "spec-elite",
+    "speciality": "elite",
+    "unlock": "wizard",
+    "units": ["goblin", "goblin", "goblin", "ogre"],
+    "unitsLabel": "3× Goblins · 1× Ogre",
+    "startingHp": 3470,
+    "shop": ["goblin", "ogre", "wizard", "crowRider", "dragonWhelp", "oliphant", "dragon"],
+    "starterRunes": ["fire", "water"],
+    "forgeSpells": ["fireSpill", "spawnCrows", "hammerOfGods"],
+    "effects": { "recruitLevel": 2, "roundOneSupply": 100 },
+    "description": "Recruiting at level 2. +100 supply in round 1.",
+}

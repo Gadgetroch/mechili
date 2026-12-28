@@ -1,0 +1,16 @@
+{
+    "id": "wild-speed",
+    "army": "wild",
+    "title": "Speedy Widow",
+    "portrait": "spec-speed",
+    "speciality": "speed",
+    "unlock": "crowRider",
+    "units": ["goblin", "goblin", "goblin", "ogre"],
+    "unitsLabel": "3× Goblins · 1× Ogre",
+    "startingHp": 3870,
+    "shop": ["goblin", "ogre", "wizard", "crowRider", "dragonWhelp", "oliphant", "dragon"],
+    "starterRunes": ["earth", "wind"],
+    "forgeSpells": ["frostSpill", "spawnCrows", "dragonAttack"],
+    "effects": { "speedBonus": 3 },
+    "description": "All units move +3 faster.",
+}

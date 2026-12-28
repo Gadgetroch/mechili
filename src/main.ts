@@ -154,7 +154,7 @@ import {
     type AiDifficulty,
     type AiPersonality,
 } from './game/aiProfile';
-import { rememberChips, withRememberedChips } from './menu/seatChips';
+import { rememberChips, rosterWithRaces, withRememberedChips } from './menu/seatChips';
 import { initI18n, onLanguageChange, t } from './i18n';
 import { THEME, applyLanguageFont, FONT_FAMILY } from './theme';
 import { menuStyles } from './styles/menuStyles';
@@ -1198,6 +1198,9 @@ menu.innerHTML = `
                     </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:fogOfWar"></span>
                         <select class="cg-fog"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:races"></span>
+                        <select class="cg-races"></select>
                     </label>
                 </div>
                 <label class="m-lobby-ready-row" style="display:none">
@@ -4651,7 +4654,7 @@ function startLocalLobbyMatch(config: CustomGameConfig, roster: readonly Canonic
         void ensureLevel({ id: map.id, hash: map.hash }).then((ok) => (ok ? startLocalLobbyMatch(config, roster) : without()), without);
         return;
     }
-    const finalRoster = rosterWithBots(roster);
+    const finalRoster = rosterWithRaces(rosterWithBots(roster), config);
     const settings = lobbyMatchSettings(config, false, finalRoster);
     settings.seats = localizeRoster(finalRoster, 'a');
     startStarBtn.style.display = 'none';
@@ -4720,7 +4723,7 @@ function startHostedMatch(): void {
     const { hub, transport } = hosting;
     const connected = new Set(hub.connectedSeats());
     const currentRoster = hub.currentRoster();
-    const finalRoster: CanonicalSeatDef[] = currentRoster.map((s, i) => {
+    const filledRoster: CanonicalSeatDef[] = currentRoster.map((s, i) => {
         if (i > 0 && s.controller === 'human' && !connected.has(i)) {
             // AI seats get a real loadout here, rolled once and carried on
             // the roster exactly like a human's — starSetup below sends this
@@ -4737,6 +4740,7 @@ function startHostedMatch(): void {
         }
         return s;
     });
+    const finalRoster = rosterWithRaces(filledRoster, starCustomConfig);
     // Sync the AI-fill back into StarHub's OWN roster (not just the local
     // `finalRoster` sent out over the wire) — StarHub.nextOpenSeat() reads
     // its own `this.roster`, which otherwise still says `controller:

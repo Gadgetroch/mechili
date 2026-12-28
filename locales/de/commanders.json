@@ -55,5 +55,47 @@
     "title": "Flankenschatten",
     "description": "Beim ersten Flankenangriff dauert das Spawnen nur halb so lange.",
     "unitsLabel": "3× Zwerge · 2× Hammerschwinger"
+  },
+  "kingdom-archer": {
+    "title": "Bogenschützin",
+    "description": "In Runde 2 erscheint ein kostenloser Bogenschütze der Stufe 3.",
+    "unitsLabel": "3× Schwertkämpfer · 2× Bogenschützen"
+  },
+  "kingdom-cost": {
+    "title": "Gieriger Prinz",
+    "description": "Alle Einheiten −12% Angriff und HP, aber +100 Vorräte pro Runde.",
+    "unitsLabel": "3× Schwertkämpfer · 2× Bogenschützen"
+  },
+  "kingdom-money": {
+    "title": "Geldkönigin",
+    "unitsLabel": "3× Schwertkämpfer · 1× Katapult"
+  },
+  "forge-addi": {
+    "title": "Reliquienbewahrer",
+    "description": "Runen aus deiner Schmiede starten auf Stufe 2.",
+    "unitsLabel": "3× Hammerschwinger · 2× Zwerge"
+  },
+  "forge-flanky": {
+    "title": "Flankenschatten",
+    "description": "Beim ersten Flankenangriff dauert das Spawnen nur halb so lange.",
+    "unitsLabel": "3× Zwerge · 2× Hammerschwinger"
+  },
+  "forge-giant": {
+    "title": "Gräfin Chonk",
+    "unitsLabel": "3× Zwerge · 2× Hammerschwinger"
+  },
+  "wild-air": {
+    "title": "Himmelszauberer",
+    "description": "Lufteinheiten erhalten +12 % Angriff und Trefferpunkte.",
+    "unitsLabel": "3× Goblins · 1× Krähenreiter"
+  },
+  "wild-elite": {
+    "title": "Eliteprinz",
+    "description": "Rekrutierung auf Stufe 2. +100 Vorräte in Runde 1.",
+    "unitsLabel": "3× Goblins · 1× Oger"
+  },
+  "wild-speed": {
+    "title": "Schnelle Witwe",
+    "unitsLabel": "3× Goblins · 1× Oger"
   }
 }

@@ -1,0 +1,16 @@
+{
+    "id": "forge-addi",
+    "army": "forge",
+    "title": "Relic Keeper",
+    "portrait": "spec-addi",
+    "speciality": "addi",
+    "unlock": "ballista",
+    "units": ["hammerer", "hammerer", "hammerer", "dwarf", "dwarf"],
+    "unitsLabel": "3× Hammerers · 2× Dwarves",
+    "startingHp": 4000,
+    "shop": ["dwarf", "hammerer", "ballista", "mortar", "ram", "prismCannon"],
+    "starterRunes": ["fire", "fire"],
+    "forgeSpells": ["oilSpill", "acidSpill", "hammerOfGods"],
+    "effects": { "forgeLevelBonus": 1 },
+    "description": "Runes from your forge start at level 2.",
+}

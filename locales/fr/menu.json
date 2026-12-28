@@ -186,8 +186,13 @@
   "seasons": "Saisons",
   "armies": {
     "standard": "Armée standard",
-    "komtur": "Armée du Komtur"
+    "komtur": "Armée du Komtur",
+    "kingdom": "Royaume",
+    "forge": "Forge des Montagnes",
+    "wild": "Horde Sauvage"
   },
+  "races": "Races",
+  "racePick": "Changer de race",
   "rolePick": "Changer de rôle",
   "aiDifficulty": {
     "easy": "Facile",

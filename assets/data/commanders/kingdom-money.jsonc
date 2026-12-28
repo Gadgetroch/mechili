@@ -1,0 +1,16 @@
+{
+    "id": "kingdom-money",
+    "army": "kingdom",
+    "title": "Money Queen",
+    "portrait": "spec-money",
+    "speciality": "money",
+    "unlock": "ballista",
+    "units": ["swordsman", "swordsman", "swordsman", "mortar"],
+    "unitsLabel": "3× Swordsmen · 1× Catapult",
+    "startingHp": 3600,
+    "shop": ["swordsman", "archer", "ballista", "mortar", "ram", "siegeTower", "knight", "monk"],
+    "starterRunes": ["water", "wind"],
+    "forgeSpells": ["oilSpill", "storm", "dragonAttack"],
+    "effects": { "roundOneSupply": 200 },
+    "description": "+200 supply in round 1.",
+}

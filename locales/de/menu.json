@@ -195,8 +195,13 @@
   "seasons": "Jahreszeiten",
   "armies": {
     "standard": "Standardarmee",
-    "komtur": "Komtur-Armee"
+    "komtur": "Komtur-Armee",
+    "kingdom": "Königreich",
+    "forge": "Bergschmiede",
+    "wild": "Wilde Horde"
   },
+  "races": "Völker",
+  "racePick": "Volk wechseln",
   "rolePick": "Rolle wechseln",
   "aiDifficulty": {
     "easy": "Leicht",
