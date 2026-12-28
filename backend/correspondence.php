@@ -1,7 +1,12 @@
 <?php
 /**
- * Correspondence matches: two players, never online at the same time. The server keeps both seats'
- * moves, hides a round's moves until both sides have finished it, and never runs the simulation.
+ * Correspondence matches: two to four seats, for players who are never online at the same time. The
+ * server keeps the moves of every seat, hides a round's moves from the other side until all seats have
+ * finished it, and never runs the simulation.
+ *
+ * AI seats: the browser of one human (an ally if there is one, see runnerOf) plays them and sends their
+ * moves. A player who gives up is replaced by the AI while a human is left on their side; one who has not
+ * played for a week can be counted as giving up by those who wait.
  *
  * Who is who: every browser holds a random secret (`key`, 32 bytes, src/game/playerKey.ts) and sends
  * it with each request; only its SHA-256 is stored. A seat belongs to the first player who enters it.
@@ -16,11 +21,15 @@
  *   correspondence/codes.json           codes still valid        correspondence/quota.json   today's use per address
  *
  * POST ?action=… with a JSON body that always holds `key`; answers { ok, … } or { ok: false, error }.
- *   create     { version, contentHash, build, seed, settings, seat, open?, rematch? } → { id, token, invite? }
- *   find       { version, contentHash, seat, build? } → { id, token } the oldest open match, or error `none`;
- *              with `build`, only one started with exactly that build
+ *   create     { version, contentHash, build, seed, settings, config?, seats, seat, rematch? } → { id, token, invites }
+ *              seats: 2 or 4 of { side, kind: me | friend | anyone | ai, name?, loadout?, army?, … }
+ *   find       { version, contentHash, seat, build?, id? } → { id, token } a seat for anyone: in that match, else in
+ *              the oldest plain one, or error `none`; with `build`, only started with exactly that build
+ *   open       { version, contentHash, build? } → { matches } those with a seat for anyone
  *   join       { id, token, seat }            enters a seat, or refreshes its name and picture
- *   sync       { id, token, from, messages, have, heard, chat, full? }
+ *   fill       { id, token, bots }            the maker gives the free seats to the AI
+ *   sync       { id, token, sent, have, rev, rosterRev, heard, chat, full? } → the news of every seat
+ *   goOn       { id, token }                  counts the players awaited for a week as having given up
  *   reopen     { id, token }                  takes back the end of a turn the opponent has not answered
  *   list       → { matches }                  linkCode → { code }       linkDevice { code }
  *   pushKey    → { key }                      alertOn { endpoint, keys, texts }     alertOff { endpoint }
@@ -34,6 +43,9 @@ const MAX_BODY = 300000;
 const MAX_FILE = 2000000;
 // settings, or the loadout of a seat, as text
 const MAX_PART = 20000;
+// one move, and all those of a seat (a move takes about 150 bytes)
+const MAX_MESSAGE = 8000;
+const MAX_LOG = 250000;
 const MAX_MATCHES = 5000;
 const MAX_RUNNING = 20;
 const MAX_LISTED = 60;
@@ -43,6 +55,8 @@ const KEEP_SECONDS = 90 * DAY;
 const WAIT_SECONDS = 14 * DAY;
 // a player, linked device or notified browser that has not come back
 const AWAY_SECONDS = 180 * DAY;
+// how long the others wait for a turn before they may go on without its player
+const LATE_SECONDS = 7 * DAY;
 const CODE_SECONDS = 600;
 const CREATE_COOLDOWN = 5;
 // per internet address
@@ -54,6 +68,8 @@ const MAX_ALERTED = 5;
 // the most the game shows, and the length it allows
 const CHAT_LINES = 100;
 const CHAT_TEXT = 120;
+// what the lobby sets on a seat, handed on as it is
+const SEAT_CHIPS = ['army', 'yearRole', 'aiDifficulty', 'aiPersonality'];
 const KINDS = ['action', 'undo', 'battleEnd', 'quit', 'over'];
 const JSON_STYLE = JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION;
 
@@ -172,7 +188,7 @@ function noteMatch(string $player, string $id): void {
 /** May this player start or enter one more match? Makes room in their list too: only matches that ended leave it. No lock may be held. */
 function hasRoom(string $player): bool {
     $ids = matchesOf($player);
-    $ended = array_values(array_filter($ids, static fn($id) => !($match = readShared(matchFile($id))) || isOver($match)));
+    $ended = array_values(array_filter($ids, static fn($id) => !($match = readShared(matchFile($id))) || ($seat = array_search($player, $match->owners, true)) === false || isOver($match, $seat)));
     $surplus = count($ids) - MAX_LISTED + 1;
     if ($surplus > 0 && $ended) {
         $leaving = array_slice($ended, -$surplus);
@@ -218,7 +234,7 @@ function tidy(): void {
             if ($one['at'] > time() - WAIT_SECONDS) return true;
             $handle = @fopen(matchFile($one['id']), 'r+');
             $match = $handle && flock($handle, LOCK_EX) ? json_decode(stream_get_contents($handle)) : null;
-            if ($match && $match->owners[1] === null) @unlink(matchFile($one['id']));
+            if ($match && count(array_filter($match->owners)) < 2 && freeSeats($match)) @unlink(matchFile($one['id']));
             return false;
         }));
     });
@@ -270,7 +286,7 @@ function linkDevice(object $body, string $before): never {
 
 /** The seat a token names, whoever asks. */
 function seatNamed(object $match, mixed $token): int {
-    foreach ($match->tokens as $seat => $known) if (is_string($token) && hash_equals($known, $token)) return $seat;
+    foreach ($match->tokens as $seat => $known) if (is_string($token) && $known !== null && hash_equals($known, $token)) return $seat;
     refuse('unknown');
 }
 
@@ -325,9 +341,14 @@ function alertOff(object $body, string $player): never {
     reply(['ok' => true]);
 }
 
-/** Is this seat the one to play? */
-function isAwaited(object $match, int $seat): bool {
-    return $match->owners[$seat] !== null && !isOver($match) && summary($match, $seat)['myTurn'];
+/** The seats whose player has to do something now. */
+function awaitedSeats(object $match): array {
+    return array_values(array_filter(array_keys($match->roster), static fn($seat) => isPlayed($match, $seat) && !isOver($match, $seat) && isTurnOf($match, $seat)));
+}
+
+/** Tells the players whose turn has just come. */
+function alertNew(string $id, object $match, array $before): void {
+    foreach (array_diff(awaitedSeats($match), $before) as $seat) alertSeat($id, $match, $seat);
 }
 
 /** The match file is released by now: a slow notification service blocks nobody, a browser that is gone is forgotten. */
@@ -362,29 +383,110 @@ function endOf(object $message): int {
     return $kind === 'endDeployment' || ($kind === 'chooseCard' && $message->round === 0) ? $message->round : -1;
 }
 
-function isOver(object $match): bool {
-    foreach ($match->log as $log) {
-        foreach ($log as $message) if ($message->type === 'quit' || $message->type === 'over') return true;
-    }
+/** A human is on this seat, and has not given up. */
+function isPlayed(object $match, int $seat): bool {
+    return $match->owners[$seat] !== null && $match->roster[$seat]->controller === 'human' && !hasSaid($match, $seat, 'quit');
+}
+
+function hasSaid(object $match, int $seat, string $type): bool {
+    foreach ($match->log[$seat] as $message) if ($message->type === $type) return true;
     return false;
 }
 
-/** The opponent's moves this seat is allowed to see. */
-function visibleLog(object $match, int $seat): array {
-    $open = min(endedRound($match->log[0]), endedRound($match->log[1]));
-    return array_values(array_filter($match->log[1 - $seat], static fn($m) => $m->type === 'quit' || $m->round <= $open));
+/** The side whose last human has given up, with nobody left to come; or null. */
+function lostSide(object $match): ?string {
+    foreach (array_keys($match->roster) as $seat) {
+        if (!hasSaid($match, $seat, 'quit')) continue;
+        $side = $match->roster[$seat]->side;
+        $left = array_filter(array_keys($match->roster), static fn($other) => $match->roster[$other]->side === $side && (isPlayed($match, $other) || isFree($match, $other)));
+        if (!$left) return $side;
+    }
+    return null;
+}
+
+/** Over for this seat: its player saw the end or gave up, or a side is lost. */
+function isOver(object $match, int $seat): bool {
+    return hasSaid($match, $seat, 'over') || hasSaid($match, $seat, 'quit') || lostSide($match) !== null;
+}
+
+/** The seat whose browser plays this AI seat: an ally if there is one, who has every reason to let it play well. */
+function runnerOf(object $match, int $ai): ?int {
+    $humans = array_filter(array_keys($match->roster), static fn($seat) => isPlayed($match, $seat));
+    $allies = array_filter($humans, static fn($seat) => $match->roster[$seat]->side === $match->roster[$ai]->side);
+    return array_values($allies ?: $humans)[0] ?? null;
+}
+
+/** The player who decides about the free seats: the one who made the match, else the first one left. */
+function keeperOf(object $match): ?int {
+    if (isPlayed($match, $match->maker)) return $match->maker;
+    foreach (array_keys($match->roster) as $seat) if (isPlayed($match, $seat)) return $seat;
+    return null;
+}
+
+function isAi(object $match, int $seat): bool {
+    return $match->roster[$seat]->controller === 'ai';
+}
+
+/** The seats this player sends the moves of. */
+function writtenBy(object $match, int $seat): array {
+    return [$seat, ...array_values(array_filter(array_keys($match->roster), static fn($other) => isAi($match, $other) && runnerOf($match, $other) === $seat))];
+}
+
+/** The last round every seat has finished. */
+function openRound(object $match): int {
+    return min(array_map(endedRound(...), $match->log));
+}
+
+function isTurnOf(object $match, int $seat): bool {
+    $open = openRound($match);
+    foreach (writtenBy($match, $seat) as $own) if (endedRound($match->log[$own]) <= $open) return true;
+    return false;
+}
+
+/** The moves of a seat that another one is allowed to see: a team shares its plans. */
+function visibleLog(object $match, int $seat, int $viewer): array {
+    if ($match->roster[$seat]->side === $match->roster[$viewer]->side || in_array($seat, writtenBy($match, $viewer), true)) return $match->log[$seat];
+    $open = openRound($match);
+    // the start of the log, without gaps: the next answer carries on from there
+    foreach ($match->log[$seat] as $i => $message) if ($message->round > $open) return array_slice($match->log[$seat], 0, $i);
+    return $match->log[$seat];
+}
+
+function isFree(object $match, int $seat): bool {
+    return $match->owners[$seat] === null && !isAi($match, $seat);
+}
+
+function freeSeats(object $match): array {
+    return array_values(array_filter(array_keys($match->roster), static fn($seat) => isFree($match, $seat)));
+}
+
+/** A player everybody has been waiting for since a week. */
+function isLate(object $match, int $seat): bool {
+    return isPlayed($match, $seat) && endedRound($match->log[$seat]) <= openRound($match) && !freeSeats($match) && time() - $match->roundAt > LATE_SECONDS;
 }
 
 function summary(object $match, int $seat): array {
-    $mine = endedRound($match->log[$seat]);
-    $theirs = endedRound($match->log[1 - $seat]);
+    $open = openRound($match);
+    $seats = array_map(static fn($at) => [
+        'name' => isFree($match, $at) ? null : $match->roster[$at]->name,
+        'side' => $match->roster[$at]->side,
+        'ai' => isAi($match, $at),
+        // an AI from the start, not the stand-in of a player who gave up
+        'bot' => isAi($match, $at) && $match->owners[$at] === null,
+        'open' => in_array($at, $match->open, true),
+        'waited' => !isAi($match, $at) && endedRound($match->log[$at]) <= $open,
+        'late' => isLate($match, $at),
+    ], array_keys($match->roster));
+    $rivals = array_filter($seats, static fn($one) => $one['side'] !== $match->roster[$seat]->side && $one['name'] !== null);
     return [
-        'joined' => $match->owners[1] !== null,
-        'open' => $match->open,
-        'opponent' => $match->owners[1] !== null || $seat === 1 ? $match->roster[1 - $seat]->name : null,
-        'round' => min($mine, $theirs) + 1,
-        'myTurn' => $mine <= $theirs,
-        'over' => isOver($match),
+        'seat' => $seat,
+        'seats' => $seats,
+        'joined' => freeSeats($match) === [],
+        'opponent' => $rivals ? implode(' & ', array_column($rivals, 'name')) : null,
+        'round' => $open + 1,
+        'myTurn' => isTurnOf($match, $seat),
+        'over' => isOver($match, $seat),
+        'lost' => lostSide($match),
         'updated' => $match->updated,
         'version' => $match->version,
     ];
@@ -399,6 +501,7 @@ function smallPart(mixed $part): mixed {
 function cleanSeat(mixed $entry, string $side): object {
     if (!is_object($entry) || !is_string($entry->name ?? null) || trim($entry->name) === '') refuse('bad-seat');
     $clean = (object) ['side' => $side, 'controller' => 'human', 'name' => mb_strcut(trim(strip_tags($entry->name)), 0, 40)];
+    foreach (SEAT_CHIPS as $chip) if (is_string($entry->$chip ?? null) && preg_match('/^[a-zA-Z0-9-]{1,30}$/D', $entry->$chip) === 1) $clean->$chip = $entry->$chip;
     if (isset($entry->loadout)) $clean->loadout = smallPart($entry->loadout);
     $avatar = $entry->avatar ?? null;
     if (is_string($avatar) && strlen($avatar) < 200000 && preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#D', $avatar) === 1) $clean->avatar = $avatar;
@@ -413,21 +516,21 @@ function countUnanswered(string $player, string $rival): int {
     foreach (matchesOf($player) as $id) {
         $match = readShared(matchFile($id));
         $seat = $match ? array_search($rival, $match->owners, true) : false;
-        if ($seat !== false && !isOver($match) && $match->log[$seat] === []) $count++;
+        if ($seat !== false && !isOver($match, $seat) && $match->log[$seat] === []) $count++;
     }
     return $count;
 }
 
-/** The opponent of a match already shared, for another one: they find it in their list. */
-function rematchSeat(object $body, string $player): ?array {
+/** The players of a match that ended or runs, for another one: they find it in their list. */
+function rematchOwners(object $body, string $player, int $seats): ?object {
     if (!isset($body->rematch)) return null;
     $past = readShared(matchFile($body->rematch)) ?? refuse('unknown');
-    $seat = array_search($player, $past->owners, true);
-    if ($seat === false || $past->owners[1 - $seat] === null) refuse('unknown');
-    if (countUnanswered($player, $past->owners[1 - $seat]) >= MAX_UNANSWERED || !hasRoom($past->owners[1 - $seat])) refuse('unanswered');
-    $entry = $past->roster[1 - $seat];
-    $entry->side = 'b';
-    return [$past->owners[1 - $seat], $entry];
+    if (!in_array($player, $past->owners, true) || count($past->owners) !== $seats || freeSeats($past)) refuse('unknown');
+    foreach ($past->owners as $rival) {
+        if ($rival === null || $rival === $player) continue;
+        if (countUnanswered($player, $rival) >= MAX_UNANSWERED || !hasRoom($rival)) refuse('unanswered');
+    }
+    return $past;
 }
 
 function buildName(mixed $name): string {
@@ -436,71 +539,153 @@ function buildName(mixed $name): string {
 
 function createMatch(object $body, string $player): never {
     if (!is_object($body->settings ?? null) || !is_int($body->seed ?? null) || !is_int($body->version ?? null)) refuse('bad-request');
-    $seat = cleanSeat($body->seat ?? null, 'a');
-    [$rival, $rivalSeat] = rematchSeat($body, $player) ?? [null, null];
+    $wanted = $body->seats ?? null;
+    if (!is_array($wanted) || !in_array(count($wanted), [2, 4], true)) refuse('bad-request');
+    $wordOf = static fn(string $name) => static fn($one): string => is_string($one->$name ?? null) ? $one->$name : '';
+    $kinds = array_map($wordOf('kind'), $wanted);
+    $sides = array_count_values(array_map($wordOf('side'), $wanted));
+    if (array_diff($kinds, ['me', 'friend', 'anyone', 'ai']) || count(array_keys($kinds, 'me', true)) !== 1) refuse('bad-request');
+    if (($sides['a'] ?? 0) !== count($wanted) / 2 || ($sides['b'] ?? 0) !== count($wanted) / 2) refuse('bad-request');
+    $mine = array_search('me', $kinds, true);
+    $past = rematchOwners($body, $player, count($wanted));
+    // a duel may be started from either seat, a team keeps its places
+    $swap = $past && $past->owners[$mine] !== $player;
+    if ($swap && count($wanted) !== 2) refuse('bad-request');
     if (!hasRoom($player)) refuse('too-many');
-    spend('match');
-    tidy();
-    if (count(glob(store('/matches/*.json')) ?: []) >= MAX_MATCHES) refuse('full');
-    $id = bin2hex(random_bytes(8));
-    $open = $rival === null && !empty($body->open);
+    $roster = $owners = $tokens = $open = [];
+    foreach ($wanted as $at => $one) {
+        $kind = $kinds[$at];
+        $was = $swap ? 1 - $at : $at;
+        $known = $kind === 'friend' && $past ? $past->owners[$was] : null;
+        $chips = array_intersect_key(get_object_vars($past ? $past->roster[$was] : $one), array_flip(SEAT_CHIPS));
+        $entry = match (true) {
+            $kind === 'me' => $body->seat ?? null,
+            $kind === 'ai' => $one,
+            $known !== null => $past->roster[$was],
+            default => (object) ['name' => '…'],
+        };
+        $roster[$at] = cleanSeat(is_object($entry) ? (object) ($chips + get_object_vars($entry)) : null, $one->side);
+        if ($kind === 'ai') $roster[$at]->controller = 'ai';
+        if ($kind === 'anyone') $open[] = $at;
+        $owners[$at] = $kind === 'me' ? $player : $known;
+        $tokens[$at] = $kind === 'ai' ? null : bin2hex(random_bytes(12));
+    }
     $match = (object) [
         'version' => $body->version,
         'contentHash' => buildName($body->contentHash ?? null),
         'build' => buildName($body->build ?? null),
         'seed' => $body->seed,
         'settings' => smallPart($body->settings),
-        'roster' => [$seat, $rivalSeat ?? (object) ['side' => 'b', 'controller' => 'human', 'name' => '…']],
+        'config' => smallPart($body->config ?? null),
+        'maker' => $mine,
+        'roster' => $roster,
+        'rosterRev' => 0,
         'open' => $open,
-        'owners' => [$player, $rival],
-        'tokens' => [bin2hex(random_bytes(12)), bin2hex(random_bytes(12))],
-        'log' => [[], []],
+        'owners' => $owners,
+        'tokens' => $tokens,
+        'log' => array_fill(0, count($wanted), []),
+        'rev' => array_fill(0, count($wanted), 0),
         'chat' => [],
+        'roundAt' => time(),
         'updated' => time(),
     ];
+    spend('match');
+    tidy();
+    if (count(glob(store('/matches/*.json')) ?: []) >= MAX_MATCHES) refuse('full');
+    $id = bin2hex(random_bytes(8));
     if (@file_put_contents(matchFile($id), json_encode($match, JSON_STYLE), LOCK_EX) === false) refuse('storage');
-    noteMatch($player, $id);
-    if ($rival !== null) noteMatch($rival, $id);
-    if ($rival === null) {
+    foreach (array_filter($owners) as $owner) noteMatch($owner, $id);
+    if (freeSeats($match)) {
         changeList(store('/waiting.json'), static function (array &$waiting) use ($id, $match): void {
-            $waiting[] = ['id' => $id, 'at' => time(), 'open' => $match->open, 'version' => $match->version, 'contentHash' => $match->contentHash, 'build' => $match->build];
+            $waiting[] = ['id' => $id, 'at' => time(), 'open' => $match->open !== [], 'plain' => $match->config === null, 'version' => $match->version, 'contentHash' => $match->contentHash, 'build' => $match->build];
         });
     }
-    replyThen(
-        ['ok' => true, 'id' => $id, 'token' => $match->tokens[0]] + ($rival === null ? ['invite' => $match->tokens[1]] : []),
-        static fn() => isAwaited($match, 1) && alertSeat($id, $match, 1),
-    );
+    replyThen(['ok' => true, 'id' => $id, 'token' => $tokens[$mine], 'invites' => invitesOf($match, $mine)], static fn() => alertNew($id, $match, [$mine]));
 }
 
-/** The second seat gets its owner; the match leaves the open ones. */
-function enter($handle, object $match, string $id, string $player, object $entry): void {
-    $match->owners[1] = $player;
-    $match->roster[1] = $entry;
-    $match->open = false;
+/** The links still to be sent, for the player who made the match. */
+function invitesOf(object $match, int $seat): array {
+    if ($seat !== keeperOf($match)) return [];
+    return array_map(static fn($at) => ['seat' => $at, 'side' => $match->roster[$at]->side, 'token' => $match->tokens[$at]], array_values(array_diff(freeSeats($match), $match->open)));
+}
+
+/** A free seat gets its owner; what the maker set on it (its army…) stays. */
+function enter($handle, object $match, string $id, int $seat, string $player, object $entry): void {
+    foreach (SEAT_CHIPS as $chip) {
+        unset($entry->$chip);
+        if (isset($match->roster[$seat]->$chip)) $entry->$chip = $match->roster[$seat]->$chip;
+    }
+    $match->owners[$seat] = $player;
+    $match->roster[$seat] = $entry;
+    $match->rosterRev++;
+    $match->roundAt = time();
+    $match->open = array_values(array_diff($match->open, [$seat]));
     saveMatch($handle, $match);
     noteMatch($player, $id);
 }
 
-/** Nobody has to be there: takes the oldest match that waits for anyone, on the same version and content. */
+function isSameBuild(array $waiting, object $body): bool {
+    return $waiting['open'] && $waiting['version'] === ($body->version ?? null) && $waiting['contentHash'] === ($body->contentHash ?? null) && $waiting['build'] === ($body->build ?? $waiting['build']);
+}
+
+/** Nobody has to be there: a seat for anyone in the match asked for, else in the oldest one without special settings. */
 function findMatch(object $body, string $player): never {
     $entry = cleanSeat($body->seat ?? null, 'b');
     if (!hasRoom($player)) refuse('too-many');
-    $found = changeList(store('/waiting.json'), static function (array &$waiting) use ($body, $player, $entry): ?array {
-        foreach ($waiting as $i => ['id' => $id, 'open' => $open, 'version' => $version, 'contentHash' => $hash, 'build' => $build]) {
-            if (!$open || $version !== ($body->version ?? null) || $hash !== ($body->contentHash ?? null) || $build !== ($body->build ?? $build)) continue;
-            $handle = @fopen(matchFile($id), 'r+');
+    $wanted = $body->id ?? null;
+    $found = changeList(store('/waiting.json'), static function (array &$waiting) use ($body, $player, $entry, $wanted): ?array {
+        foreach ($waiting as $i => $one) {
+            if (!isSameBuild($one, $body) || ($wanted === null ? !$one['plain'] : $wanted !== $one['id'])) continue;
+            $handle = @fopen(matchFile($one['id']), 'r+');
             $match = $handle && flock($handle, LOCK_EX) ? json_decode(stream_get_contents($handle)) : null;
-            if ($match && $match->open && $match->owners[0] === $player) continue;
-            unset($waiting[$i]);
-            if (!$match || !$match->open || isOver($match)) continue;
-            enter($handle, $match, $id, $player, $entry);
-            $waiting = array_values($waiting);
-            return ['id' => $id, 'token' => $match->tokens[1]];
+            if ($match && $match->open && in_array($player, $match->owners, true)) continue;
+            if (!$match || !$match->open || lostSide($match) !== null) {
+                $waiting[$i]['open'] = false;
+                continue;
+            }
+            $seat = $match->open[0];
+            $entry->side = $match->roster[$seat]->side;
+            enter($handle, $match, $one['id'], $seat, $player, $entry);
+            $waiting[$i]['open'] = $match->open !== [];
+            return ['id' => $one['id'], 'token' => $match->tokens[$seat]];
         }
-        $waiting = array_values($waiting);
         return null;
     });
     reply($found === null ? ['ok' => false, 'error' => 'none'] : ['ok' => true] + $found);
+}
+
+/** The matches with special settings that anyone may enter, oldest first. */
+function listOpen(object $body, string $player): never {
+    $found = [];
+    foreach (readShared(store('/waiting.json')) ?? [] as $one) {
+        if ($one->plain || !isSameBuild(get_object_vars($one), $body)) continue;
+        $match = readShared(matchFile($one->id));
+        if (!$match || !$match->open || lostSide($match) !== null || in_array($player, $match->owners, true)) continue;
+        $names = array_values(array_filter(array_map(static fn($seat) => $match->owners[$seat] === null ? null : $match->roster[$seat]->name, array_keys($match->roster))));
+        $found[] = ['id' => $one->id, 'names' => $names, 'seats' => count($match->roster), 'free' => count(freeSeats($match)), 'config' => $match->config];
+        if (count($found) >= 10) break;
+    }
+    reply(['ok' => true, 'matches' => $found]);
+}
+
+/** Nobody came: the maker lets the AI have the free seats. */
+function fillSeats(object $body, string $player): never {
+    [$handle, $match] = openMatch($body->id ?? null);
+    $seat = seatOf($match, $body->token ?? null, $player);
+    if ($seat !== keeperOf($match) || isOver($match, $seat)) refuse('too-late');
+    $bots = is_array($body->bots ?? null) ? $body->bots : [];
+    foreach (freeSeats($match) as $at) {
+        $bot = $bots[$at] ?? null;
+        $entry = cleanSeat(is_object($bot) ? $bot : null, $match->roster[$at]->side);
+        $entry->controller = 'ai';
+        foreach (SEAT_CHIPS as $chip) if (isset($match->roster[$at]->$chip)) $entry->$chip = $match->roster[$at]->$chip;
+        $match->roster[$at] = $entry;
+        $match->tokens[$at] = null;
+    }
+    $match->open = [];
+    $match->rosterRev++;
+    saveMatch($handle, $match);
+    reply(['ok' => true]);
 }
 
 /** New name or picture; the loadout stays as at the start, and a default name given by the game replaces nothing. */
@@ -515,16 +700,17 @@ function joinMatch(object $body, string $player): never {
     if (!in_array($body->id ?? null, matchesOf($player), true) && !hasRoom($player)) refuse('too-many');
     [$handle, $match] = openMatch($body->id ?? null);
     $seat = seatNamed($match, $body->token ?? null);
-    $fresh = cleanSeat($body->seat ?? null, $seat === 0 ? 'a' : 'b');
-    if ($match->owners[$seat] === null) {
-        if ($match->owners[0] === $player) refuse('own-invite');
-        enter($handle, $match, $body->id, $player, $fresh);
+    $fresh = cleanSeat($body->seat ?? null, $match->roster[$seat]->side);
+    if (isFree($match, $seat)) {
+        if (in_array($player, $match->owners, true)) refuse('own-invite');
+        enter($handle, $match, $body->id, $seat, $player, $fresh);
     } elseif ($match->owners[$seat] !== $player) refuse('not-yours');
     // the first time in a rematch: its loadout is the one of today
-    elseif ($match->log[$seat] === [] && $seat === 1) {
-        $match->roster[1] = $fresh;
+    elseif ($match->log[$seat] === [] && $seat !== $match->maker) enter($handle, $match, $body->id, $seat, $player, $fresh);
+    elseif (renameSeat($match->roster[$seat], $fresh)) {
+        $match->rosterRev++;
         saveMatch($handle, $match);
-    } elseif (renameSeat($match->roster[$seat], $fresh)) saveMatch($handle, $match);
+    }
     reply(['ok' => true]);
 }
 
@@ -535,9 +721,9 @@ function append(object $match, int $seat, int $from, array $messages): bool {
     $known = count($match->log[$seat]);
     if ($from < 0 || $from > $known) refuse('stale');
     $mine = endedRound($match->log[$seat]);
-    $theirs = endedRound($match->log[1 - $seat]);
+    $theirs = min(array_map(endedRound(...), array_diff_key($match->log, [$seat => true])));
     foreach ($messages as $i => $message) {
-        if (!in_array($message->type ?? null, KINDS, true) || !is_int($message->round ?? null)) refuse('bad-request');
+        if (!isWellFormed($message)) refuse('bad-request');
         if ($from + $i < $known) {
             if ($match->log[$seat][$from + $i] != $message) refuse('stale');
             continue;
@@ -546,10 +732,18 @@ function append(object $match, int $seat, int $from, array $messages): bool {
         $match->log[$seat][] = $message;
         $mine = max($mine, endOf($message));
     }
+    if (strlen((string) json_encode($match->log[$seat], JSON_STYLE)) > MAX_LOG) refuse('too-big');
     return count($match->log[$seat]) > $known;
 }
 
-/** A player only ever plays the round after the last one both have finished: nobody gets ahead, or changes a round already seen. */
+/** What it does is the game's business; a message the others could not even read would lock them out. */
+function isWellFormed(mixed $message): bool {
+    if (!in_array($message->type ?? null, KINDS, true) || !is_int($message->round ?? null)) return false;
+    if ($message->type === 'action' && !is_string($message->action->kind ?? null)) return false;
+    return strlen((string) json_encode($message, JSON_STYLE)) <= MAX_MESSAGE;
+}
+
+/** A seat only ever plays the round after the last one all have finished: nobody gets ahead, or changes a round already seen. */
 function isInTurn(object $message, int $mine, int $theirs): bool {
     return match ($message->type) {
         'action', 'undo' => $mine <= $theirs && $message->round === $mine + 1,
@@ -580,41 +774,77 @@ function addChat(object $match, int $seat, array $lines): bool {
     return $next > $known;
 }
 
-/** Receives this seat's moves, then returns everything it can see beyond "have". */
+/** Receives the moves of the seats this player writes, then returns what is new on every seat. */
 function syncMatch(object $body, string $player): never {
     [$handle, $match] = openMatch($body->id ?? null);
     $seat = seatOf($match, $body->token ?? null, $player);
-    $sent = is_array($body->messages ?? null) ? $body->messages : [];
-    $waited = !isAwaited($match, 1 - $seat);
-    $played = $sent && append($match, $seat, (int) ($body->from ?? -1), $sent);
+    $before = awaitedSeats($match);
+    $open = openRound($match);
+    $changed = false;
+    if (!isOver($match, $seat)) {
+        foreach (is_object($body->sent ?? null) ? get_object_vars($body->sent) : [] as $at => $part) {
+            if (!in_array((int) $at, writtenBy($match, $seat), true)) refuse('stale');
+            if (!is_array($part->messages ?? null) || !is_int($part->from ?? null)) refuse('bad-request');
+            // an AI only plays: it never gives up or ends the match
+            if ((int) $at !== $seat && array_filter($part->messages, static fn($one) => !in_array($one->type ?? null, ['action', 'undo'], true))) refuse('bad-request');
+            if (append($match, (int) $at, $part->from, $part->messages)) $changed = true;
+        }
+        if (hasSaid($match, $seat, 'quit')) handOver($match, $seat);
+        if (openRound($match) > $open) $match->roundAt = time();
+    }
     $spoken = addChat($match, $seat, is_array($body->chat ?? null) ? $body->chat : []);
-    if ($played || $spoken) saveMatch($handle, $match);
-    $answer = ['ok' => true, 'seat' => $seat, 'count' => count($match->log[$seat])] + summary($match, $seat);
-    $answer['theirs'] = array_slice(visibleLog($match, $seat), max(0, (int) ($body->have ?? 0)));
+    if ($changed || $spoken) saveMatch($handle, $match);
+    $full = !empty($body->full);
+    [$have, $rev] = array_map(static fn($known) => is_array($known) ? $known : [], [$body->have ?? null, $body->rev ?? null]);
+    $answer = ['ok' => true, 'writes' => writtenBy($match, $seat), 'rev' => $match->rev, 'rosterRev' => $match->rosterRev, 'news' => []] + summary($match, $seat);
+    foreach (array_keys($match->roster) as $at) {
+        $isKnown = !$full && ($rev[$at] ?? null) === $match->rev[$at];
+        $answer['news'][$at] = array_slice(visibleLog($match, $at, $seat), $isKnown ? max(0, (int) ($have[$at] ?? 0)) : 0);
+    }
+    if ($full || ($body->rosterRev ?? null) !== $match->rosterRev) $answer['roster'] = $match->roster;
     $heard = (int) ($body->heard ?? 0);
     $answer['chat'] = array_values(array_filter($match->chat, static fn($line) => $line->seq > $heard));
-    if (!empty($body->full)) {
-        $answer['mine'] = $match->log[$seat];
-        foreach (['contentHash', 'build', 'seed', 'settings', 'roster'] as $field) $answer[$field] = $match->$field;
-    }
+    if ($full) foreach (['contentHash', 'build', 'seed', 'settings'] as $field) $answer[$field] = $match->$field;
     fclose($handle);
-    replyThen($answer, static fn() => $waited && isAwaited($match, 1 - $seat) && alertSeat($body->id, $match, 1 - $seat));
+    replyThen($answer, static fn() => alertNew($body->id, $match, [...$before, $seat]));
 }
 
-/** Takes back the end of the turn just sent: only while the opponent has not finished theirs, so has seen nothing of this round. */
+/** The AI takes the seat of a player who gave up, unless that ends the match. */
+function handOver(object $match, int $seat): void {
+    if (lostSide($match) !== null) return;
+    $match->roster[$seat]->controller = 'ai';
+    $match->rosterRev++;
+    $match->roundAt = time();
+}
+
+/** Nobody has to wait forever: who has not played for a week has given up. */
+function goOn(object $body, string $player): never {
+    [$handle, $match] = openMatch($body->id ?? null);
+    $seat = seatOf($match, $body->token ?? null, $player);
+    $late = array_filter(array_keys($match->roster), static fn($at) => isLate($match, $at));
+    if (isOver($match, $seat) || in_array($seat, $late, true) || !$late) refuse('too-late');
+    $before = awaitedSeats($match);
+    foreach ($late as $at) $match->log[$at][] = (object) ['type' => 'quit', 'round' => 0];
+    foreach ($late as $at) handOver($match, $at);
+    saveMatch($handle, $match);
+    replyThen(['ok' => true], static fn() => alertNew($body->id, $match, [...$before, $seat]));
+}
+
+/** Takes back the end of the turn just sent: only while a seat has not finished it, so the other side has seen nothing of this round. */
 function reopenTurn(object $body, string $player): never {
     [$handle, $match] = openMatch($body->id ?? null);
     $seat = seatOf($match, $body->token ?? null, $player);
     $last = end($match->log[$seat]);
-    if (isOver($match) || !$last || ($last->action->kind ?? '') !== 'endDeployment' || endedRound($match->log[1 - $seat]) >= $last->round) refuse('too-late');
+    if (isOver($match, $seat) || !$last || ($last->action->kind ?? '') !== 'endDeployment' || openRound($match) >= $last->round) refuse('too-late');
     array_pop($match->log[$seat]);
+    $match->rev[$seat]++;
     saveMatch($handle, $match);
     reply(['ok' => true]);
 }
 
 /** The same opponent has the same name for this player in every match; it says nothing about who they are. */
 function rivalId(object $match, int $seat): ?string {
-    $rival = $match->owners[1 - $seat];
+    $rival = count($match->owners) === 2 ? $match->owners[1 - $seat] : null;
     return $rival === null ? null : substr(hash('sha256', $match->owners[$seat] . $rival), 0, 12);
 }
 
@@ -625,7 +855,7 @@ function listMatches(string $player): never {
         $match = readShared(matchFile($id));
         $seat = $match ? array_search($player, $match->owners, true) : false;
         if ($seat === false) continue;
-        $found[] = ['id' => $id, 'token' => $match->tokens[$seat], 'rival' => rivalId($match, $seat)] + summary($match, $seat) + ($match->owners[1] === null ? ['invite' => $match->tokens[1]] : []);
+        $found[] = ['id' => $id, 'token' => $match->tokens[$seat], 'rival' => rivalId($match, $seat)] + summary($match, $seat) + ['invites' => invitesOf($match, $seat), 'mayFill' => $seat === keeperOf($match) && freeSeats($match) !== [], 'config' => $match->config];
     }
     reply(['ok' => true, 'matches' => $found]);
 }
@@ -651,9 +881,12 @@ $player = playerOf($body);
 match ($_GET['action'] ?? '') {
     'create' => createMatch($body, $player),
     'find' => findMatch($body, $player),
+    'open' => listOpen($body, $player),
     'join' => joinMatch($body, $player),
+    'fill' => fillSeats($body, $player),
     'sync' => syncMatch($body, $player),
     'reopen' => reopenTurn($body, $player),
+    'goOn' => goOn($body, $player),
     'list' => listMatches($player),
     'linkCode' => linkCode($player),
     'linkDevice' => linkDevice($body, $player),

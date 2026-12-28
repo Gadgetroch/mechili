@@ -1,5 +1,8 @@
 /** Correspondence match windows (src/game/asyncMatch.ts): match list, invitation, other device, leaving, status banner. */
-import { AsyncError, call, createAsyncMatch, enterAsync, listAsyncMatches, matchLink, playAnyone, type MatchKey, type MatchSummary } from '../game/asyncMatch';
+import { AsyncError, call, createAsyncMatch, enterAsync, enterOpenMatch, fillWithAi, goOnWithout, listAsyncMatches, listOpenMatches, matchLink, playAgain, playAnyone, type Invite, type ListedMatch, type MatchKey, type SeatWish } from '../game/asyncMatch';
+import type { CustomGameConfig } from '../game/net';
+import type { CanonicalSeatDef } from '../game/seats';
+import { OPEN_SEAT_NAME, seatChipsOf } from '../menu/lobbyRoster';
 import { t } from '../i18n';
 import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './turnAlerts';
 
@@ -105,7 +108,7 @@ function go(key: MatchKey): void {
 
 function reasonOf(e: unknown): string {
     console.warn('correspondence', e);
-    const known = e instanceof AsyncError && ['too-many', 'wait', 'full', 'bad-code', 'unanswered'].includes(e.message) ? e.message : 'unreachable';
+    const known = e instanceof AsyncError && ['too-many', 'wait', 'full', 'bad-code', 'unanswered', 'none'].includes(e.message) ? e.message : 'unreachable';
     return t(`menu:correspondence.error.${known}`);
 }
 
@@ -114,19 +117,49 @@ async function attempt(action: () => Promise<void>): Promise<void> {
     await action().catch((e: unknown) => openAsyncPanel(reasonOf(e)));
 }
 
-function stateText(m: MatchSummary): string {
+function stateText(m: ListedMatch): string {
     if (m.over) return t('menu:correspondence.playAgain');
     if (m.myTurn) return t('menu:correspondence.yourTurn');
-    if (!m.joined) return t(m.open ? 'menu:correspondence.waitingAnyone' : 'menu:correspondence.waitingFriend');
-    return t('menu:correspondence.theirTurn', { name: m.opponent });
+    const free = m.seats.filter(({ name }) => name === null);
+    if (free.length > 1) return t('menu:correspondence.freeSeats', { n: free.length });
+    if (free.length === 1) return t(free[0]!.open ? 'menu:correspondence.waitingAnyone' : 'menu:correspondence.waitingFriend');
+    const waited = m.seats.filter((seat, at) => seat.waited && at !== m.seat).map(({ name }) => name);
+    if (waited.length > 1) return t('menu:correspondence.waitingFor', { name: waited.join(', ') });
+    return t('menu:correspondence.theirTurn', { name: waited[0] ?? m.opponent });
 }
 
-function addMatch(list: HTMLElement, m: MatchSummary & MatchKey): void {
-    const who = m.opponent ?? t(m.open ? 'menu:correspondence.anyone' : 'menu:correspondence.friend');
+function whoText(m: ListedMatch): string {
+    if (m.seats.length === 2) return m.opponent ?? t(m.seats.some(({ open }) => open) ? 'menu:correspondence.anyone' : 'menu:correspondence.friend');
+    const { side } = m.seats[m.seat]!;
+    const names = (ours: boolean): string => m.seats.filter((seat, at) => at !== m.seat && (seat.side === side) === ours).map(({ name }) => name ?? t('menu:correspondence.freeSeat')).join(', ');
+    return t('menu:correspondence.teams', { ally: names(true), rivals: names(false) });
+}
+
+function addMatch(list: HTMLElement, m: ListedMatch): void {
     const where = m.over ? t('menu:correspondence.finished') : m.round < 1 ? t('menu:correspondence.commander') : t('menu:correspondence.round', { round: m.round });
-    const open = m.over ? () => void attempt(async () => go(await createAsyncMatch({ rematch: m.id }))) : () => go(m);
-    addButton(list, `${who} · ${where}`, open, stateText(m)).disabled = m.over && !m.joined;
-    if (m.invite && !m.open && !m.over) addButton(list, t('menu:correspondence.inviteAgain'), () => showInvite(m, m.invite!));
+    const open = m.over ? () => void attempt(async () => go(await playAgain(m))) : () => go(m);
+    addButton(list, `${whoText(m)} · ${where}`, open, stateText(m)).disabled = m.over && !m.joined;
+    if (m.over) return;
+    if (m.invites.length > 0) addButton(list, t('menu:correspondence.inviteAgain'), () => showInvites(m, m.invites, m.seats));
+    const late = m.seats.filter((seat) => seat.late).map(({ name }) => name);
+    if (late.length > 0 && !m.seats[m.seat]!.late) addButton(list, t('menu:correspondence.goOn', { name: late.join(', ') }), () => void attempt(async () => {
+        await goOnWithout(m);
+        await openAsyncPanel();
+    }), t('menu:correspondence.goOnHint'));
+    if (m.mayFill) addButton(list, t('menu:correspondence.fill'), () => void attempt(async () => {
+        await fillWithAi(m);
+        go(m);
+    }));
+}
+
+/** What others have opened with their own settings: a tap takes a free seat. */
+async function addOpenMatches(place: HTMLElement): Promise<void> {
+    const matches = await listOpenMatches();
+    if (matches.length === 0) return;
+    place.append(Object.assign(document.createElement('h3'), { textContent: t('menu:correspondence.openMatches') }));
+    for (const { id, names, seats, free } of matches) {
+        addButton(place, `${names.join(', ')} · ${seats === 4 ? '2v2' : '1v1'}`, () => void attempt(async () => go(await enterOpenMatch(id))), t('menu:correspondence.freeSeats', { n: free }));
+    }
 }
 
 /** "Tell me when it is my turn": on, off, or what the browser needs first. */
@@ -155,6 +188,12 @@ async function addAlerts(place: HTMLElement): Promise<void> {
     }, t(`menu:correspondence.alert.${state}Hint`));
 }
 
+/** the lobby where a match is set up (main.ts) */
+let setUpMatch: (() => void) | null = null;
+export function onSetUpMatch(open: () => void): void {
+    setUpMatch = open;
+}
+
 export async function openAsyncPanel(notice = ''): Promise<void> {
     const { box, close } = openBox(t('menu:correspondence.title'));
     if (notice) addText(box, notice).setAttribute('role', 'status');
@@ -163,6 +202,15 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
     box.append(list);
     addButton(box, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true);
     addButton(box, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'));
+    if (setUpMatch) {
+        addButton(box, t('menu:correspondence.setUp'), () => {
+            close();
+            setUpMatch?.();
+        }, t('menu:correspondence.setUpHint'));
+    }
+    const others = document.createElement('div');
+    box.append(others);
+    void addOpenMatches(others).catch((e: unknown) => console.warn('correspondence', e));
     const alerts = document.createElement('div');
     box.append(alerts);
     void addAlerts(alerts);
@@ -180,29 +228,62 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
 }
 
 async function inviteFriend(): Promise<void> {
-    const made = await createAsyncMatch();
-    showInvite(made, made.invite!);
+    const seats: SeatWish[] = [{ side: 'a', kind: 'me' }, { side: 'b', kind: 'friend' }];
+    const made = await createAsyncMatch(seats);
+    showInvites(made, made.invites, seats);
+}
+
+/** The match set up in the lobby: who the seats without an AI are for, then it starts. */
+export function startSetUpMatch(config: CustomGameConfig, roster: readonly CanonicalSeatDef[]): void {
+    const isFree = (seat: CanonicalSeatDef): boolean => seat.name === OPEN_SEAT_NAME;
+    // an army remembered from another lobby counts only where the lobby offers the choice
+    const { races = false } = config as { races?: boolean };
+    const chipsOf = (seat: CanonicalSeatDef) => ({ ...seatChipsOf(seat), ...(races ? {} : { army: undefined }) });
+    const start = (kindOf: (seat: CanonicalSeatDef) => 'friend' | 'anyone') => () => void attempt(async () => {
+        const seats = roster.map((seat, at): SeatWish => {
+            const { side, name, loadout } = seat;
+            if (at === 0) return { side, kind: 'me', ...chipsOf(seat) };
+            return isFree(seat) ? { side, kind: kindOf(seat), ...chipsOf(seat) } : { side, kind: 'ai', name, loadout, ...chipsOf(seat) };
+        });
+        const made = await createAsyncMatch(seats, config);
+        if (made.invites.length > 0) showInvites(made, made.invites, seats);
+        else go(made);
+    });
+    const free = roster.filter(isFree);
+    if (free.length === 0) return start(() => 'friend')();
+    const { box, close } = openBox(t('menu:correspondence.seatsFor'));
+    addButton(box, t('menu:correspondence.byLink'), start(() => 'friend'), t('menu:correspondence.byLinkHint'), true).focus();
+    const mySide = roster[0]!.side;
+    if (free.some(({ side }) => side === mySide) && free.some(({ side }) => side !== mySide)) {
+        addButton(box, t('menu:correspondence.allyByLink'), start(({ side }) => (side === mySide ? 'friend' : 'anyone')));
+    }
+    addButton(box, t('menu:correspondence.byAnyone'), start(() => 'anyone'), t('menu:correspondence.byAnyoneHint'));
+    addButton(box, t('menu:correspondence.back'), close);
 }
 
 /** Somebody met before is one tap away; anybody else gets a link. */
 async function chooseFriend(): Promise<void> {
-    const met = new Map<string, (MatchSummary & MatchKey)[]>();
+    const met = new Map<string, ListedMatch[]>();
     for (const m of await listAsyncMatches()) if (m.rival && m.opponent) met.set(m.rival, [...(met.get(m.rival) ?? []), m]);
     if (met.size === 0) return inviteFriend();
     const { box } = openBox(t('menu:correspondence.playFriend'));
     for (const matches of met.values()) {
         const [latest] = matches;
         const running = matches.filter((m) => !m.over).length;
-        addButton(box, latest!.opponent!, () => void attempt(async () => go(await createAsyncMatch({ rematch: latest!.id }))), running ? t('menu:correspondence.running', { n: running }) : '');
+        addButton(box, latest!.opponent!, () => void attempt(async () => go(await createAsyncMatch([{ side: 'a', kind: 'me' }, { side: 'b', kind: 'friend' }], null, latest!.id))), running ? t('menu:correspondence.running', { n: running }) : '');
     }
     addButton(box, t('menu:correspondence.somebodyNew'), () => void attempt(inviteFriend), t('menu:correspondence.playFriendHint'), true);
     addButton(box, t('menu:correspondence.back'), () => void openAsyncPanel());
 }
 
-function showInvite(own: MatchKey, invite: string): void {
-    const { box } = openBox(t('menu:correspondence.friendLink'));
+/** One link per seat; a single one needs no title of its own. */
+function showInvites(own: MatchKey, invites: Invite[], seats: readonly { side: 'a' | 'b' }[]): void {
+    const { box } = openBox(t(invites.length > 1 ? 'menu:correspondence.friendLinks' : 'menu:correspondence.friendLink'));
     addText(box, t('menu:correspondence.friendLinkHint'));
-    addShare(box, matchLink({ id: own.id, token: invite }, true));
+    for (const { side, token } of invites) {
+        if (seats.length > 2) box.append(Object.assign(document.createElement('h3'), { textContent: t(side === seats[0]!.side ? 'menu:correspondence.allyLink' : 'menu:correspondence.rivalLink') }));
+        addShare(box, matchLink({ id: own.id, token }, true));
+    }
     addButton(box, t('menu:correspondence.start'), () => go(own), '', true);
 }
 
@@ -227,14 +308,14 @@ function openDevicePanel(): void {
     addButton(box, t('menu:correspondence.back'), () => void openAsyncPanel());
 }
 
-export function askLeave(forfeit: () => void, leave: () => void): void {
+export function askLeave(forfeit: () => void, leave: () => void, hasAlly = false): void {
     const { box, close } = openBox(t('menu:correspondence.leave'));
     addButton(box, t('menu:correspondence.leaveKept'), leave, '', true);
     addButton(box, t('menu:correspondence.stay'), close);
     addButton(box, t('menu:correspondence.forfeit'), () => {
         close();
         forfeit();
-    }, t('menu:correspondence.forfeitHint'));
+    }, t(hasAlly ? 'menu:correspondence.forfeitAlly' : 'menu:correspondence.forfeitHint'));
 }
 
 export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'wait'): void {

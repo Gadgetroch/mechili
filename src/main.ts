@@ -111,7 +111,7 @@ import {
 import { readZip, writeZip } from './game/content/zip';
 import { applyScenarioToSettings } from './game/scenario/scenarioSettings';
 import { startAsync } from './game/asyncMatch';
-import { openAsyncPanel } from './ui/asyncPanel';
+import { onSetUpMatch, openAsyncPanel, startSetUpMatch } from './ui/asyncPanel';
 import { initDraftStore, loadStoredDraft } from './game/scenario/editorDraft';
 import {
     loadCustomGameConfig,
@@ -1539,7 +1539,7 @@ initLobby(menu, {
     wrapper,
     scheduleLayoutTitle,
     inPracticeLobby: () => !!practiceLobby,
-    openPracticeLobby,
+    openPracticeLobby: (mode) => openPracticeLobby(mode, practiceLobby?.correspondence),
     canReopenHostedRoom: () => !!hosting && (!!hosting.resize || hosting.hub.connectedSeats().length === 0),
     reopenHostedRoom: (mode) => {
         // a Custom Game room grows or shrinks in place — whoever is in it stays
@@ -1984,7 +1984,7 @@ let wasHostless = false;
 /** the running match is online (a star seat, or watching one) — the hall stays out of it */
 let matchOnline = false;
 /** set while the Practice lobby is on screen */
-let practiceLobby: { config: CustomGameConfig; roster: CanonicalSeatDef[] } | null = null;
+let practiceLobby: { config: CustomGameConfig; roster: CanonicalSeatDef[]; correspondence: boolean } | null = null;
 /** set while a scenario started from the editor runs: the menu hands back to the editor */
 let returnToEditorAfterMatch = false;
 initEditorMenu({
@@ -4670,8 +4670,9 @@ function startLocalLobbyMatch(config: CustomGameConfig, roster: readonly Canonic
 
 // ---- Practice: the Custom Game lobby, local, every other seat a bot
 
-/** Single Player → Practice: the Custom Game lobby, locally, with bots in every other seat (1v1, 2v2 or The Year). */
-function openPracticeLobby(mode: CustomGameMode): void {
+/** Single Player → Practice: the Custom Game lobby, locally, with bots in every other seat (1v1, 2v2 or The Year).
+ *  `correspondence`: the same lobby for a correspondence match, its seats open until an AI is put there. */
+function openPracticeLobby(mode: CustomGameMode, correspondence = false): void {
     const config: CustomGameConfig = roomConfig({ ...loadPracticeConfig(), mode });
     savePracticeConfig(config);
     // the seats as you left them last time: armies, roles, the AI's strength and style
@@ -4681,12 +4682,24 @@ function openPracticeLobby(mode: CustomGameMode): void {
         () => true,
         roomArmies(),
     );
-    practiceLobby = { config, roster };
+    // a saved map is only on this device
+    if (correspondence) delete config.map;
+    const save = correspondence ? (cfg: CustomGameConfig) => savePracticeConfig({ ...cfg, map: loadPracticeConfig().map }) : savePracticeConfig;
+    practiceLobby = { config, roster, correspondence };
     // every seat is yours to set: your own army, and the AI's
     const redraw = () => {
         lobbyRoom.siege = !!config.siege;
         lobbyRoom.attackerSide = config.siegeAttackerSide === 1 ? 1 : 0;
-        renderRosterTable(roster, 0, 1);
+        if (correspondence) renderRosterTable(roster, 0, roster.length, undefined, undefined, setAi);
+        else renderRosterTable(roster, 0, 1);
+    };
+    const setAi = (seat: SeatId, ai: boolean) => {
+        const { side } = roster[seat]!;
+        const chips = seatChipsOf(roster[seat]!);
+        roster[seat] = ai
+            ? { side, controller: 'ai', name: starAiName(seat, roster), loadout: randomLoadout(), ...chips }
+            : { side, controller: 'human', name: OPEN_SEAT_NAME, ...chips };
+        redraw();
     };
     const set = (seat: SeatId, patch: Partial<CanonicalSeatDef>) => {
         const entry = roster[seat];
@@ -4706,7 +4719,15 @@ function openPracticeLobby(mode: CustomGameMode): void {
     // waitForJoined 1: nobody is expected, every open seat shows as a bot
     redraw();
     // a Mode change shows / hides the seats' roles
-    showHostLobbySettings(config, redraw, savePracticeConfig);
+    const change = () => {
+        if (correspondence && config.map) {
+            delete config.map;
+            showHostLobbySettings(config, change, save);
+            setStatus(t('menu:correspondence.noMap'), 5000);
+        }
+        redraw();
+    };
+    showHostLobbySettings(config, change, save);
     startStarBtn.disabled = false;
     startStarBtn.classList.remove('is-go');
     startStarBtn.textContent = t('menu:start');
@@ -4718,6 +4739,10 @@ function openPracticeLobby(mode: CustomGameMode): void {
 function startPracticeMatch(): void {
     const lobby = practiceLobby;
     if (!lobby) return;
+    if (lobby.correspondence) {
+        startSetUpMatch(lobby.config, lobby.roster);
+        return;
+    }
     practiceLobby = null;
     startLocalLobbyMatch(lobby.config, lobby.roster);
 }
@@ -6145,7 +6170,12 @@ const starMpMarker = loadStarResumeMarker();
 const spSave = loadSinglePlayer();
 // the editor's autosaved draft (IndexedDB) — the menu and a reload into the editor read it
 await initDraftStore();
-if (await startAsync(bindGuestSession)) {
+onSetUpMatch(() => openPracticeLobby(loadPracticeConfig().mode, true));
+const playCorrespondence: typeof bindGuestSession = (session, first) => {
+    leavePracticeLobby();
+    bindGuestSession(session, first);
+};
+if (await startAsync(playCorrespondence)) {
     // the address held a correspondence match (?async=): it is open
 } else if (bulkVerify) {
     // seeded by replays.html's Bulk Verify button just before navigating

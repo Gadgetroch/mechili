@@ -1682,6 +1682,8 @@ export class StarHub implements HostHub {
 export interface GuestSession {
     /** a correspondence match: there is no live host to call back after a reload */
     readonly hostless?: boolean;
+    /** the AI seats this client plays, there being no live host to do it */
+    readonly aiSeats?: readonly SeatId[];
     onClose: (() => void) | null;
     attach(handler: (msg: NetMessage) => void): void;
     send(msg: NetMessage): void;

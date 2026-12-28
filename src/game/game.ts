@@ -2566,14 +2566,15 @@ export class Game {
             // Only the HOST ever runs AI locally; a guest's `this.opponent`
             // stays a no-op placeholder, and its extraAis stays empty —
             // every seat's actions (AI or human) arrive over the wire.
+            // (a hostless match hands its AI seats to one player, see runsAi)
             this.opponent = new NetworkOpponent();
-            if (this.star.role === 'host') {
-                for (let seat = 0; seat < this.seats.length; seat++) {
-                    const def = this.seats[seat]!;
-                    if (def.controller !== 'ai') continue;
-                    const rng = mulberry32(seedFrom(this.seed, `ai-${seat}`));
-                    this.extraAis.push({ ai: new AiOpponent(def.team, seat, this.aiCtxFor(rng, seat)), rng, team: def.team, seat });
-                }
+            // that player comes back every round: each time, other draws
+            const visit = this.star.role === 'guest' ? `-${resume?.actions.length ?? 0}` : '';
+            for (let seat = 0; seat < this.seats.length; seat++) {
+                const def = this.seats[seat]!;
+                if (def.controller !== 'ai' || !this.runsAi(seat)) continue;
+                const rng = mulberry32(seedFrom(this.seed, `ai-${seat}${visit}`));
+                this.extraAis.push({ ai: new AiOpponent(def.team, seat, this.aiCtxFor(rng, seat)), rng, team: def.team, seat });
             }
         } else {
             const enemySeat = primarySeatOf(this.seats, 'enemy');
@@ -5978,8 +5979,13 @@ export class Game {
      *  types are left out of the dry runs) — it may learn something wrong there, but it plays. */
     private aiThinkMatch: AiThinkMatch | null = null;
 
+    /** star mode: does this client play that AI seat? The host all of them, a guest those a hostless match gives it */
+    private runsAi(seat: SeatId): boolean {
+        return this.star?.role === 'host' || (this.star?.session.aiSeats?.includes(seat) ?? false);
+    }
+
     private aiThinkHost(seat: SeatId, difficulty: AiDifficulty): AiThinkHost | undefined {
-        if (difficulty !== 'learner' || this.editorMode || this.watching || this.star?.role === 'guest') return undefined;
+        if (difficulty !== 'learner' || this.editorMode || this.watching || (this.star && !this.runsAi(seat))) return undefined;
         this.aiThinkMatch ??= new AiThinkMatch({
             placement: this.placement,
             dispatcher: this.dispatcher,
@@ -5998,6 +6004,8 @@ export class Game {
             localAiSeats: () => {
                 const seats = new Set<SeatId>(this.extraAis.map((e) => e.seat));
                 if (this.opponent instanceof AiOpponent) seats.add(primarySeatOf(this.seats, 'enemy'));
+                // hostless: the others play later, only the player here is waited for
+                if (this.star?.role === 'guest') this.seats.forEach((_, other) => other !== this.humanSeat && seats.add(other));
                 return seats;
             },
             refreshFlightAlts: () => this.refreshFlightAlts(),
@@ -6010,7 +6018,7 @@ export class Game {
                 const name = this.seats[from]?.name ?? 'AI';
                 const item = { kind: 'text' as const, text };
                 this.hud.addChat(name, item, 'remote');
-                this.broadcast({ type: 'chat', item, from: { name, role: 'player' } });
+                if (this.star?.role !== 'guest') this.broadcast({ type: 'chat', item, from: { name, role: 'player' } });
             },
         });
         return this.aiThinkMatch.hostFor(seat);
@@ -6084,16 +6092,13 @@ export class Game {
                 if (ok && (action.kind === 'buyTech' || action.kind === 'buy')) {
                     this.refreshFlightAlts();
                 }
-                // star host: an AI seat's actions bypass dispatchPlayer
-                // entirely, so relay them here instead — same fog-filtered
+                // star: an AI seat's actions bypass dispatchPlayer
+                // entirely, so send them here instead — same fog-filtered
                 // path as any human seat's traffic
-                if (ok && this.star?.role === 'host' && !this.hydrating) {
+                if (ok && this.star && !this.hydrating) {
                     const actor = action.seat ?? this.humanSeat;
                     if (this.round >= 1 || action.kind === 'chooseCard') {
-                        this.relayStarBuildMessage(
-                            { type: 'action', round: this.round, action, seq: this.nextSeatSeq(actor) },
-                            actor,
-                        );
+                        this.sendStarBuildMessage({ type: 'action', round: this.round, action, seq: this.nextSeatSeq(actor) });
                     }
                 }
                 return ok;
@@ -6694,7 +6699,7 @@ export class Game {
      */
     private triggerExtraStarters(team: Team): void {
         for (const e of this.extraAis) {
-            if (e.team !== team) continue;
+            if (e.team !== team || this.starterPicked[e.seat]) continue;
             e.ai.chooseStarter(this.starterOfferFor(team, e.rng, e.seat));
         }
     }
@@ -7255,7 +7260,10 @@ export class Game {
      */
     private ensureLocalAiBuildActions(): void {
         if (this.watching || this.matchOver || this.phase !== 'build') return;
-        if (this.star?.role === 'guest') return;
+        if (this.star?.role === 'guest') {
+            this.playHostlessAis();
+            return;
+        }
 
         if (this.opponent instanceof AiOpponent) {
             const seat = primarySeatOf(this.seats, 'enemy');
@@ -7266,6 +7274,22 @@ export class Game {
         }
         this.maybeStartBattleAfterDeploy();
         if (this.star) this.maybeStartStarBattle();
+    }
+
+    /** a hostless match just opened: what its AI seats still have to do this round */
+    private playHostlessAis(): void {
+        if (this.round === 0) {
+            if (this.extraAis.length === 0 || !this.starterPicked[this.humanSeat]) return;
+            this.triggerExtraStarters('player');
+            this.triggerExtraStarters('enemy');
+            this.afterStarterPick();
+            return;
+        }
+        for (const { ai, seat } of this.extraAis) {
+            if (this.seatReady[seat]) continue;
+            ai.onBuildPhase(this.round);
+            if (this.pendingOffer && !this.roundCardTaken[seat]) ai.onRoundCards(this.drawRoundOffer());
+        }
     }
 
     /** counts, per seat, how many `LoggedAction`s in `log` originated from
@@ -13686,7 +13710,8 @@ export class Game {
             }
             if (this.phase === 'build') {
                 if (this.watching) this.tickReplayPlayback();
-                this.tickAiThinking(gameDt);
+                // hostless: no deploy clock cuts the Learner short, so a slow computer must not stretch its time
+                this.tickAiThinking(this.star?.role === 'guest' ? trueGameDt : gameDt);
                 if (this.phase === 'build' && this.phaseRemaining <= 0 && !waitingForDeployPeer) this.onDeployTimerExpired();
             } else if (this.phase === 'hpDraw') {
                 // solo pause freezes the drain too — otherwise the souls keep

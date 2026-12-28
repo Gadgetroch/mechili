@@ -118,15 +118,29 @@ hydration behavior, or the wire format.
 
 ## Correspondence matches
 
-Two players, never online at the same time (`?async=<id>.<token>`). There is no
+Two to four seats, for players never online at the same time (`?async=<id>.<token>`). There is no
 host: `AsyncSession` in `asyncMatch.ts` looks like a guest's link to the game and
 plays the referee locally. The game itself does not know the difference, except
 for `GuestSession.hostless`: no resume marker, since nobody can be called back.
 
-- `backend/correspondence.php` only stores moves, and hides a round until both
-  sides have finished it. A side only ever plays the round after the last one both
-  finished (`isInTurn`), so nobody can get ahead to look. It never runs the simulation: each browser replays the
-  same log, so every determinism rule above applies unchanged.
+- `backend/correspondence.php` only stores moves, one log per seat, and hides a
+  round from the other side until every seat has finished it; allies see each
+  other's moves at once, as in a live match. A seat only ever plays the round after
+  the last one all finished (`isInTurn`), so nobody can get ahead to look. It never
+  runs the simulation: each browser replays the same logs, so every determinism
+  rule above applies unchanged.
+- An AI seat is played by one browser, an ally's if there is one
+  (`runnerOf`; `writes` in the answer, `GuestSession.aiSeats` for the game). It
+  sends their moves like its own; the others receive them like anybody's, so an AI
+  need not be deterministic. Whoever runs an AI on the other side could read its
+  moves, as a live host can.
+- A player who gives up is replaced by the AI while their side still has a player,
+  else the side has lost (`lostSide`). Who has kept the others waiting for a week
+  can be counted as giving up (`goOn`). When the seats change, the game is rebuilt
+  from the logs like after a reconnect (`takeRoster`, `takeOver`).
+- Matches are set up in the Practice lobby (`openPracticeLobby(mode, true)`): free
+  seats go to friends (one link each), to anyone, or to the AI. Saved maps are left
+  out, they exist on one device only.
 - A seat belongs to a device secret (`playerKey.ts`), never to a name. The server
   keeps only its SHA-256.
 - A match keeps the build it was started with: `BUILD_ID` covers the content and

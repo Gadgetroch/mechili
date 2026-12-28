@@ -8,9 +8,10 @@ export interface TurnView {
     /** finished and sent: waiting for the opponent */
     sent: boolean;
     lines: TurnLine[];
-    /** the last round both have finished and this player has watched */
-    last: { round: number; mine: TurnLine[]; theirs: TurnLine[] } | null;
-    opponent: string;
+    /** the last round all have finished and this player has watched */
+    last: { round: number; mine: TurnLine[]; others: { name: string; lines: TurnLine[] }[] } | null;
+    /** the players still to finish this round */
+    waited: string;
 }
 export interface TurnActions {
     /** resolves to "false" when the opponent was faster */
@@ -41,7 +42,7 @@ export function askEndTurn({ round, lines }: TurnView, end: () => void): void {
     });
 }
 
-export function openTurn({ round, sent, lines, last, opponent }: TurnView, { reopen, rewatch }: TurnActions): void {
+export function openTurn({ round, sent, lines, last, waited }: TurnView, { reopen, rewatch }: TurnActions): void {
     const { box, close } = openBox(t(sent ? 'menu:correspondence.turn.sent' : 'menu:correspondence.turn.mine', { round }));
     addLines(box, lines);
     if (sent) {
@@ -51,14 +52,16 @@ export function openTurn({ round, sent, lines, last, opponent }: TurnView, { reo
                 console.warn('correspondence', e);
                 change.textContent = t('menu:correspondence.error.unreachable');
             });
-        }, t('menu:correspondence.turn.changeHint', { name: opponent }));
+        }, t('menu:correspondence.turn.changeHint', { name: waited }));
     }
     if (last) {
         addTitle(box, t('menu:correspondence.turn.last', { round: last.round }));
         addText(box, t('menu:correspondence.turn.you')).className = 'async-who';
         addLines(box, last.mine);
-        addText(box, opponent).className = 'async-who';
-        addLines(box, last.theirs);
+        for (const { name, lines: played } of last.others) {
+            addText(box, name).className = 'async-who';
+            addLines(box, played);
+        }
         addButton(box, t('menu:correspondence.turn.rewatch'), rewatch);
     }
     addButton(box, t('common:close'), close, '', true).focus();

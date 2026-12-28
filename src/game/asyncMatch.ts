@@ -1,18 +1,21 @@
 /**
- * Correspondence match: two players, never online at the same time. This browser is both referee and
- * player: the session below looks like a guest's link to the game and answers in the host's place. The
- * server (backend/correspondence.php) only keeps the moves, and hides a round until both finished it.
+ * Correspondence match: two to four seats, for players never online at the same time. This browser is both
+ * referee and player: the session below looks like a guest's link to the game and answers in the host's
+ * place. The server (backend/correspondence.php) only keeps the moves, and hides a round from the other side
+ * until every seat finished it. The AI seats are played by the browser the server names (`writes`).
  */
 import { Game } from './game';
 import type { Action, LoggedAction } from './actions';
-import type { GuestSession, NetMessage } from './net';
+import type { CustomGameConfig, GuestSession, NetMessage } from './net';
 import { BUILD_ID, findBuild, leaveOldBuild } from './builds';
 import { contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
 import type { ChatItem } from './emotes';
 import { getPlayerName } from './player';
 import { playerKey } from './playerKey';
 import { getAvatarDataUrl } from './avatar';
-import { activeLoadout } from './loadouts';
+import { activeLoadout, randomLoadout } from './loadouts';
+import type { CanonicalSeatDef } from './seats';
+import { starAiName } from '../menu/lobbyRoster';
 import { lobbyMatchSettings } from '../menu/matchSettings';
 import { forgetBattles, hookBattles, keepBattles } from './battleMemory';
 import { addStyle, askLeave, openAsyncPanel, setBadge } from '../ui/asyncPanel';
@@ -27,21 +30,60 @@ export interface MatchKey {
     id: string;
     token: string;
 }
+/** what the lobby sets on a seat, and who it is for */
+export type SeatWish = Partial<Pick<CanonicalSeatDef, 'name' | 'loadout' | 'army' | 'yearRole' | 'aiDifficulty' | 'aiPersonality'>> & {
+    side: 'a' | 'b';
+    kind: 'me' | 'friend' | 'anyone' | 'ai';
+};
+export interface SeatSummary {
+    /** null: nobody has taken it yet */
+    name: string | null;
+    side: 'a' | 'b';
+    ai: boolean;
+    /** an AI from the start, not the stand-in of a player who gave up */
+    bot: boolean;
+    /** anyone may take it */
+    open: boolean;
+    /** has not finished the round yet */
+    waited: boolean;
+    /** has been waited for since a week: the others may go on without */
+    late: boolean;
+}
+export interface Invite {
+    seat: number;
+    side: 'a' | 'b';
+    token: string;
+}
 export interface MatchSummary {
+    seat: number;
+    seats: SeatSummary[];
+    /** every seat is taken */
     joined: boolean;
+    /** the names on the other side */
     opponent: string | null;
     round: number;
     myTurn: boolean;
     over: boolean;
+    /** the side whose last player gave up */
+    lost: 'a' | 'b' | null;
     updated: number;
-    /** waits for anyone, not for one friend */
-    open: boolean;
     /** the build it was started with, and can only be continued with */
     version: number;
-    /** the same opponent has the same one in every match of this player */
-    rival?: string | null;
-    /** the free seat's token, while nobody has taken it */
-    invite?: string;
+}
+export interface ListedMatch extends MatchSummary, MatchKey {
+    /** 1v1: the same opponent has the same one in every match of this player */
+    rival: string | null;
+    /** the free seats' links, for the player who made the match */
+    invites: Invite[];
+    /** the free seats can be given to the AI */
+    mayFill: boolean;
+    config: CustomGameConfig | null;
+}
+export interface OpenMatch {
+    id: string;
+    names: string[];
+    seats: number;
+    free: number;
 }
 interface ChatLine {
     key: string;
@@ -51,10 +93,13 @@ interface ChatLine {
     seq: number;
 }
 interface SyncAnswer extends MatchSummary {
-    seat: number;
-    count: number;
-    theirs: Stored[];
-    mine?: Stored[];
+    /** the seats whose moves this player sends: its own, and maybe the AI's */
+    writes: number[];
+    /** changes when a seat takes a move back */
+    rev: number[];
+    rosterRev: number;
+    /** per seat, what came after the moves already known */
+    news: Stored[][];
     chat?: ChatLine[];
     contentHash?: string;
     build?: string;
@@ -90,34 +135,63 @@ export function matchLink({ id, token }: MatchKey, shared = false): string {
     return `${page}?async=${id}.${token}`;
 }
 
-export async function listAsyncMatches(): Promise<(MatchSummary & MatchKey)[]> {
-    return (await call<{ matches: (MatchSummary & MatchKey)[] }>('list')).matches;
+export async function listAsyncMatches(): Promise<ListedMatch[]> {
+    return (await call<{ matches: ListedMatch[] }>('list')).matches;
 }
 
 const mySeatEntry = () => ({ name: getPlayerName(), avatar: getAvatarDataUrl() || undefined, loadout: activeLoadout() });
 
-/** `open`: for anyone who comes by; `rematch`: against the opponent of that match; neither: `invite` is the friend's token. */
-export async function createAsyncMatch(who: { open?: boolean; rematch?: string } = {}): Promise<MatchKey & { invite?: string }> {
-    const { seed, ...settings } = lobbyMatchSettings(null, false, [
-        { side: 'a', controller: 'human', name: getPlayerName() },
-        { side: 'b', controller: 'human', name: '…' },
-    ]);
+const thisBuild = () => ({ version: GAME_VERSION, contentHash: contentHashFor(undefined) });
+// a website keeps its older builds online, the desktop app has only this one
+const onlyBuild = isDesktop ? { build: BUILD_ID } : {};
+
+/** `config`: null for the standard 1v1; `rematch`: the "friend" seats go to the players of that match. */
+export async function createAsyncMatch(seats: SeatWish[], config: CustomGameConfig | null = null, rematch?: string): Promise<MatchKey & { invites: Invite[] }> {
+    const roster = seats.map(({ side, kind, name }) => ({ side, controller: kind === 'ai' ? ('ai' as const) : ('human' as const), name: name ?? '…' }));
+    const { seed, ...settings } = lobbyMatchSettings(config, false, roster);
     settings.buildTimeSeconds = WEEK_SECONDS;
     settings.specialistTimeSeconds = WEEK_SECONDS;
     settings.cardTimeSeconds = WEEK_SECONDS;
-    return call('create', { version: GAME_VERSION, contentHash: contentHashFor(settings.level), build: BUILD_ID, seed, settings, seat: mySeatEntry(), ...who });
+    return call('create', { version: GAME_VERSION, contentHash: contentHashFor(settings.level), build: BUILD_ID, seed, settings, config, seats, seat: mySeatEntry(), rematch });
+}
+
+/** The same seats and settings again. */
+export function playAgain(m: ListedMatch): Promise<MatchKey> {
+    const seats = m.seats.map(({ side, bot, name }, at): SeatWish => {
+        if (at === m.seat) return { side, kind: 'me' };
+        return bot ? { side, kind: 'ai', name: name!, loadout: randomLoadout() } : { side, kind: 'friend' };
+    });
+    return createAsyncMatch(seats, m.config, m.id);
 }
 
 /** Nobody has to be there: takes the oldest match waiting for anyone, else opens one that waits. */
 export async function playAnyone(): Promise<MatchKey> {
-    // a website keeps its older builds online, the desktop app has only this one
-    const only = isDesktop ? { build: BUILD_ID } : {};
     try {
-        return await call<MatchKey>('find', { version: GAME_VERSION, contentHash: contentHashFor(undefined), seat: mySeatEntry(), ...only });
+        return await call<MatchKey>('find', { ...thisBuild(), ...onlyBuild, seat: mySeatEntry() });
     } catch (e) {
-        if (e instanceof AsyncError && e.message === 'none') return createAsyncMatch({ open: true });
+        if (e instanceof AsyncError && e.message === 'none') return createAsyncMatch([{ side: 'a', kind: 'me' }, { side: 'b', kind: 'anyone' }]);
         throw e;
     }
+}
+
+/** The matches with their own settings that anyone may enter. */
+export async function listOpenMatches(): Promise<OpenMatch[]> {
+    return (await call<{ matches: OpenMatch[] }>('open', { ...thisBuild(), ...onlyBuild })).matches;
+}
+
+export function enterOpenMatch(id: string): Promise<MatchKey> {
+    return call<MatchKey>('find', { ...thisBuild(), ...onlyBuild, id, seat: mySeatEntry() });
+}
+
+/** Those who have not played for a week have given up. */
+export function goOnWithout(m: ListedMatch): Promise<unknown> {
+    return call('goOn', { id: m.id, token: m.token });
+}
+
+/** Nobody came: the AI takes the free seats. */
+export function fillWithAi(m: ListedMatch): Promise<unknown> {
+    const roster = m.seats.map(({ side, name }) => ({ side, controller: 'human' as const, name: name ?? '' }));
+    return call('fill', { id: m.id, token: m.token, bots: roster.map((_, at) => ({ name: starAiName(at, roster), loadout: randomLoadout() })) });
 }
 
 /**
@@ -139,6 +213,7 @@ const lastRound = (messages: Stored[], test: (m: Stored) => boolean): number =>
     messages.reduce((max, m) => (test(m) ? Math.max(max, m.round) : max), -1);
 /** the game recounts the moves on each rebuild: start from its count */
 const lastSeqSeen = (game: Game | null): number[] => game?.['lastSeqSeen'] ?? [];
+const isMove = (m: Stored): m is Extract<Stored, { type: 'action' | 'undo' }> => m.type === 'action' || m.type === 'undo';
 const isOver = (game: Game | null): boolean => game?.['matchOver'] ?? false;
 
 /** Presents itself to the game as a guest's link, and answers in the host's place. */
@@ -147,15 +222,22 @@ export class AsyncSession implements GuestSession {
     onClose: (() => void) | null = null;
     private handler: ((msg: NetMessage) => void) | null = null;
     private readonly backlog: NetMessage[] = [];
-    private mine: Stored[] = [];
-    private theirs: Stored[] = [];
-    /** how many of my moves the server has kept */
-    private acked = 0;
+    /** the moves of every seat, as far as this player may know them */
+    private logs: Stored[][] = [];
+    /** how many of them the server has, or gave */
+    private acked: number[] = [];
+    /** how many of them the game has */
+    private shown: number[] = [];
+    private rev: number[] = [];
+    private rosterRev = 0;
+    private writes: number[] = [];
+    /** the AI seats the running game was built to play */
+    aiSeats: number[] = [];
     private seat = 0;
     private base!: Pick<CatchUp, 'version' | 'contentHash' | 'seed' | 'settings' | 'roster'>;
     private build = '';
     private summary!: MatchSummary;
-    /** last round whose opponent moves were shown to the game */
+    /** last round whose battle the game was told to start */
     private shownRound = -1;
     private ready = false;
     private game: Game | null = null;
@@ -163,8 +245,10 @@ export class AsyncSession implements GuestSession {
     private failed = false;
     private closed = false;
     private rebuildWanted = false;
+    /** the AI seats are ours once the battle under way has been watched */
+    private takeOver = false;
     private timer: ReturnType<typeof setTimeout> | undefined;
-    private readonly compared = new Set<number>();
+    private readonly compared = new Set<string>();
     /** everything said, shown again on every return to the match */
     private readonly chat: Omit<ChatLine, 'seq'>[] = [];
     private unsaid: Pick<ChatLine, 'key' | 'item'>[] = [];
@@ -178,9 +262,11 @@ export class AsyncSession implements GuestSession {
         const session = new AsyncSession(key, rewatching);
         const full = await session.request(true);
         session.seat = full.seat;
-        session.mine = full.mine!;
-        session.acked = full.count;
-        session.theirs = full.theirs;
+        session.logs = full.news;
+        session.acked = full.news.map((log) => log.length);
+        session.rev = full.rev;
+        session.rosterRev = full.rosterRev;
+        session.writes = full.writes;
         session.summary = full;
         session.build = full.build ?? '';
         session.base = {
@@ -203,6 +289,10 @@ export class AsyncSession implements GuestSession {
         return session;
     }
 
+    private get mine(): Stored[] {
+        return this.logs[this.seat]!;
+    }
+
     get over(): boolean {
         return this.summary.over;
     }
@@ -222,47 +312,86 @@ export class AsyncSession implements GuestSession {
 
     private stopBeforeLastBattle(): void {
         const round = this.completeRound();
-        this.mine = this.mine.filter((m) => m.round < round || (m.round === round && m.type !== 'battleEnd'));
-        this.theirs = this.theirs.filter((m) => m.round <= round);
-        this.acked = this.mine.length;
+        this.logs = this.logs.map((log, at) => log.filter((m) => m.round < round || (m.round === round && (at !== this.seat || m.type !== 'battleEnd'))));
+        this.acked = this.logs.map((log) => log.length);
+        this.writes = [this.seat];
     }
 
     // --- server --------------------------------------------------------------
 
-    private get outboxKey(): string {
-        return `melodan-async-unsent-${this.key.id}-${this.seat}`;
+    private outboxKey(seat: number): string {
+        return `melodan-async-unsent-${this.key.id}-${seat}`;
     }
 
     /** Moves played that never reached the server: page closed or network cut too early. */
     private restoreUnsent(): void {
-        const saved = JSON.parse(localStorage.getItem(this.outboxKey) ?? 'null') as { from: number; messages: Stored[] } | null;
-        if (saved && saved.from <= this.mine.length) this.mine.push(...saved.messages.slice(this.mine.length - saved.from));
+        for (const at of this.writes) {
+            const saved = JSON.parse(localStorage.getItem(this.outboxKey(at)) ?? 'null') as { from: number; messages: Stored[] } | null;
+            const log = this.logs[at]!;
+            if (saved && saved.from <= log.length) log.push(...saved.messages.slice(log.length - saved.from));
+        }
     }
 
-    private saveUnsent(): void {
-        const messages = this.mine.slice(this.acked);
-        if (messages.length === 0) localStorage.removeItem(this.outboxKey);
-        else localStorage.setItem(this.outboxKey, JSON.stringify({ from: this.acked, messages }));
+    private saveUnsent(at: number): void {
+        const from = this.acked[at]!;
+        const messages = this.logs[at]!.slice(from);
+        if (messages.length === 0) localStorage.removeItem(this.outboxKey(at));
+        else localStorage.setItem(this.outboxKey(at), JSON.stringify({ from, messages }));
     }
 
     private readonly warnUnsent = (e: BeforeUnloadEvent): void => {
         if (this.hasUnsent) e.preventDefault();
     };
 
-    private get hasUnsent(): boolean {
-        return this.acked < this.mine.length || this.unsaid.length > 0;
+    private get hasUnsentMoves(): boolean {
+        return this.writes.some((at) => this.acked[at]! < this.logs[at]!.length);
     }
 
-    private request(full = false): Promise<SyncAnswer> {
-        return call<SyncAnswer>('sync', {
+    private get hasUnsent(): boolean {
+        return this.hasUnsentMoves || this.unsaid.length > 0;
+    }
+
+    /** The server takes one round at a time: what comes after waits until it has this one of every seat. */
+    private sendable(at: number, open: number): Stored[] {
+        const waiting = this.logs[at]!.slice(this.acked[at]);
+        const end = waiting.findIndex((m) => (isMove(m) ? m.round > open + 1 : m.type === 'battleEnd' && m.round > open));
+        return end < 0 ? waiting : waiting.slice(0, end);
+    }
+
+    private async request(full = false): Promise<SyncAnswer> {
+        const open = Math.min(...this.logs.map((log, at) => lastRound(log.slice(0, this.acked[at]), endsRound)));
+        const batches = full ? [] : this.writes.map((at) => ({ at, messages: this.sendable(at, open) })).filter(({ messages }) => messages.length > 0);
+        const have = [...this.acked];
+        for (const { at, messages } of batches) have[at]! += messages.length;
+        const answer = await call<SyncAnswer>('sync', {
             ...this.key,
             full,
-            have: this.theirs.length,
-            from: this.acked,
-            messages: this.mine.slice(this.acked),
+            sent: Object.fromEntries(batches.map(({ at, messages }) => [at, { from: this.acked[at], messages }])),
+            have,
+            rev: this.rev,
+            rosterRev: this.rosterRev,
             heard: this.heard,
             chat: this.unsaid.slice(0, 10),
         });
+        if (!full) this.takeMoves(answer, have);
+        return answer;
+    }
+
+    private takeMoves({ news, rev, writes }: SyncAnswer, have: number[]): void {
+        // a seat played here has moves from elsewhere, or took its turn back there: resending ours would undo that
+        if (this.writes.some((at) => news[at]!.length > 0 || rev[at] !== this.rev[at])) throw new AsyncError('stale');
+        news.forEach((messages, at) => {
+            if (rev[at] === this.rev[at]) this.logs[at]!.push(...messages);
+            else if (JSON.stringify(messages) !== JSON.stringify(this.logs[at])) {
+                this.logs[at] = messages;
+                this.rebuildWanted = true;
+            }
+            this.acked[at] = rev[at] === this.rev[at] ? have[at]! + messages.length : messages.length;
+        });
+        for (const at of this.writes) this.saveUnsent(at);
+        this.rev = rev;
+        if (`${writes}` !== `${this.writes}`) this.rebuildWanted = true;
+        this.writes = writes;
     }
 
     private schedule(delay = POLL_MS): void {
@@ -279,7 +408,7 @@ export class AsyncSession implements GuestSession {
         if (this.syncing || this.rewatching) return;
         this.syncing = true;
         try {
-            this.receive(await this.request(!this.summary.joined));
+            this.receive(await this.request());
             this.failed = false;
         } catch (e) {
             this.failed = true;
@@ -288,38 +417,46 @@ export class AsyncSession implements GuestSession {
         }
         this.syncing = false;
         this.refreshBadge();
-        this.schedule(!this.failed && this.hasUnsent ? 0 : POLL_MS);
+        this.schedule(!this.failed && this.hasUnsent ? 200 : POLL_MS);
     }
 
     private receive(answer: SyncAnswer): void {
-        // more moves than ours: the same seat plays elsewhere; fewer: it reopened its round there, resending ours would undo that
-        if (answer.count > this.mine.length || answer.count < this.acked) throw new AsyncError('stale');
-        const wasJoined = this.summary.joined;
-        this.acked = answer.count;
-        this.saveUnsent();
-        this.theirs.push(...answer.theirs);
         this.summary = answer;
-        if (answer.joined && !wasJoined && answer.roster) {
-            this.base.roster = answer.roster;
-            this.rebuildWanted = true;
-        }
+        if (answer.roster) this.takeRoster(answer.roster, answer.rosterRev);
         this.receiveChat(answer.chat);
         this.reveal();
+        // the seat belongs to the AI from now on
+        if (!this.hasUnsentMoves && this.mine.some((m) => m.type === 'quit')) this.close();
+    }
+
+    /** Somebody came or gave up: the game starts again from its moves. A new picture can wait. */
+    private takeRoster(roster: CatchUp['roster'], rev: number): void {
+        const seats = (entries: CatchUp['roster']): string => JSON.stringify(entries.map((entry) => ({ ...entry, avatar: null })));
+        if (seats(roster) !== seats(this.base.roster)) this.rebuildWanted = true;
+        this.base.roster = roster;
+        this.rosterRev = rev;
     }
 
     private stopStale(): void {
         this.close();
-        localStorage.removeItem(this.outboxKey);
+        for (const at of this.writes) localStorage.removeItem(this.outboxKey(at));
         setBadge(t('menu:correspondence.elsewhere'), 'bad');
     }
 
-    private store(message: Stored): void {
+    private store(message: Stored, at = this.seat): void {
         if (this.closed) return;
-        this.mine.push(message);
+        const log = this.logs[at]!;
+        const last = log.at(-1);
+        // the AI picks its card after its last move: for the others the round has ended by then
+        if (at !== this.seat && last && endsRound(last) && last.round === message.round) log.splice(-1, 0, message);
+        else log.push(message);
+        this.shown[at] = log.length;
         if (this.rewatching) return;
-        this.saveUnsent();
+        this.saveUnsent(at);
         this.refreshBadge();
-        void this.sync();
+        // an AI plays its whole round in one go: sent together
+        if (at === this.seat) void this.sync();
+        else this.schedule(0);
     }
 
     // --- chat ----------------------------------------------------------------
@@ -341,7 +478,7 @@ export class AsyncSession implements GuestSession {
     }
 
     private showChat(lines: Omit<ChatLine, 'seq'>[]): void {
-        const nameOf = (seat: number): string => (seat === this.seat ? this.base.roster[seat]!.name : (this.summary.opponent ?? t('menu:correspondence.opponent')));
+        const nameOf = (seat: number): string => this.summary.seats[seat]?.name ?? t('menu:correspondence.opponent');
         this.game?.seedChatHistory(lines.map(({ item, seat }) => ({ name: nameOf(seat), item, role: 'player' })));
     }
 
@@ -353,11 +490,21 @@ export class AsyncSession implements GuestSession {
         const complete = this.completeRound();
         this.shownRound = complete >= 1 && seen < complete ? complete - 1 : complete;
         this.ready = false;
-        const theirs = logOf(this.theirs, 1 - this.seat).filter((e) => e.round <= this.shownRound);
+        this.rebuildWanted = false;
+        const isLater = (m: Stored): boolean => isMove(m) && m.round > this.shownRound;
+        const bots = this.writes.filter((at) => at !== this.seat);
+        // taken over with moves of a round not reached here yet: first the battle, then a rebuild
+        const mayPlay = !this.rewatching && !bots.some((at) => this.logs[at]!.some((m) => isMove(m) && m.round > complete && complete > this.shownRound));
+        this.aiSeats = mayPlay ? bots : [];
+        this.takeOver = !mayPlay && !this.rewatching;
+        this.shown = this.logs.map((log, at) => {
+            const later = at === this.seat || this.aiSeats.includes(at) ? -1 : log.findIndex(isLater);
+            return later < 0 ? log.length : later;
+        });
         return {
             type: 'matchCatchUp',
             ...structuredClone(this.base),
-            actions: [...logOf(this.mine, this.seat), ...theirs].sort((x, y) => x.round - y.round),
+            actions: this.logs.flatMap((log, at) => logOf(log.slice(0, this.shown[at]), at)).sort((x, y) => x.round - y.round),
             battleElapsed: null,
             phaseRemaining: WEEK_SECONDS,
             speedMultiplier: 1,
@@ -365,51 +512,53 @@ export class AsyncSession implements GuestSession {
         };
     }
 
-
+    /** The last round every seat has finished, as far as this player may know. */
     private completeRound(): number {
-        return Math.min(lastRound(this.mine, endsRound), lastRound(this.theirs, endsRound));
+        return Math.min(...this.logs.map((log) => lastRound(log, endsRound)));
     }
 
     private rebuild(): void {
-        this.rebuildWanted = false;
         this.game?.onNeedsFullResync?.(this, this.catchUp());
     }
 
-    /** Shows the game the round both players just finished, then starts the battle. */
+    /** Shows the game what it does not have yet, and starts the battle once every seat has finished. */
     private reveal(): void {
         if (!this.ready || this.closed) return;
-        if (this.theirs.some((m) => m.type === 'quit')) {
-            this.deliver({ type: 'starForfeit', team: this.seat === 0 ? 'enemy' : 'player' });
+        const { lost } = this.summary;
+        if (lost) {
+            this.deliver({ type: 'starForfeit', team: lost === 'a' ? 'player' : 'enemy' });
             this.close();
             return;
         }
-        if (this.rebuildWanted) {
+        if (this.rebuildWanted && this.game?.['phase'] !== 'battle') {
             this.rebuild();
             return;
         }
         this.compareBattles();
-        const complete = this.completeRound();
-        if (complete <= this.shownRound) return;
-        const shown = this.shownRound;
-        this.shownRound = complete;
-        const seat = 1 - this.seat;
-        for (const m of this.theirs) {
-            if ((m.type !== 'action' && m.type !== 'undo') || m.round <= shown || m.round > complete) continue;
+        const fresh = this.logs.flatMap((log, seat) => log.slice(this.shown[seat]).filter(isMove).map((m) => ({ m, seat })));
+        this.shown = this.logs.map((log) => log.length);
+        // by round: the game takes them in order, and an ally may be a round ahead
+        for (const { m, seat } of fresh.sort((x, y) => x.m.round - y.m.round)) {
             const seq = (lastSeqSeen(this.game)[seat] ?? 0) + 1;
             this.deliver(m.type === 'action' ? { ...m, action: { ...m.action, seat }, seq } : { ...m, seat, seq });
         }
+        const complete = this.completeRound();
+        if (complete <= this.shownRound) return;
+        this.shownRound = complete;
         if (complete >= 1) this.deliver({ type: 'starBattleStart', round: complete });
     }
 
     private compareBattles(): void {
-        for (const m of this.theirs) {
-            if (m.type !== 'battleEnd' || this.compared.has(m.round)) continue;
-            const own = this.mine.find((o) => o.type === 'battleEnd' && o.round === m.round);
-            if (own?.type !== 'battleEnd') continue;
-            this.compared.add(m.round);
-            if (own.hash === m.hash) continue;
-            console.error(`async desync round ${m.round}`, own.hash, m.hash);
-            this.say(t('menu:correspondence.desync', { round: m.round }));
+        for (const [at, log] of this.logs.entries()) {
+            for (const m of at === this.seat ? [] : log) {
+                if (m.type !== 'battleEnd' || this.compared.has(`${at}:${m.round}`)) continue;
+                const own = this.mine.find((o) => o.type === 'battleEnd' && o.round === m.round);
+                if (own?.type !== 'battleEnd') continue;
+                this.compared.add(`${at}:${m.round}`);
+                if (own.hash === m.hash) continue;
+                console.error(`async desync round ${m.round}, seat ${at}`, own.hash, m.hash);
+                this.say(t('menu:correspondence.desync', { round: m.round }));
+            }
         }
     }
 
@@ -426,7 +575,11 @@ export class AsyncSession implements GuestSession {
 
     send(msg: NetMessage): void {
         switch (msg.type) {
-            case 'action':
+            case 'action': {
+                const seat = msg.action.seat ?? this.seat;
+                this.store(msg, this.aiSeats.includes(seat) ? seat : this.seat);
+                break;
+            }
             case 'undo':
                 this.store(msg);
                 break;
@@ -437,6 +590,7 @@ export class AsyncSession implements GuestSession {
                     if (this.rewatching) return this.endRewatch(msg.round);
                     this.noteEnd();
                     if (this.game) keepBattles(this.key.id, this.game);
+                    if (this.takeOver) this.rebuild();
                 });
                 break;
             case 'starCheck':
@@ -495,7 +649,7 @@ export class AsyncSession implements GuestSession {
         game.voluntaryQuit = () => {
             if (this.rewatching) return this.backToMatch();
             if (!isOver(game)) {
-                askLeave(quit, () => location.assign(location.pathname));
+                askLeave(quit, () => location.assign(location.pathname), this.hasAlly);
                 return;
             }
             history.replaceState(null, '', location.pathname);
@@ -521,17 +675,32 @@ export class AsyncSession implements GuestSession {
         };
     }
 
+    /** another player on this side: giving up leaves them the AI */
+    private get hasAlly(): boolean {
+        const { seats } = this.summary;
+        return seats.some(({ side, ai, name }, at) => at !== this.seat && side === seats[this.seat]!.side && !ai && name !== null);
+    }
+
+    /** the players still to finish this round */
+    private get waitedNames(): string {
+        const names = this.summary.seats.filter(({ waited }, at) => waited && at !== this.seat).map(({ name }) => name ?? t('menu:correspondence.freeSeat'));
+        return names.join(', ') || (this.summary.opponent ?? t('menu:correspondence.opponent'));
+    }
+
     private turnView(): TurnView {
         const complete = this.completeRound();
         const sent = lastRound(this.mine, endsRound) > complete;
         const watched = lastRound(this.mine, (m) => m.type === 'battleEnd');
         const linesOf = (log: Stored[], round: number) => turnLines(log as Move[], round);
+        const others = this.summary.seats.flatMap(({ name }, at) =>
+            at === this.seat ? [] : [{ name: name ?? t('menu:correspondence.opponent'), lines: linesOf(this.logs[at]!, complete) }],
+        );
         return {
             round: complete + 1,
             sent,
             lines: linesOf(this.mine, complete + 1),
-            last: complete >= 1 && watched >= complete ? { round: complete, mine: linesOf(this.mine, complete), theirs: linesOf(this.theirs, complete) } : null,
-            opponent: this.summary.opponent ?? t('menu:correspondence.opponent'),
+            last: complete >= 1 && watched >= complete ? { round: complete, mine: linesOf(this.mine, complete), others } : null,
+            waited: this.waitedNames,
         };
     }
 
@@ -580,10 +749,12 @@ export class AsyncSession implements GuestSession {
         this.refreshTurnButton();
         if (this.rewatching) return;
         if (this.mine.some((m) => m.type === 'over' || m.type === 'quit')) setBadge(null);
-        else if (this.acked < this.mine.length && this.failed) setBadge(t('menu:correspondence.offline'), 'bad');
-        else if (this.acked < this.mine.length) setBadge(t('menu:correspondence.sending'));
-        else if (lastRound(this.mine, endsRound) > lastRound(this.theirs, endsRound)) {
-            setBadge(t('menu:correspondence.sent', { name: this.summary.opponent ?? t('menu:correspondence.opponent') }), 'good');
+        else if (this.hasUnsentMoves && this.failed) setBadge(t('menu:correspondence.offline'), 'bad');
+        else if (this.hasUnsentMoves) setBadge(t('menu:correspondence.sending'));
+        else if (lastRound(this.mine, endsRound) > this.completeRound()) {
+            const isThinking = this.aiSeats.some((at) => lastRound(this.logs[at]!, endsRound) <= this.completeRound());
+            if (isThinking) setBadge(t('menu:correspondence.aiPlays'));
+            else setBadge(t('menu:correspondence.sent', { name: this.waitedNames }), 'good');
         } else setBadge(null);
     }
 }
