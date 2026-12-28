@@ -938,7 +938,9 @@ try {
                 texpect(asym < 1e-9, `terrain ${shape}: sides differ by ${asym}`);
                 if (shape === 'islands') continue; // open sea round it, below the meadow on purpose
                 texpect(edge < 1e-6, `terrain ${shape}: board edge at ${edge}, the meadow is at 0`);
-                texpect(lo >= -1e-9 && hi <= 21, `terrain ${shape}: heights ${lo}…${hi} outside 0…21`);
+                // the lakes are dug under the meadow on purpose (their bed at −5.5)
+                const floor = shape === 'lakes' ? -5.5 - 1e-6 : -1e-9;
+                texpect(lo >= floor && hi <= 21, `terrain ${shape}: heights ${lo}…${hi} outside ${floor > -1 ? 0 : -5.5}…21`);
             }
         }
         // healing between rounds: 0 keeps it, 0.5 halfway back, 1 back to normal
