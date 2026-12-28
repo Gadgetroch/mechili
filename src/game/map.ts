@@ -1,4 +1,5 @@
 import { BLOOD_CRUSH, crushBlood } from './bloodTone';
+import { LOOK_UNTILED_MAP_FRAGMENT, noLookRim } from '../engine/lookFx';
 import {
     CanvasTexture,
     Color,
@@ -2457,6 +2458,8 @@ void main() {`,
         /** benchmark only: shader features left out (see benchGroundWithout) */
         off: ReadonlySet<GroundBenchFeature> = new Set(),
     ): void {
+        // the picture style's rim would only whiten the ground in the distance
+        noLookRim(material);
         this.groundShaderArgs = { macro, opts };
         const {
             hazardMask,
@@ -2760,7 +2763,9 @@ void main() {`,
                 (photo ? SOFT_BLOB_MASK_GLSL : '') +
                 shader.fragmentShader.replace(
                     '#include <map_fragment>',
-                    `${variants ? GRASS_VARIANTS_MAP_FRAGMENT_GLSL : hex ? HEX_MAP_FRAGMENT_GLSL : '#include <map_fragment>'}\n${inject}`,
+                    // the plain tiled grass (not the low tier's board-wide macro canvas): the picture style
+                    // may hide its repeat (lookFx.ts, off unless asked)
+                    `${variants ? GRASS_VARIANTS_MAP_FRAGMENT_GLSL : hex ? HEX_MAP_FRAGMENT_GLSL : material.map && material.map !== macro ? LOOK_UNTILED_MAP_FRAGMENT : '#include <map_fragment>'}\n${inject}`,
                 );
             // the variant lawn read needs `map`, so it goes in after map_pars declares it
             if (variants) frag = frag.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${grassVariantsGlsl()}`);

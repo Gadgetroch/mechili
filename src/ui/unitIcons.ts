@@ -19,6 +19,7 @@ import {
     type Texture,
     type WebGLRenderer,
 } from 'three';
+import { withPlainLook } from '../engine/lookFx';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { THEME } from '../theme';
 import { buildUnitPreviewMesh, type UnitType } from '../game/units';
@@ -207,7 +208,8 @@ function renderUnitIcon(renderer: WebGLRenderer, type: UnitType, envMap: Texture
     renderer.toneMappingExposure = 1;
     renderer.setClearColor(0x000000, 0);
     renderer.setRenderTarget(bake);
-    renderer.render(scene, camera);
+    // under its own light, without the match's picture style (lookFx.ts)
+    withPlainLook(() => renderer.render(scene, camera));
 
     const pixels = new Uint8Array(BAKE_SIZE * BAKE_SIZE * 4);
     renderer.readRenderTargetPixels(bake, 0, 0, BAKE_SIZE, BAKE_SIZE, pixels);

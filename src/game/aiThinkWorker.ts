@@ -4,8 +4,10 @@
  * (the procedural stand-ins), no spells. Answers with the battle's HP damage.
  */
 
-import { komturTalents } from './hordeRoster';
+// FIRST: the browser stand-ins must exist before any other module evaluates (imports run in
+// their order — the roster ahead of them pulled prefs in, which reads `window` at load)
 import './aiThinkShims';
+import { komturTalents } from './hordeRoster';
 import { Vector3 } from 'three';
 import { BattleSim } from './sim';
 import { BASE_TYPES, Unit } from './units';

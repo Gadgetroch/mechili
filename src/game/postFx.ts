@@ -1,7 +1,7 @@
 /**
  * Optional post stack for the match 3D canvas.
  * Off → no composer (direct renderer.render).
- * On → RenderPass → [AO] → [bloom] → [vignette] → OutputPass
+ * On → RenderPass → [AO] → [bloom] → [vignette] → [look: sharpen / clarity] → OutputPass
  * so ACES / sRGB stay correct (tone map only on the final blit).
  */
 import {
@@ -25,6 +25,9 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import type { AoQuality, BloomQuality, VignetteQuality } from './prefs';
+
+/** the sharpening at the end of the stack: high sharpens, ultra adds local contrast (it rides on the post effects' level) */
+export type SharpenQuality = 'off' | 'high' | 'ultra';
 
 /** GTAOPass's own materials (runtime fields @types/three leaves out) */
 type GtaoMaterials = { gtaoMaterial: ShaderMaterial; pdMaterial: ShaderMaterial };
@@ -134,6 +137,9 @@ export class PostFx {
     private aoPass: GTAOPass | null = null;
     private bloomPass: UnrealBloomPass | null = null;
     private vignettePass: ShaderPass | null = null;
+    /** the sharpening (high) and local contrast (ultra) — see LOOK_SHADER */
+    private lookPass: ShaderPass | null = null;
+    private look: SharpenQuality = 'off';
     /** ultra fire: heat shimmer over burning ground (see HEAT_HAZE_SHADER) — off unless something burns */
     private hazePass: ShaderPass | null = null;
     private vignette: VignetteQuality = 'off';
@@ -153,21 +159,23 @@ export class PostFx {
         return this.composer !== null;
     }
 
-    setEffects(vignette: VignetteQuality, bloom: BloomQuality, ao: AoQuality): void {
-        if (vignette === this.vignette && bloom === this.bloom && ao === this.ao) {
+    setEffects(vignette: VignetteQuality, bloom: BloomQuality, ao: AoQuality, look: SharpenQuality = 'off'): void {
+        if (vignette === this.vignette && bloom === this.bloom && ao === this.ao && look === this.look) {
             this.applyParams();
             return;
         }
         const wasOn = this.composer !== null;
-        const wantOn = vignette !== 'off' || bloom !== 'off' || ao !== 'off';
+        const wantOn = vignette !== 'off' || bloom !== 'off' || ao !== 'off' || lookSharpens(look);
         const passSetChanged =
             (this.vignette === 'off') !== (vignette === 'off') ||
             (this.bloom === 'off') !== (bloom === 'off') ||
-            (this.ao === 'off') !== (ao === 'off');
+            (this.ao === 'off') !== (ao === 'off') ||
+            lookSharpens(this.look) !== lookSharpens(look);
 
         this.vignette = vignette;
         this.bloom = bloom;
         this.ao = ao;
+        this.look = look;
 
         if (!wantOn) {
             this.teardown();
@@ -202,6 +210,10 @@ export class PostFx {
         // composer.setSize resizes EVERY pass to the full effective frame, so a
         // fractional AO buffer has to be re-applied after it, never before.
         this.applyAoResolution();
+        if (this.lookPass) {
+            const pr = this.renderer.getPixelRatio();
+            (this.lookPass.uniforms['uTexel']!.value as Vector2).set(1 / (this.resolution.x * pr), 1 / (this.resolution.y * pr));
+        }
     }
 
     /** Size the AO pass to its tier's fraction of the effective frame. */
@@ -276,6 +288,7 @@ export class PostFx {
             // tier switch without a pass rebuild (Shift+O) changes resScale too
             this.applyAoResolution();
         }
+        if (this.lookPass) this.lookPass.uniforms['uClarity']!.value = this.look === 'ultra' ? 1 : 0;
         this.applyBloomParams();
         if (this.vignette !== 'off' && this.vignettePass) {
             const v = VIGNETTE[this.vignette];
@@ -353,6 +366,15 @@ export class PostFx {
             this.vignettePass = null;
         }
 
+        if (lookSharpens(this.look)) {
+            const look = new ShaderPass(LOOK_SHADER);
+            composer.addPass(look);
+            this.lookPass = look;
+        } else {
+            this.lookPass = null;
+        }
+
+        // (its tone mapping carries the picture style's grade: lookFx.ts hands it the uniform)
         composer.addPass(new OutputPass());
         this.composer = composer;
         this.setSize(this.resolution.x, this.resolution.y);
@@ -364,9 +386,62 @@ export class PostFx {
         this.aoPass = null;
         this.bloomPass = null;
         this.vignettePass = null;
+        this.lookPass = null;
         this.hazePass = null;
     }
 }
+
+/** whether the stack sharpens (and so is needed, in deployment too) */
+function lookSharpens(look: SharpenQuality): boolean {
+    return look !== 'off';
+}
+
+/**
+ * The picture style's sharpening: each pixel pushed away from its four neighbours' mean,
+ * held inside their range (no halos). Ultra adds local contrast ("clarity"): an area stands
+ * out a little from the average of a wider ring around it. On the frame before tone mapping.
+ */
+const LOOK_SHADER = {
+    uniforms: {
+        tDiffuse: { value: null },
+        uTexel: { value: new Vector2(1 / 1024, 1 / 1024) },
+        uClarity: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+    `,
+    fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uTexel;
+        uniform float uClarity;
+        varying vec2 vUv;
+        void main() {
+            vec4 c = texture2D(tDiffuse, vUv);
+            vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
+            vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+            vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
+            vec3 w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+            vec3 lo = min(c.rgb, min(min(n, s), min(e, w)));
+            vec3 hi = max(c.rgb, max(max(n, s), max(e, w)));
+            c.rgb = clamp(c.rgb + 0.45 * (c.rgb - 0.25 * (n + s + e + w)), lo, hi);
+            if (uClarity > 0.0) {
+                vec2 wide = uTexel * 9.0;
+                vec3 around = vec3(0.0);
+                for (int i = 0; i < 8; i++) {
+                    float a = float(i) * 0.7853982;
+                    around += min(texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * wide).rgb, vec3(1.0));
+                }
+                float ratio = (dot(min(c.rgb, vec3(1.0)), vec3(0.333)) + 0.02) / (dot(around, vec3(0.0416)) + 0.02);
+                c.rgb *= pow(clamp(ratio, 0.6, 1.6), 0.22 * uClarity);
+            }
+            gl_FragColor = c;
+        }
+    `,
+};
 
 /**
  * Heat shimmer: each pixel's view ray is followed down to the ground plane, the fire mask read

@@ -215,6 +215,14 @@ export class CameraRig {
     /** Higher = snappier response, lower = floatier glide. */
     sharpness = 25;
 
+    /** a short push in (the battle's start): how far in at its peak, its length and how far along */
+    private push = { amount: 0, seconds: 0, t: 0 };
+
+    /** A short push toward the ground that eases back by itself (`amount` 0.07 = 7 % closer at once). */
+    pushIn(amount: number, seconds: number): void {
+        this.push = { amount, seconds, t: 0 };
+    }
+
     /** Eases the live state toward the desired state. Call once per frame. */
     update(dtSeconds: number): void {
         const s = this.state;
@@ -225,6 +233,14 @@ export class CameraRig {
         s.zoom += (d.zoom - s.zoom) * k;
         s.heading += (d.heading - s.heading) * k;
         s.pitch += (d.pitch - s.pitch) * k;
+        const push = this.push;
+        if (push.t < push.seconds) {
+            push.t += dtSeconds;
+            // at once to its peak, then an ease-out back (the state itself is never touched)
+            const left = Math.max(0, 1 - push.t / push.seconds);
+            this.applyState({ ...s, zoom: s.zoom * (1 - push.amount * left * left * left) });
+            return;
+        }
         this.applyState(s);
     }
 

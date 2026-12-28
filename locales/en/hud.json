@@ -21,6 +21,7 @@
   "chooseCard": "Choose an offer",
   "waitingOpponent": "Waiting for opponent",
   "round": "Round {{n}}",
+  "toBattle": "To battle!",
   "climbRoundShort": "Round {{n}}/{{total}}",
   "yearAttacker": "Attacker",
   "yearDefender": "Defender",

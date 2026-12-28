@@ -301,7 +301,11 @@
     "ao": "Ambient occlusion",
     "aoHint": "grounds units on the board",
     "uiEffects": "UI effects",
-    "uiEffectsHint": "coins, sparks & animations in menus"
+    "uiEffectsHint": "coins, sparks & animations in menus",
+    "battleMarks": "Battle marks",
+    "battleMarksHint": "blood, stuck arrows & the fallen",
+    "postFx": "Post effects",
+    "postFxHint": "glow, vignette & sharpening; Ultra adds local contrast"
   },
   "walls": {
     "off": "Off",

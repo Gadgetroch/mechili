@@ -614,6 +614,19 @@ wrapper.appendChild(app.canvas);
 function setGameLayerVisible(visible: boolean): void {
     threeCanvas.style.display = visible ? '' : 'none';
     app.canvas.style.pointerEvents = visible ? 'auto' : 'none';
+    if (!visible) setMenuBehindMatch(false);
+}
+
+/**
+ * A running match hides the menu's painting under its 3D canvas (the live backdrop and the
+ * wrapper's own picture), a dark ground in their place: a frame the browser leaves the 3D
+ * canvas out of (seen on Ultra now and then) shows dark, not the menu — and the backdrop's
+ * layer is not composited under every frame for nothing.
+ */
+function setMenuBehindMatch(hidden: boolean): void {
+    menuBackdrop.el.style.visibility = hidden ? 'hidden' : '';
+    wrapper.style.backgroundImage = hidden ? 'none' : cssUrl(menuBgUrl());
+    wrapper.style.backgroundColor = hidden ? '#10140f' : '#b8d4c8';
 }
 
 /** menu→match cover — CSS animation on the compositor (survives sync Game boot) */
@@ -2909,6 +2922,7 @@ function startGame(
         title.visible = false;
         app.renderer.off('resize', layoutTitle);
         bootGame();
+        setMenuBehindMatch(true);
         return;
     }
 
@@ -2963,6 +2977,7 @@ function startGame(
             layoutTitle();
             app.renderer.on('resize', layoutTitle);
             clearIntroCover();
+            setMenuBehindMatch(true);
         };
     };
 

@@ -26,6 +26,8 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { setAerialHazeBoard, setDeployShade, setHeightFogStrength } from '../engine/heightFog'; // patches three's fog chunks on import
+import { clearLook, setLookFrame } from '../engine/lookFx'; // patches three's light and tone chunks on import
+import { uiFxLevel } from '../ui/uiFx';
 import { EffectToggles } from './effectToggles';
 import { t, techName, term, unitName } from '../i18n';
 import { THEME } from '../theme';
@@ -1269,6 +1271,7 @@ export class Game {
             // year-tour atmosphere scenes + supply/HP/time cheats
             this.weather?.nextScene();
             this.refreshCinemaHint();
+            this.hud.quietNextSupply(); // the cheat's money just shows, no coins rain
             this.economy.credit(this.humanSeat, 1000);
             this.playerHp += 5000;
             this.enemyHp += 5000;
@@ -4240,6 +4243,7 @@ export class Game {
         this.spectateSession?.close();
         this.spectateSession = null;
         this.framePacer.dispose();
+        clearLook();
         this.pixiApp.ticker.remove(this.boundTick);
         window.removeEventListener('keydown', this.onEscapeKey);
         window.removeEventListener('pagehide', this.onPageHide);
@@ -4306,6 +4310,7 @@ export class Game {
 
     /** Scene draw — composer when bloom/vignette are on, otherwise direct. */
     private renderFrame(): void {
+        this.syncLookFrame();
         // the stats count the whole frame — reflection, shadows, scene, post passes — not only
         // its last pass (autoReset off, see the renderer setup)
         this.renderer.info.reset();
@@ -4327,15 +4332,38 @@ export class Game {
         } else this.renderer.render(this.scene, this.rig.camera);
     }
 
-    /** Vignette / bloom in combat; AO also in build so placement stays readable. */
+    /** the picture's look for this frame (lookFx.ts): the low sun, the grade and the rim always —
+     *  on a phone the grade and sun only; the grass's repeat hidden and the cloud shadows with the
+     *  scenery (the plain grass is low/medium's, the clouds high/ultra's) */
+    private syncLookFrame(): void {
+        const touch = touchFirstDevice();
+        const scenery = prefs().scenery;
+        const sun = this.sun.position;
+        const len = Math.hypot(sun.x, sun.y, sun.z) || 1;
+        setLookFrame({
+            time: this.time,
+            sunHeight: sun.y / len,
+            snowCover: this.scenery.groundSnowCover,
+            sunLift: true,
+            grade: true,
+            untiled: !touch,
+            rim: !touch,
+            // drifting: not where the system asks for less motion
+            clouds: !touch && (scenery === 'high' || scenery === 'ultra') && !reducedMotion(),
+        });
+    }
+
+    /** Vignette / bloom in combat; AO also in build so placement stays readable. The sharpening
+     *  (it rides on the post effects' level: high sharpens, ultra adds local contrast) both. */
     private syncPostFx(): void {
         const p = prefs();
+        const look = touchFirstDevice() ? 'off' : p.bloom;
         if (this.phase === 'battle') {
-            this.postFx.setEffects(p.vignette, p.bloom, p.ao);
+            this.postFx.setEffects(p.vignette, p.bloom, p.ao, look);
             this.fireFx.setBloomComp(p.bloom);
             this.conversionFx.setBloomComp(p.bloom);
         } else {
-            this.postFx.setEffects('off', 'off', p.ao);
+            this.postFx.setEffects('off', 'off', p.ao, look);
             this.fireFx.setBloomComp('off');
             this.conversionFx.setBloomComp('off');
         }
@@ -11742,6 +11770,9 @@ export class Game {
         if (!this.hydrating) {
             audio.playPhase('battle');
             this.syncMatchMusic('battle');
+            // its name flares, and the view pushes in a little (UI effects high, camera shake on)
+            this.hud.showBattleTitle();
+            if (uiFxLevel() === 'high' && prefs().cameraShake !== 'off') this.rig.pushIn(0.065, 0.9);
         }
         this.syncPostFx();
         this.phaseRemaining = this.battleSeconds();
@@ -15001,4 +15032,9 @@ function yawToward(ax: number, az: number, bx: number, bz: number): number {
     if (dx * dx + dz * dz < 1e-8) return 0;
     // matches drapeRectGeometry: local +Z → (-sin(yaw), cos(yaw))
     return Math.atan2(-dx, dz);
+}
+
+/** the system asks for less motion */
+function reducedMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

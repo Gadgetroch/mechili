@@ -2791,6 +2791,39 @@ html[data-ui-fx='off'] :is(.mechili-shop-col, .mechili-cards .unlock-picker) .sh
     }
 }
 
+/* The battle starts: its name flares in the middle (hud.showBattleTitle, 1.7 s) */
+.mechili-battle-title {
+    position: fixed;
+    inset: 0;
+    z-index: 8000;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    animation: mechili-battle-title-leave 0.5s 1.2s forwards;
+}
+.mechili-battle-title span {
+    padding: 0.1em 1.2em;
+    font-size: clamp(30px, 6vw, 68px);
+    letter-spacing: 0.08em;
+    color: #f6e7c3;
+    text-shadow: 0 2px 0 #3a2a12, 0 0 26px rgb(255 170 60 / 0.55);
+    background: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.45) 25% 75%, transparent);
+    animation: mechili-battle-title-word 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes mechili-battle-title-word { from { opacity: 0; transform: scale(1.5); } }
+@keyframes mechili-battle-title-leave { to { opacity: 0; } }
+
+/* The player lost health: a red edge round the screen (hud.flashHurt, 0.9 s) */
+.mechili-hurt-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 7000;
+    pointer-events: none;
+    box-shadow: inset 0 0 18vmin rgb(200 20 10 / 0.6);
+    animation: mechili-hurt 0.9s ease-out forwards;
+}
+@keyframes mechili-hurt { from { opacity: 0; } 20% { opacity: 1; } to { opacity: 0; } }
+
 /* Round-win commander portrait: fly from fight bar → center, speak-shake, hard end */
 .mechili-victor-celebrate {
     position: fixed;

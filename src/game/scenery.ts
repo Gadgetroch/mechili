@@ -1,4 +1,5 @@
 import { setRoutePreviewWinter } from './targetPreviewVisuals';
+import { noLookRim } from '../engine/lookFx';
 import { updateWindStrength, WIND_CACHE_KEY, WIND_GLSL, windStrengthUniform, windTimeUniform } from './wind';
 import {
     AdditiveBlending,
@@ -2053,6 +2054,7 @@ export class Scenery {
                     roughness: this.quality === 'ultra' ? WATER_ULTRA_ROUGHNESS : 0.18,
                     metalness: 0,
                 });
+        noLookRim(material);
         this.waterMaterial = material;
         this.waterOpacity = baseOpacity;
         this.waterRoughness = this.quality === 'ultra' ? WATER_ULTRA_ROUGHNESS : 0.18;
@@ -2310,6 +2312,7 @@ export class Scenery {
             transparent: true,
             opacity: 0.9,
         });
+        noLookRim(material);
         // the battle's ice per tile (setIceTiles), one plain read: a melted hole shows open
         // water in winter, frost's ice shows white in summer — no noise, this is the low tier
         material.onBeforeCompile = (shader) => {
@@ -3367,6 +3370,7 @@ export class Scenery {
         });
         // the deployment focus shades all of it, also where it pokes up at the board's edge
         material.defines = { ...material.defines, DEPLOY_SHADE_ALL: '' };
+        noLookRim(material);
         const mesh = new Mesh(geometry, material);
         mesh.position.y = -0.05;
         mesh.receiveShadow = true;

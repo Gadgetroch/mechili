@@ -461,7 +461,7 @@ function migrateFireVfx(raw: unknown): FireVfxQuality {
 }
 
 /** the level the presets give buildings along with this fire */
-function buildingDamageBeside(fire: FireVfxQuality): BuildingDamageQuality {
+export function buildingDamageBeside(fire: FireVfxQuality): BuildingDamageQuality {
     return fire === 'ultra' || fire === 'high' ? fire : 'off';
 }
 
@@ -1107,4 +1107,14 @@ export function offerAllCommanders(): boolean {
  */
 export function effectiveDpr(): number {
     return (window.devicePixelRatio || 1) * prefs().renderScale;
+}
+
+
+/**
+ * The settings' "battle marks" (one choice for three): blood at that level, the stuck shafts one
+ * step below, the fallen shown from medium on — as the presets set them.
+ */
+export function battleMarksPrefs(level: BloodFxQuality): Pick<Prefs, 'bloodFx' | 'stuckProjectiles' | 'renderDeadUnits'> {
+    const below: Record<BloodFxQuality, StuckProjectilesQuality> = { off: 'off', low: 'off', medium: 'low', high: 'medium', ultra: 'high' };
+    return { bloodFx: level, stuckProjectiles: below[level], renderDeadUnits: level !== 'off' && level !== 'low' };
 }

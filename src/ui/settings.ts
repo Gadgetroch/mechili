@@ -1,6 +1,8 @@
 import {
     applyGraphicsPreset,
     applySteamLanguageDefault,
+    battleMarksPrefs,
+    buildingDamageBeside,
     CAMERA_SHAKE_LEVELS,
     CAMERA_SMOOTHING_LEVELS,
     detectGraphicsPreset,
@@ -147,22 +149,15 @@ export function openSettings(parent: HTMLElement): void {
         setLabel('.s-ground-hint', 'settings:gfx.groundHint');
         setLabel('.s-fire-label', 'settings:gfx.fireEffects');
         setLabel('.s-fire-hint', 'settings:gfx.fireHint');
-        setLabel('.s-blood-label', 'settings:gfx.blood');
-        setLabel('.s-blood-hint', 'settings:gfx.bloodHint');
-        setLabel('.s-stuck-label', 'settings:gfx.stuckBolts');
-        setLabel('.s-stuck-hint', 'settings:gfx.stuckHint');
-        setLabel('.s-bdamage-label', 'settings:gfx.buildingDamage');
-        setLabel('.s-bdamage-hint', 'settings:gfx.buildingDamageHint');
+        setLabel('.s-blood-label', 'settings:gfx.battleMarks');
+        setLabel('.s-blood-hint', 'settings:gfx.battleMarksHint');
         setLabel('.s-dpr-label', 'settings:gfx.resolution');
         setLabel('.s-shadows-label', 'settings:gfx.shadows');
         setLabel('.s-shadows-hint', 'settings:gfx.shadowsHint');
-        setLabel('.s-dead-text', 'settings:gfx.showDead');
         setLabel('.s-aa-text', 'settings:gfx.antialias');
         setLabel('.s-aa-hint', 'settings:gfx.antialiasHint');
-        setLabel('.s-vignette-label', 'settings:gfx.vignette');
-        setLabel('.s-vignette-hint', 'settings:gfx.vignetteHint');
-        setLabel('.s-bloom-label', 'settings:gfx.bloom');
-        setLabel('.s-bloom-hint', 'settings:gfx.bloomHint');
+        setLabel('.s-bloom-label', 'settings:gfx.postFx');
+        setLabel('.s-bloom-hint', 'settings:gfx.postFxHint');
         setLabel('.s-ao-label', 'settings:gfx.ao');
         setLabel('.s-ao-hint', 'settings:gfx.aoHint');
         setLabel('.s-uifx-label', 'settings:gfx.uiEffects');
@@ -189,11 +184,6 @@ export function openSettings(parent: HTMLElement): void {
         fillOpts('.s-fire', quality);
         fillOpts('.s-blood', quality);
         fillOpts('.s-shadows', quality);
-        fillOpts('.s-vignette', {
-            ultra: 'settings:gfx.presetUltra',
-            high: 'settings:gfx.presetHigh',
-            off: 'settings:gfx.presetOff',
-        });
         fillOpts('.s-uifx', {
             high: 'settings:gfx.presetHigh',
             low: 'settings:gfx.presetLow',
@@ -208,19 +198,6 @@ export function openSettings(parent: HTMLElement): void {
             ultra: 'settings:gfx.presetUltra',
             high: 'settings:gfx.presetHigh',
             medium: 'settings:gfx.presetMedium',
-            low: 'settings:gfx.presetLow',
-            off: 'settings:gfx.presetOff',
-        });
-        fillOpts('.s-stuck', {
-            ultra: 'settings:gfx.stuckUltra',
-            high: 'settings:gfx.stuckHigh',
-            medium: 'settings:gfx.stuckMedium',
-            low: 'settings:gfx.stuckLow',
-            off: 'settings:gfx.presetOff',
-        });
-        fillOpts('.s-bdamage', {
-            ultra: 'settings:gfx.presetUltra',
-            high: 'settings:gfx.presetHigh',
             low: 'settings:gfx.presetLow',
             off: 'settings:gfx.presetOff',
         });
@@ -358,19 +335,6 @@ export function openSettings(parent: HTMLElement): void {
         `<option value="low"></option>` +
         `<option value="off"></option>` +
         `</select> <span class="s-hint s-blood-hint"></span></label>` +
-        `<label class="s-row"><span class="s-stuck-label"></span> <select class="s-stuck">` +
-        `<option value="ultra"></option>` +
-        `<option value="high"></option>` +
-        `<option value="medium"></option>` +
-        `<option value="low"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-stuck-hint"></span></label>` +
-        `<label class="s-row"><span class="s-bdamage-label"></span> <select class="s-bdamage">` +
-        `<option value="ultra"></option>` +
-        `<option value="high"></option>` +
-        `<option value="low"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-bdamage-hint"></span></label>` +
         `<label class="s-row"><span class="s-dpr-label"></span> <select class="s-dpr">` +
         `<option value="1"></option>` +
         `<option value="0.75">75%</option>` +
@@ -397,13 +361,7 @@ export function openSettings(parent: HTMLElement): void {
         `<option value="low"></option>` +
         `<option value="off"></option>` +
         `</select> <span class="s-hint s-shadows-hint"></span></label>` +
-        `<label class="s-row"><input type="checkbox" class="s-dead" /> <span class="s-dead-text"></span></label>` +
         `<label class="s-row"><input type="checkbox" class="s-aa" /> <span class="s-aa-text"></span> <span class="s-hint s-aa-hint"></span></label>` +
-        `<label class="s-row"><span class="s-vignette-label"></span> <select class="s-vignette">` +
-        `<option value="ultra"></option>` +
-        `<option value="high"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-vignette-hint"></span></label>` +
         `<label class="s-row"><span class="s-bloom-label"></span> <select class="s-bloom">` +
         `<option value="ultra"></option>` +
         `<option value="high"></option>` +
@@ -481,15 +439,11 @@ export function openSettings(parent: HTMLElement): void {
     const ground = overlay.querySelector<HTMLSelectElement>('.s-ground')!;
     const fire = overlay.querySelector<HTMLSelectElement>('.s-fire')!;
     const blood = overlay.querySelector<HTMLSelectElement>('.s-blood')!;
-    const stuck = overlay.querySelector<HTMLSelectElement>('.s-stuck')!;
-    const bdamage = overlay.querySelector<HTMLSelectElement>('.s-bdamage')!;
     const dpr = overlay.querySelector<HTMLSelectElement>('.s-dpr')!;
     const dprHint = overlay.querySelector<HTMLElement>('.s-dpr-hint')!;
     const uiScaleSel = overlay.querySelector<HTMLSelectElement>('.s-uiscale');
     const shadows = overlay.querySelector<HTMLSelectElement>('.s-shadows')!;
-    const dead = overlay.querySelector<HTMLInputElement>('.s-dead')!;
     const aa = overlay.querySelector<HTMLInputElement>('.s-aa')!;
-    const vignette = overlay.querySelector<HTMLSelectElement>('.s-vignette')!;
     const bloom = overlay.querySelector<HTMLSelectElement>('.s-bloom')!;
     const ao = overlay.querySelector<HTMLSelectElement>('.s-ao')!;
     const uiFxSel = overlay.querySelector<HTMLSelectElement>('.s-uifx')!;
@@ -527,15 +481,11 @@ export function openSettings(parent: HTMLElement): void {
         ground.value = p.groundEffects;
         fire.value = p.fireVfx;
         blood.value = p.bloodFx;
-        stuck.value = p.stuckProjectiles;
-        bdamage.value = p.buildingDamage;
         dpr.value = String(p.renderScale);
         if (uiScaleSel) uiScaleSel.value = String(p.uiScale);
         updateDprHint();
         shadows.value = p.shadows;
-        dead.checked = p.renderDeadUnits;
         aa.checked = p.antialias;
-        vignette.value = p.vignette;
         bloom.value = p.bloom;
         ao.value = p.ao;
         uiFxSel.value = p.uiEffects;
@@ -674,19 +624,14 @@ export function openSettings(parent: HTMLElement): void {
         syncFromPrefs();
     });
     fire.addEventListener('change', () => {
-        updatePrefs({ fireVfx: fire.value as Prefs['fireVfx'] });
+        // the buildings' damage follows the fire, as the presets pair them
+        const fireVfx = fire.value as Prefs['fireVfx'];
+        updatePrefs({ fireVfx, buildingDamage: buildingDamageBeside(fireVfx) });
         syncFromPrefs();
     });
     blood.addEventListener('change', () => {
-        updatePrefs({ bloodFx: blood.value as Prefs['bloodFx'] });
-        syncFromPrefs();
-    });
-    stuck.addEventListener('change', () => {
-        updatePrefs({ stuckProjectiles: stuck.value as Prefs['stuckProjectiles'] });
-        syncFromPrefs();
-    });
-    bdamage.addEventListener('change', () => {
-        updatePrefs({ buildingDamage: bdamage.value as Prefs['buildingDamage'] });
+        // battle marks: blood, stuck shafts and the fallen together (as the presets set them)
+        updatePrefs(battleMarksPrefs(blood.value as Prefs['bloodFx']));
         syncFromPrefs();
     });
     dpr.addEventListener('change', () => {
@@ -703,20 +648,14 @@ export function openSettings(parent: HTMLElement): void {
         updatePrefs({ shadows: shadows.value as Prefs['shadows'] });
         syncFromPrefs();
     });
-    dead.addEventListener('change', () => {
-        updatePrefs({ renderDeadUnits: dead.checked });
-        syncFromPrefs();
-    });
     aa.addEventListener('change', () => {
         updatePrefs({ antialias: aa.checked });
         syncFromPrefs();
     });
-    vignette.addEventListener('change', () => {
-        updatePrefs({ vignette: vignette.value as Prefs['vignette'] });
-        syncFromPrefs();
-    });
     bloom.addEventListener('change', () => {
-        updatePrefs({ bloom: bloom.value as Prefs['bloom'] });
+        // post effects: vignette and bloom together (and the sharpening that rides on them)
+        const level = bloom.value as Prefs['bloom'];
+        updatePrefs({ bloom: level, vignette: level });
         syncFromPrefs();
     });
     uiFxSel.addEventListener('change', () => {

@@ -73,6 +73,12 @@ type CommanderChip = {
 };
 
 /** Compact / phone chrome — MUST match the size media query in styles/hudStyles.ts */
+/** the battle title's time on screen (hudStyles .mechili-battle-title) */
+const BATTLE_TITLE_MS = 1700;
+/** the red edge's time on screen, and the least time between two (a drain ticks many times) */
+const HURT_MS = 900;
+const HURT_EVERY_MS = 2500;
+
 const PHONE_MQ =
     typeof matchMedia === 'function'
         ? matchMedia('(max-width: 599px), (max-height: 540px)')
@@ -678,6 +684,8 @@ export class Hud {
     private lastHpFillP = Number.NaN;
     private lastHpFillE = Number.NaN;
     private lastHpValP = Number.NaN;
+    /** when the red edge last showed for the player's lost health (one per drain, not one per tick) */
+    private hurtAt = -Infinity;
     private lastHpValE = Number.NaN;
     /** skip remounting specialist peek when content is unchanged */
     private lastSpecDetailKey = '';
@@ -2333,6 +2341,33 @@ export class Hud {
     }
 
     /** a side lost health: a jolt runs through its banner */
+    /** The battle starts: its name flares in the middle of the screen (UI effects low and up). */
+    showBattleTitle(): void {
+        if (uiFx.uiFxLevel() === 'off') return;
+        document.querySelector('.mechili-battle-title')?.remove();
+        const title = document.createElement('div');
+        title.className = 'mechili-battle-title';
+        title.setAttribute('aria-hidden', 'true');
+        const word = document.createElement('span');
+        word.textContent = t('hud:toBattle');
+        title.append(word);
+        document.body.append(title);
+        setTimeout(() => title.remove(), BATTLE_TITLE_MS);
+    }
+
+    /** The player lost health: a red edge round the screen, once per drain (UI effects low and up). */
+    private flashHurt(): void {
+        if (uiFx.uiFxLevel() === 'off') return;
+        const now = performance.now();
+        if (now - this.hurtAt < HURT_EVERY_MS) return;
+        this.hurtAt = now;
+        const veil = document.createElement('div');
+        veil.className = 'mechili-hurt-veil';
+        veil.setAttribute('aria-hidden', 'true');
+        document.body.append(veil);
+        setTimeout(() => veil.remove(), HURT_MS);
+    }
+
     private joltBanner(fill: HTMLElement): void {
         const track = fill.closest('.fighter')?.querySelector<HTMLElement>('.hp-track');
         if (track) this.replayAnimation(track, 'is-hit');
@@ -4813,6 +4848,7 @@ export class Hud {
         }
         // a side that lost health jolts its banner (the first fill compares to NaN: no jolt)
         if (pRound < this.lastHpValP) {
+            this.flashHurt();
             this.joltBanner(this.playerHpFill);
             this.fxBannerHit(this.playerHpFill, 'player', p, (this.lastHpValP - pRound) / Math.max(1, this.playerMaxHp));
         }
@@ -6153,6 +6189,12 @@ export class Hud {
         this.refundFrom = { point, at: performance.now() };
     }
 
+    /** The next change of the supply just shows its number — no coins, no roll (Shift+N's cheat). */
+    quietNextSupply(): void {
+        this.supplyQuietAt = performance.now();
+    }
+    private supplyQuietAt = -Infinity;
+
     /** a refund with nothing on the board to come from (a talent, a rune): from the undo button */
     refundFromUndoButton(): void {
         const btn = [this.undoEl, this.phoneUndoEl].find((b) => b.getBoundingClientRect().width > 0);
@@ -6175,7 +6217,9 @@ export class Hud {
         const from = this.supplyDisplayed ?? before;
         const target = this.supplyEl.getBoundingClientRect();
         const visible = target.width > 0 && !document.hidden;
-        if (from === null || flood || !visible) {
+        const quiet = now - this.supplyQuietAt < 1000;
+        if (quiet) this.supplyQuietAt = -Infinity;
+        if (from === null || flood || !visible || quiet) {
             this.showSupplyNumber(amount);
             return;
         }
