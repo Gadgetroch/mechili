@@ -1,4 +1,5 @@
-import { Cache, SRGBColorSpace, Texture, TextureLoader } from 'three';
+import { Cache, SRGBColorSpace, Texture } from 'three';
+import { loadTextureDecoded } from '../engine/bitmapTextures';
 
 import { groundMaterialProfile } from './groundQuality';
 import { assetUrl } from './assets';
@@ -195,7 +196,6 @@ export function hqGrassUrlsForBoot(): readonly string[] {
     ];
 }
 
-const loader = new TextureLoader();
 const textures = new Map<string, Texture>();
 let preloadPromise: Promise<void> | null = null;
 
@@ -206,7 +206,7 @@ export async function loadWorldTexture(texUrl: string): Promise<Texture | null> 
     let base = textures.get(texUrl);
     if (!base) {
         try {
-            base = await loader.loadAsync(texUrl);
+            base = await loadTextureDecoded(texUrl);
             if (SRGB_URLS.has(texUrl)) base.colorSpace = SRGBColorSpace;
             textures.set(texUrl, base);
         } catch {

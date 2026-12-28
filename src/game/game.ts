@@ -2886,7 +2886,19 @@ export class Game {
             pixiApp.ticker,
             () => this.boardMayRest(),
             () => `${this.rig.camera.position.toArray()} ${this.rig.camera.quaternion.toArray()}`,
+            () => this.frameCap(),
+            touchFirstDevice(),
         );
+    }
+
+    /** A fixed frame rate whatever the input (FramePacer): 12 under the pause menu, 30 for a
+     *  phone's battle; never while a film renders or a recording runs. The sim keeps to real
+     *  time at any rate (it catches up on the true gap). */
+    private frameCap(): number {
+        if (this.filmDt !== null || videoRecorder.recording) return 0;
+        if (this.hud.isPauseMenuOpen()) return 12;
+        if (touchFirstDevice() && !this.boardMayRest()) return 30;
+        return 0;
     }
 
     /** Deployment with nothing playing by itself: see {@link FramePacer}. A pad's sticks send no input event. */

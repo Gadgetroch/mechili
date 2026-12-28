@@ -22,12 +22,12 @@ import {
     MeshStandardMaterial,
     RepeatWrapping,
     SRGBColorSpace,
-    TextureLoader,
     Vector3,
     type Object3D,
     type Texture,
 } from 'three';
 import { assetUrl } from './assets';
+import { textureDecoded } from '../engine/bitmapTextures';
 import { buildGate, type GateSpec } from './gateBuild';
 import { attachWallStone, COURSES } from './wallStoneShader';
 
@@ -125,14 +125,13 @@ export function wallFaceAt(p: WallProfile, y: number, side: number): number {
     return p.mid + side * (p.footHalf + (p.topHalf - p.footHalf) * ((y - p.y0) / (p.y1 - p.y0)));
 }
 
-const loader = new TextureLoader();
 const textures = new Map<string, Texture>();
 
 /** `url`: from assetUrl with a literal path (the asset manifest lists only those) */
 function texture(url: string, color: boolean): Texture {
     let t = textures.get(url);
     if (!t) {
-        t = loader.load(url);
+        t = textureDecoded(url);
         t.wrapS = RepeatWrapping;
         t.wrapT = RepeatWrapping;
         t.anisotropy = 8;

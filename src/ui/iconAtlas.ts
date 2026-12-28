@@ -57,10 +57,13 @@ export function hasIcon(id: string): boolean {
 }
 
 /**
- * Load the atlas into a data URL. Call during boot before constructing the HUD.
+ * Load the atlas into memory and paint from a `blob:` address to it. Call during boot before
+ * constructing the HUD. (A data URL put the whole picture, as text, into every icon's style —
+ * megabytes of string per icon for the style engine to carry; the short address paints the same
+ * bytes. Idea from PR #4, Gadgetroch.)
  */
 export function preloadIconAtlas(): Promise<void> {
-    if (atlasImage && atlasPaintUrl.startsWith('data:')) return Promise.resolve();
+    if (atlasImage && atlasPaintUrl.startsWith('blob:')) return Promise.resolve();
     if (preloadPromise) return preloadPromise;
     preloadPromise = (async () => {
         const res = await fetch(atlasUrl()).catch((e: unknown) => {
@@ -72,12 +75,8 @@ export function preloadIconAtlas(): Promise<void> {
         if (!res) return;   // keep the plain URL: CSS can still paint from it
         if (!res.ok) throw new Error(`icon atlas fetch failed: ${res.status}`);
         const blob = await res.blob();
-        atlasPaintUrl = await new Promise<string>((resolve, reject) => {
-            const fr = new FileReader();
-            fr.onload = () => resolve(fr.result as string);
-            fr.onerror = () => reject(fr.error ?? new Error('icon atlas FileReader failed'));
-            fr.readAsDataURL(blob);
-        });
+        // never revoked: the atlas paints for the whole session
+        atlasPaintUrl = URL.createObjectURL(blob);
         // decode so first HUD paint isn't blank, and keep the Image for
         // world-sprite stamping (tech badges over packs, etc.)
         atlasImage = await new Promise<HTMLImageElement>((resolve, reject) => {
