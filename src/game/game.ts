@@ -383,6 +383,9 @@ export type MatchLoadWait = { ready: number; total: number; waiting: string[]; r
 
 /** a fresh multiplayer start waits this long for the slowest player, then starts anyway */
 const START_BARRIER_HOST_TIMEOUT_MS = 30_000;
+/** star host: a seat still disagreeing after this many resyncs in a row is left as it is —
+ *  the match goes on (the players are told results may differ) */
+const MAX_FAILED_RESYNCS = 3;
 /** a guest stops waiting on its own after this (the host's go never came) */
 const START_BARRIER_GUEST_TIMEOUT_MS = 45_000;
 /** a guest repeats its "loaded" this often until the host has it (it may have been early) */
@@ -874,6 +877,10 @@ export class Game {
      *  seat can legitimately be in both sets at once (a real drop happening
      *  while a barrier-triggered resync for it is already in flight). */
     private readonly pendingSyncSeats = new Set<SeatId>();
+    /** star host only: checkpoints in a row a seat disagreed at (each one resynced it) */
+    private readonly syncMisses = new Map<SeatId, number>();
+    /** star host only: seats past MAX_FAILED_RESYNCS — no longer resynced, the match goes on */
+    private readonly syncGivenUp = new Set<SeatId>();
     /** star host only: continuation to run once every pending seat (both
      *  `pendingStarSeats` and `pendingSyncSeats`) has cleared — set by a
      *  sync-barrier checkpoint that has follow-up work gated on "everyone
@@ -1921,6 +1928,8 @@ export class Game {
             phaseRemaining?: number;
             /** battle playback multiplier; omitted on older saves → stay at 1× */
             speedMultiplier?: number;
+            /** star guest: the host's seq counters (see the matchCatchUp message) */
+            seqs?: number[];
         } | null = null,
         /** 2v2+ star-topology connection — mutually exclusive with `net`.
          *  `settings.seats` must already be the LOCALIZED roster (via
@@ -2846,7 +2855,7 @@ export class Game {
         // any of the hydrate/replay paths above may already have a non-
         // empty log (resume/spectate) — seed once construction's own
         // catch-up is fully done, not before
-        this.seedSeqTracking();
+        this.seedSeqTracking(resume?.seqs);
 
         // Escape toggles the in-game menu (solo: freezes clocks; multiplayer: live)
         window.addEventListener('keydown', this.onEscapeKey);
@@ -6160,15 +6169,34 @@ export class Game {
                 hashes: Object.fromEntries(hashes),
             });
             this.reportDesync('host', { mismatched, hashes: Object.fromEntries(hashes) });
-            const names = mismatched.map((s) => this.seats[s]?.name).filter((n): n is string => !!n);
+            // A seat whose resyncs keep failing (its own machine computes the match differently —
+            // a rebuild replays it the same wrong way) is left as it is after MAX_FAILED_RESYNCS:
+            // the match goes on, a rebuild at every checkpoint helps nobody
+            const resync: SeatId[] = [];
+            for (const seat of mismatched) {
+                if (this.syncGivenUp.has(seat)) continue;
+                const misses = (this.syncMisses.get(seat) ?? 0) + 1;
+                this.syncMisses.set(seat, misses);
+                if (misses > MAX_FAILED_RESYNCS) {
+                    this.syncGivenUp.add(seat);
+                    const name = this.seats[seat]?.name;
+                    if (name) this.announceSystem(t('hud:noticeOutOfSync', { name }), name);
+                    this.debugLog.log('star.resyncGivenUp', { seat, round: this.round });
+                } else {
+                    resync.push(seat);
+                }
+            }
+            const names = resync.map((s) => this.seats[s]?.name).filter((n): n is string => !!n);
             if (names.length > 0) {
                 this.announceSystem(t('hud:noticeResyncing', { names: names.join(', ') }), names.join(', '));
             }
-            for (const seat of mismatched) {
+            for (const seat of resync) {
                 this.pendingSyncSeats.add(seat);
                 this.starSeatReconnected(seat);
             }
         }
+        // agreeing again: its count starts over
+        for (const seat of expected) if (hashes.get(seat) === mine) this.syncMisses.delete(seat);
         this.resumeIfAllClear();
         return true;
     }
@@ -7180,10 +7208,28 @@ export class Game {
      * backfilled content was silently dropped, not just delayed). Reverted;
      * `matchCatchUp` no longer carries `seatSeq`.
      */
-    private seedSeqTracking(): void {
-        const counts = this.seatActionCounts(this.dispatcher.serializable());
+    private seedSeqTracking(fromHost?: readonly number[]): void {
+        // the host's own counters when it sent them (a star guest's catch-up — see the
+        // matchCatchUp message's `seqs`); the log's count otherwise (a fresh match: all zero)
+        const counts =
+            fromHost && fromHost.length === this.seats.length && fromHost.every((n) => Number.isInteger(n) && n >= 0)
+                ? [...fromHost]
+                : this.seatActionCounts(this.dispatcher.serializable());
         this.seatSendSeq = counts.slice();
         this.lastSeqSeen = counts.slice();
+    }
+
+    /**
+     * Star host: per seat, the seq of the last action/undo that has been applied here — what a
+     * seat caught up from our log has seen once that log is applied. Our own seat and the AIs
+     * we run count what we sent; a guest's seat what we accepted from it, less what still waits
+     * in `starRemoteQueue` (accepted, not yet applied — relayed later with its own seq).
+     */
+    private appliedSeqs(): number[] {
+        return this.seats.map((_, seat) => {
+            const queued = this.starRemoteQueue.filter((q) => q.seat === seat).length;
+            return Math.max(0, Math.max(this.lastSeqSeen[seat] ?? 0, this.seatSendSeq[seat] ?? 0) - queued);
+        });
     }
 
     /** the next seq to stamp when originating an action/undo for `seat` —
@@ -7258,6 +7304,37 @@ export class Game {
     }
 
     /**
+     * Star host only: a guest asked for a resync (its seq tracking saw a gap) — still connected,
+     * so not a disconnect (no "X disconnected", no countdown): everyone pauses silently, the
+     * chat says who is being resynced, and the seat gets the full catch-up. Its 'ready'
+     * resumes everyone (resumeIfAllClear), like a sync-barrier resync. A second request while
+     * one is under way is the same resync.
+     */
+    private beginStarSeatResync(seat: SeatId): void {
+        if (this.matchOver || !this.star || this.star.role !== 'host') return;
+        if (this.pendingSyncSeats.has(seat) || this.pendingStarSeats.has(seat)) return;
+        const name = this.seats[seat]?.name;
+        if (name) this.announceSystem(t('hud:noticeResyncing', { names: name }), name);
+        this.pendingSyncSeats.add(seat);
+        if (!this.suspended) {
+            this.suspended = true;
+            this.hud.hidePauseMenu();
+            this.placement.deselect();
+            this.armedItem = null;
+            this.star.hub.broadcast({
+                type: 'starSync',
+                suspended: true,
+                silent: true,
+                round: this.round,
+                phase: this.phase,
+                target: this.starSyncTarget(),
+                names: [],
+            });
+        }
+        this.starSeatReconnected(seat);
+    }
+
+    /**
      * Checks an incoming action/undo's per-seat seq against what's
      * expected (see NetMessage's 'action'/'undo' doc comment). Returns
      * true if the caller should proceed normally (queue + drain this
@@ -7294,8 +7371,15 @@ export class Game {
      * avoids piling up duplicate requests if more gaps are noticed while
      * one resync is already in flight.
      */
+    /** star guest: a resync was asked for (see requestStarResync) */
+    private resyncRequested = false;
+
     private requestStarResync(seat: SeatId, expected: number, got: number): void {
-        if (!this.star || this.star.role !== 'guest' || this.suspended) return;
+        // once per Game: the catch-up replaces this Game. Not keyed on `suspended` — a gap seen
+        // during someone else's disconnect pause was dropped without asking, and so was every
+        // later message of that seat (still a gap), until something else resynced us
+        if (!this.star || this.star.role !== 'guest' || this.resyncRequested) return;
+        this.resyncRequested = true;
         this.debugLog.log('star.seqGapDetected', { seat, expected, got });
         this.suspended = true;
         this.hud.hidePauseMenu();
@@ -7366,6 +7450,15 @@ export class Game {
         // rebuilt Game answers 'ready' — sent in between, it reached the old,
         // discarded Game and was lost (a resync once swallowed two actions)
         hub.holdSeat(seat);
+        // this round's actions it may not see yet come after the snapshot (backfill below),
+        // numbered as the LAST seqs of their seat — so the catch-up starts that many below
+        const backfill = this.excludedActionsForSeatResume(seat);
+        const seqs = this.appliedSeqs();
+        for (const { entry } of backfill) {
+            const from = entry.action.seat;
+            if (from !== undefined) seqs[from] = Math.max(0, (seqs[from] ?? 0) - 1);
+        }
+        const next = seqs.slice();
         hub.send(seat, {
             type: 'matchCatchUp',
             version: GAME_VERSION,
@@ -7388,17 +7481,20 @@ export class Game {
             phaseRemaining: this.phase === 'build' ? this.phaseRemaining : this.deploySeconds(),
             speedMultiplier: this.speedSteps[this.speedIndex]!,
             viewer: { kind: 'seat', seat },
+            seqs,
         });
         // backfill whatever the snapshot just excluded (see
         // excludedActionsForSeatResume's own doc comment for why this is
         // required, not optional)
-        for (const { entry, seq } of this.excludedActionsForSeatResume(seat)) {
+        for (const { entry } of backfill) {
+            const from = entry.action.seat!;
+            next[from] = (next[from] ?? 0) + 1;
             hub.seedBuildBuffer(seat, {
                 type: 'action',
                 round: entry.round,
                 action: entry.action,
                 side: entry.action.team === 'player' ? 'a' : 'b',
-                seq,
+                seq: next[from]!,
             });
         }
         this.refreshRoomAd();
@@ -7593,6 +7689,10 @@ export class Game {
             // reclaimSeatFromAi/StarHub.markReclaimable's own doc comments.
             this.star.hub.markReclaimable(seat);
         }
+        // the bot's actions go out under this seat's seqs from here on: continue where the
+        // player's stopped (everyone has seen those), not from our own never-used send count —
+        // starting over at 1 read as a gap to every guest, and each resync reseeded the same gap
+        this.seatSendSeq[seat] = Math.max(this.seatSendSeq[seat] ?? 0, this.lastSeqSeen[seat] ?? 0);
         const rng = mulberry32(seedFrom(this.seed, `ai-quit-${seat}-${this.round}`));
         const ai = new AiOpponent(def.team, seat, this.aiCtxFor(rng, seat));
         this.extraAis.push({ ai, rng, team: def.team, seat });
@@ -9374,10 +9474,7 @@ export class Game {
             // a guest's own seq tracking noticed a gap in what we relayed —
             // treat it exactly like that seat needing to reconnect (see
             // NetMessage's doc comment): pause everyone, resend full state.
-            if (isHost && fromSeat !== undefined) {
-                this.beginStarSeatSuspend(fromSeat);
-                this.starSeatReconnected(fromSeat);
-            }
+            if (isHost && fromSeat !== undefined) this.beginStarSeatResync(fromSeat);
         } else if (msg.type === 'matchCatchUp' && msg.viewer.kind === 'seat') {
             // only reached here for a LIVE resync (seq gap or hash
             // mismatch) with the connection never actually dropping — a

@@ -986,6 +986,11 @@ export class SteamStarHub implements HostHub {
 
     holdSeat(seat: SeatId): void {
         this.heldSeats.add(seat);
+        // the catch-up about to go out covers everything until now — in its snapshot, or in the
+        // backfill seeded behind it (seedBuildBuffer). A fogged backlog still waiting here would
+        // reach the rebuilt Game a second time (a resync without a drop keeps it otherwise).
+        const viewer = this.bySeat.get(seat);
+        if (viewer) viewer.buffer.length = 0;
     }
 
     releaseSeat(seat: SeatId, sideLocked: (side: 'a' | 'b') => boolean): void {

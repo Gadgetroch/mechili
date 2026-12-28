@@ -338,5 +338,6 @@
   "aimSiege": "Siege",
   "aimDefaultDesc": "Normal: it picks its targets as everyone does. Click: Siege (walls and buildings in its reach first).",
   "aimSiegeDesc": "Siege: walls and buildings in its reach first — marked ones first, then manned ones, then the rest; else as normal. Click: Normal.",
-  "wallTooNear": "Too near a parallel wall: keep {{n}} tiles between"
+  "wallTooNear": "Too near a parallel wall: keep {{n}} tiles between",
+  "noticeOutOfSync": "{{name}} is out of sync — the match goes on, but what they see may differ."
 }

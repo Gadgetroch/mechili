@@ -5771,18 +5771,31 @@ export class Hud {
 
     /** full-screen blocking notice (reconnect wait, resync); replaces any previous one */
     showNotice(text: string, buttonLabel?: string, onButton?: () => void): void {
+        // the same notice again (a countdown's next second, another name): only its words
+        // change — rebuilding it faded the whole overlay in anew every second (a flashing screen)
+        const shown = this.notice;
+        if (shown && shown.dataset.button === (buttonLabel ?? '')) {
+            const title = shown.querySelector<HTMLElement>('.cards-title');
+            if (title && title.innerHTML !== text) title.innerHTML = text;
+            this.noticeAction = onButton ?? null;
+            return;
+        }
         this.hideNotice(true);
         const el = withDialogFade(document.createElement('div'));
         el.classList.add('mechili-cards'); // reuses the dimmed overlay styling
+        el.dataset.button = buttonLabel ?? '';
         el.innerHTML =
             `<div class="cards-title" style="font-size:20px; letter-spacing:2px;">${text}</div>` +
             (buttonLabel ? `<button class="cards-skip">${buttonLabel}</button>` : '');
-        if (buttonLabel && onButton) {
-            el.querySelector('.cards-skip')!.addEventListener('click', onButton);
+        this.noticeAction = onButton ?? null;
+        if (buttonLabel) {
+            el.querySelector('.cards-skip')!.addEventListener('click', () => this.noticeAction?.());
         }
         this.notice = el;
         this.mount(el);
     }
+    /** what the notice's button does now (a re-shown notice may bring a new one) */
+    private noticeAction: (() => void) | null = null;
 
     hideNotice(immediate = false): void {
         if (!this.notice) return;

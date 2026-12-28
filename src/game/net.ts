@@ -692,6 +692,12 @@ export type NetMessage =
            *  drift from peers that kept the live rate */
           speedMultiplier: number;
           viewer: { kind: 'seat'; seat: SeatId } | { kind: 'spectator'; vision: SpectatorVision };
+          /** seat viewers: per seat, the last action/undo seq this seat has (or, for its own
+           *  seat, has sent) once `actions` and the backfill behind it are applied — the host's
+           *  own counters. Counting the log instead goes wrong after any undo: an undo takes a
+           *  seq but removes its action from the log, so every later message looked like a gap
+           *  and asked for a resync that reseeded the same wrong count — an endless loop. */
+          seqs?: number[];
       }
     /** host declines a starRejoin (seat not actually pending, version
      *  mismatch, or the seat was already reclaimed by a race winner) */
@@ -1617,6 +1623,11 @@ export class StarHub implements HostHub {
 
     holdSeat(seat: SeatId): void {
         this.heldSeats.add(seat);
+        // the catch-up about to go out covers everything until now — in its snapshot, or in the
+        // backfill seeded behind it (seedBuildBuffer). A fogged backlog still waiting here would
+        // reach the rebuilt Game a second time (a resync without a drop keeps it otherwise).
+        const viewer = this.bySeat.get(seat);
+        if (viewer) viewer.buffer.length = 0;
     }
 
     releaseSeat(seat: SeatId, sideLocked: (side: 'a' | 'b') => boolean): void {

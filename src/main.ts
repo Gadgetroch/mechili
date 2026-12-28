@@ -1995,6 +1995,8 @@ type MatchResume = {
     local?: boolean;
     phaseRemaining?: number;
     speedMultiplier?: number;
+    /** star guest: the host's seq counters (see the matchCatchUp message) */
+    seqs?: number[];
     /** The Year: round winners so far, for the loading card */
     yearRounds?: YearRoundWinner[];
 };
@@ -3725,6 +3727,7 @@ function rebuildStarGuestGame(
                 battleElapsed: msg.battleElapsed,
                 phaseRemaining: msg.phaseRemaining,
                 speedMultiplier: msg.speedMultiplier,
+                seqs: msg.seqs,
                 local: false,
             },
             { role: 'guest', session, mySeat },
@@ -5083,6 +5086,7 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
                     battleElapsed: msg.battleElapsed,
                     phaseRemaining: msg.phaseRemaining,
                     speedMultiplier: msg.speedMultiplier,
+                    seqs: msg.seqs,
                     local: false,
                 },
                 { role: 'guest', session, mySeat },
