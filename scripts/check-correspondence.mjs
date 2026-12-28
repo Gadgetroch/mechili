@@ -145,8 +145,8 @@ const checks = {
     async 'a rematch appears at the other player'() {
         const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Thief')];
         const { id, token, invite } = await start(bob);
+        assert.equal((await start(bob, { rematch: id })).error, 'unknown', 'nobody there yet');
         await enter(alice, id, invite, { loadout: ['old'] });
-        assert.equal((await start(bob, { rematch: id })).error, 'unknown', 'only once finished');
         await bob.ask('sync', { id, token, from: 0, messages: [quit] });
         assert.equal((await start(thief, { rematch: id })).error, 'unknown');
         const again = await start(alice, { rematch: id });
@@ -183,6 +183,38 @@ const checks = {
         await bob.ask('alertOff', bobs.subscription);
         await start(alice, { rematch: id });
         assert.equal((await bobs.received(3)).length, 2, 'turned off');
+    },
+    async 'somebody met before: the same one in every match, and never flooded'() {
+        const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Alice')];
+        const [first, other] = [await start(bob), await start(bob)];
+        await enter(alice, first.id, first.invite);
+        await enter(carol, other.id, other.invite);
+        const more = await start(bob, { rematch: first.id });
+        const rivals = Object.fromEntries((await bob.ask('list')).matches.map((m) => [m.id, m.rival]));
+        assert.ok(rivals[first.id] === rivals[more.id] && rivals[first.id] !== rivals[other.id], 'two players of the same name stay two');
+        assert.notEqual((await alice.ask('list')).matches[0].rival, rivals[first.id], 'it means nothing to anybody else');
+        await start(bob, { rematch: first.id });
+        assert.equal((await start(bob, { rematch: first.id })).error, 'unanswered');
+        const waiting = (await alice.ask('list')).matches.find((m) => m.id === more.id);
+        await alice.ask('sync', { id: more.id, token: waiting.token, from: 0, messages: [pick] });
+        assert.equal((await start(bob, { rematch: first.id })).ok, true, 'one was answered');
+    },
+    async 'a turn is taken back only while nothing of it was seen'() {
+        const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Thief')];
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        await bob.ask('sync', { id, token, from: 0, messages: [pick] });
+        assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'a commander is final');
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        await bob.ask('sync', { id, token, from: 1, messages: [buy, finish(1)] });
+        assert.equal((await thief.ask('reopen', { id, token })).error, 'not-yours');
+        assert.equal((await bob.ask('reopen', { id, token })).ok, true);
+        assert.deepEqual((await bob.ask('sync', { id, token, full: true })).mine, [pick, buy], 'the purchase stays');
+        assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'nothing left to take back');
+        await bob.ask('sync', { id, token, from: 2, messages: [finish(1)] });
+        await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
+        assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'the battle is on');
+        assert.equal((await alice.ask('reopen', { id, token: invite })).error, 'too-late');
     },
     async 'names, chat and limits'() {
         const [bob, alice] = [player('Bob'), player('Alice')];

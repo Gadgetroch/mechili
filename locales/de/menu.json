@@ -54,6 +54,34 @@
       "install": "Für Benachrichtigungen auf dem iPhone: Teilen, Zum Home-Bildschirm, dann das Spiel von dort öffnen.",
       "failed": "Dieser Browser hat die Benachrichtigungen abgelehnt. In Brave: Einstellungen, Datenschutz, Google-Dienste für Push-Nachrichten verwenden."
     },
+    "running": "{{n}} laufen",
+    "somebodyNew": "Jemand Neues",
+    "turn": {
+      "bought": "Gekauft",
+      "unlocked": "Freigeschaltet",
+      "card": "Karte",
+      "talents": "Talente",
+      "levels": "Stufen gewonnen",
+      "runes": "Runen",
+      "sold": "Verkauft",
+      "other": "Bewegungen und Rest",
+      "nothing": "Nichts gespielt",
+      "count": "Züge: {{n}}",
+      "mine": "Runde {{round}}: du bist dran",
+      "sent": "Runde {{round}}: gesendet",
+      "change": "Zug ändern",
+      "changeHint": "{{name}} ist noch nicht fertig",
+      "tooLate": "Zu spät: Dein Gegner ist fertig",
+      "last": "Letzte Schlacht: Runde {{round}}",
+      "you": "Du",
+      "rewatch": "Schlacht noch einmal ansehen",
+      "rewatched": "Schlacht der Runde {{round}} ist vorbei",
+      "unchanged": "Deine Partie hat sich inzwischen nicht verändert.",
+      "back": "Zurück zur Partie",
+      "askEnd": "Runde {{round}} beenden?",
+      "keepPlaying": "Weiterspielen",
+      "send": "Beenden und senden"
+    },
     "error": {
       "unreachable": "Der Server antwortet nicht. Versuche es noch einmal.",
       "unknown": "Dieser Link führt zu keiner Partie.",
@@ -62,7 +90,8 @@
       "too-many": "Du hast schon viele laufende Partien. Beende zuerst eine.",
       "wait": "Einen Moment: Versuche es in ein paar Sekunden noch einmal.",
       "full": "Gerade ist kein Platz für eine neue Partie. Versuche es später noch einmal.",
-      "bad-code": "Dieser Code ist falsch oder zu alt. Zeige einen neuen an."
+      "bad-code": "Dieser Code ist falsch oder zu alt. Zeige einen neuen an.",
+      "unanswered": "Die letzten Partien wurden dort noch nicht begonnen. Gib etwas Zeit."
     }
   },
   "singlePlayer": "Einzelspieler",

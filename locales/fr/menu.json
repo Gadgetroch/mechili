@@ -54,6 +54,34 @@
       "install": "Pour être prévenu sur iPhone : Partager, Sur l’écran d’accueil, puis ouvre le jeu depuis là.",
       "failed": "Ce navigateur a refusé les notifications. Dans Brave : Paramètres, Confidentialité, Utiliser les services Google pour la messagerie push."
     },
+    "running": "{{n}} en cours",
+    "somebodyNew": "Quelqu’un d’autre",
+    "turn": {
+      "bought": "Acheté",
+      "unlocked": "Débloqué",
+      "card": "Carte",
+      "talents": "Talents",
+      "levels": "Niveaux gagnés",
+      "runes": "Runes",
+      "sold": "Vendu",
+      "other": "Déplacements et reste",
+      "nothing": "Rien joué",
+      "count": "Coups : {{n}}",
+      "mine": "Manche {{round}} : à toi",
+      "sent": "Manche {{round}} : envoyée",
+      "change": "Modifier mon tour",
+      "changeHint": "{{name}} n’a pas encore fini le sien",
+      "tooLate": "Trop tard : ton adversaire a fini",
+      "last": "Dernier combat : manche {{round}}",
+      "you": "Toi",
+      "rewatch": "Revoir le combat",
+      "rewatched": "Le combat de la manche {{round}} est fini",
+      "unchanged": "Ta partie n’a pas bougé pendant ce temps.",
+      "back": "Revenir à ma partie",
+      "askEnd": "Finir la manche {{round}} ?",
+      "keepPlaying": "Continuer à jouer",
+      "send": "Finir et envoyer"
+    },
     "error": {
       "unreachable": "Le serveur ne répond pas. Réessaie.",
       "unknown": "Ce lien ne mène à aucune partie.",
@@ -62,7 +90,8 @@
       "too-many": "Tu as déjà beaucoup de parties en cours. Finis-en une d’abord.",
       "wait": "Un instant : réessaie dans quelques secondes.",
       "full": "Pas de place pour une nouvelle partie. Réessaie plus tard.",
-      "bad-code": "Ce code est faux ou trop ancien. Affiches-en un nouveau."
+      "bad-code": "Ce code est faux ou trop ancien. Affiches-en un nouveau.",
+      "unanswered": "Les dernières parties n’ont pas encore été commencées en face. Laisse un peu de temps."
     }
   },
   "singlePlayer": "Joueur solo",

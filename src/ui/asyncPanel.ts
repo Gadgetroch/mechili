@@ -22,9 +22,15 @@ const STYLE = `
 .async-badge.good { border-color: #6fbf73; animation: async-badge-leaves .6s 6s forwards; }
 @keyframes async-badge-leaves { to { opacity: 0; visibility: hidden; } }
 .async-badge.bad { border-color: #e06c5a; }
+.async-box h3 { margin: 16px 0 8px; font-size: 17px; }
+.async-box p strong::after { content: ':'; }
+.async-who { opacity: .75; }
+.async-turn { position: fixed; left: 4px; top: 70px; z-index: 9000; max-width: 92px; min-height: 48px; padding: 4px 8px; border: 1px solid #8a744a; border-radius: 8px; background: #1d2027; color: #f1e9d8; font: 600 13px/1.3 system-ui, sans-serif; cursor: pointer; }
+.async-turn:hover, .async-turn:focus-visible { background: #3a4252; }
+body:has(.overlay-open, .mechili-pause, .mechili-settings, .mechili-gameover) .async-turn { visibility: hidden; }
 `;
 
-function addStyle(): void {
+export function addStyle(): void {
     if (document.getElementById('async-style')) return;
     const style = document.createElement('style');
     style.id = 'async-style';
@@ -32,7 +38,7 @@ function addStyle(): void {
     document.head.append(style);
 }
 
-function openBox(title: string): { box: HTMLElement; close: () => void } {
+export function openBox(title: string): { box: HTMLElement; close: () => void } {
     addStyle();
     document.querySelector('.async-back')?.remove();
     const back = document.createElement('div');
@@ -48,13 +54,13 @@ function openBox(title: string): { box: HTMLElement; close: () => void } {
     return { box, close: () => back.remove() };
 }
 
-function addText(box: HTMLElement, text: string): HTMLElement {
+export function addText(box: HTMLElement, text: string): HTMLElement {
     const line = Object.assign(document.createElement('p'), { textContent: text });
     box.append(line);
     return line;
 }
 
-function addButton(box: HTMLElement, label: string, run: () => void, note = '', main = false): HTMLButtonElement {
+export function addButton(box: HTMLElement, label: string, run: () => void, note = '', main = false): HTMLButtonElement {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
@@ -83,7 +89,7 @@ const go = (key: MatchKey): void => location.assign(matchLink(key));
 
 function reasonOf(e: unknown): string {
     console.warn('correspondence', e);
-    const known = e instanceof AsyncError && ['too-many', 'wait', 'full', 'bad-code'].includes(e.message) ? e.message : 'unreachable';
+    const known = e instanceof AsyncError && ['too-many', 'wait', 'full', 'bad-code', 'unanswered'].includes(e.message) ? e.message : 'unreachable';
     return t(`menu:correspondence.error.${known}`);
 }
 
@@ -141,10 +147,7 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
     list.textContent = t('menu:correspondence.loading');
     box.append(list);
     addButton(box, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true);
-    addButton(box, t('menu:correspondence.playFriend'), () => void attempt(async () => {
-        const made = await createAsyncMatch();
-        showInvite(made, made.invite!);
-    }), t('menu:correspondence.playFriendHint'));
+    addButton(box, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'));
     const alerts = document.createElement('div');
     box.append(alerts);
     void addAlerts(alerts);
@@ -159,6 +162,26 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
     } catch (e) {
         list.textContent = reasonOf(e);
     }
+}
+
+async function inviteFriend(): Promise<void> {
+    const made = await createAsyncMatch();
+    showInvite(made, made.invite!);
+}
+
+/** Somebody met before is one tap away; anybody else gets a link. */
+async function chooseFriend(): Promise<void> {
+    const met = new Map<string, (MatchSummary & MatchKey)[]>();
+    for (const m of await listAsyncMatches()) if (m.rival && m.opponent) met.set(m.rival, [...(met.get(m.rival) ?? []), m]);
+    if (met.size === 0) return inviteFriend();
+    const { box } = openBox(t('menu:correspondence.playFriend'));
+    for (const matches of met.values()) {
+        const [latest] = matches;
+        const running = matches.filter((m) => !m.over).length;
+        addButton(box, latest!.opponent!, () => void attempt(async () => go(await createAsyncMatch({ rematch: latest!.id }))), running ? t('menu:correspondence.running', { n: running }) : '');
+    }
+    addButton(box, t('menu:correspondence.somebodyNew'), () => void attempt(inviteFriend), t('menu:correspondence.playFriendHint'), true);
+    addButton(box, t('menu:correspondence.back'), () => void openAsyncPanel());
 }
 
 function showInvite(own: MatchKey, invite: string): void {

@@ -18,6 +18,7 @@
  *   find       { version, contentHash, seat } → { id, token } the oldest open match, or error `none`
  *   join       { id, token, seat }            enters a seat, or refreshes its name and picture
  *   sync       { id, token, from, messages, have, heard, chat, full? }
+ *   reopen     { id, token }                  takes back the end of a turn the opponent has not answered
  *   list       → { matches }                  linkCode → { code }       linkDevice { code }
  *   pushKey    → { key }                      alertOn { endpoint, keys, texts }     alertOff { endpoint }
  */
@@ -32,6 +33,8 @@ const MAX_LISTED = 60;
 const KEEP_SECONDS = 90 * 24 * 3600;
 const CODE_SECONDS = 600;
 const CREATE_COOLDOWN = 5;
+// matches started against one player who has not played in them yet
+const MAX_UNANSWERED = 3;
 // browsers of one player that are notified
 const MAX_ALERTED = 5;
 // the most the game shows, and the length it allows
@@ -325,12 +328,24 @@ function mayCreate(): bool {
     });
 }
 
-/** The opponent of a finished match, for a rematch: they find the new one in their list. */
+/** Matches between these two that the second one has not played in yet. */
+function countUnanswered(string $player, string $rival): int {
+    $count = 0;
+    foreach (matchesOf($player) as $id) {
+        $match = readShared(matchFile($id));
+        $seat = $match ? array_search($rival, $match->owners, true) : false;
+        if ($seat !== false && !isOver($match) && $match->log[$seat] === []) $count++;
+    }
+    return $count;
+}
+
+/** The opponent of a match already shared, for another one: they find it in their list. */
 function rematchSeat(object $body, string $player): ?array {
     if (!isset($body->rematch)) return null;
     $past = readShared(matchFile($body->rematch)) ?? refuse('unknown');
     $seat = array_search($player, $past->owners, true);
-    if ($seat === false || !isOver($past) || $past->owners[1 - $seat] === null) refuse('unknown');
+    if ($seat === false || $past->owners[1 - $seat] === null) refuse('unknown');
+    if (countUnanswered($player, $past->owners[1 - $seat]) >= MAX_UNANSWERED) refuse('unanswered');
     $entry = $past->roster[1 - $seat];
     $entry->side = 'b';
     return [$past->owners[1 - $seat], $entry];
@@ -487,13 +502,30 @@ function syncMatch(object $body, string $player): never {
     replyThen($answer, static fn() => $waited && isAwaited($match, 1 - $seat) && alertSeat($body->id, $match, 1 - $seat));
 }
 
+/** Takes back the end of the turn just sent: only while the opponent has not finished theirs, so has seen nothing of this round. */
+function reopenTurn(object $body, string $player): never {
+    [$handle, $match] = openMatch($body->id ?? null);
+    $seat = seatOf($match, $body->token ?? null, $player);
+    $last = end($match->log[$seat]);
+    if (isOver($match) || !$last || ($last->action->kind ?? '') !== 'endDeployment' || endedRound($match->log[1 - $seat]) >= $last->round) refuse('too-late');
+    array_pop($match->log[$seat]);
+    saveMatch($handle, $match);
+    reply(['ok' => true]);
+}
+
+/** The same opponent has the same name for this player in every match; it says nothing about who they are. */
+function rivalId(object $match, int $seat): ?string {
+    $rival = $match->owners[1 - $seat];
+    return $rival === null ? null : substr(hash('sha256', $match->owners[$seat] . $rival), 0, 12);
+}
+
 function listMatches(string $player): never {
     $found = [];
     foreach (matchesOf($player) as $id) {
         $match = readShared(matchFile($id));
         $seat = $match ? array_search($player, $match->owners, true) : false;
         if ($seat === false) continue;
-        $found[] = ['id' => $id, 'token' => $match->tokens[$seat]] + summary($match, $seat) + ($match->owners[1] === null ? ['invite' => $match->tokens[1]] : []);
+        $found[] = ['id' => $id, 'token' => $match->tokens[$seat], 'rival' => rivalId($match, $seat)] + summary($match, $seat) + ($match->owners[1] === null ? ['invite' => $match->tokens[1]] : []);
     }
     reply(['ok' => true, 'matches' => $found]);
 }
@@ -521,6 +553,7 @@ match ($_GET['action'] ?? '') {
     'find' => findMatch($body, $player),
     'join' => joinMatch($body, $player),
     'sync' => syncMatch($body, $player),
+    'reopen' => reopenTurn($body, $player),
     'list' => listMatches($player),
     'linkCode' => linkCode($player),
     'linkDevice' => linkDevice($body, $player),

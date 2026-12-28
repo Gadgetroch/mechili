@@ -54,6 +54,34 @@
       "install": "To be told when it is your turn on an iPhone: Share, Add to Home Screen, then open the game from there.",
       "failed": "This browser refused the notifications. In Brave: Settings, Privacy, Use Google services for push messaging."
     },
+    "running": "{{n}} running",
+    "somebodyNew": "Somebody new",
+    "turn": {
+      "bought": "Bought",
+      "unlocked": "Unlocked",
+      "card": "Card",
+      "talents": "Talents",
+      "levels": "Levels gained",
+      "runes": "Runes",
+      "sold": "Sold",
+      "other": "Moves and the rest",
+      "nothing": "Nothing played",
+      "count": "Moves: {{n}}",
+      "mine": "Round {{round}}: your turn",
+      "sent": "Round {{round}}: sent",
+      "change": "Change my turn",
+      "changeHint": "{{name}} has not finished theirs yet",
+      "tooLate": "Too late: your opponent has finished",
+      "last": "Last battle: round {{round}}",
+      "you": "You",
+      "rewatch": "Watch the battle again",
+      "rewatched": "Battle of round {{round}} is over",
+      "unchanged": "Your match has not changed in the meantime.",
+      "back": "Back to my match",
+      "askEnd": "Finish round {{round}}?",
+      "keepPlaying": "Keep playing",
+      "send": "Finish and send"
+    },
     "error": {
       "unreachable": "The server is not responding. Try again.",
       "unknown": "This link leads to no match.",
@@ -62,7 +90,8 @@
       "too-many": "You already have many matches running. Finish one first.",
       "wait": "One moment: try again in a few seconds.",
       "full": "No room for a new match right now. Try again later.",
-      "bad-code": "This code is wrong or too old. Show a new one."
+      "bad-code": "This code is wrong or too old. Show a new one.",
+      "unanswered": "They have not started the last matches yet. Give them a little time."
     }
   },
   "singlePlayer": "Single Player",

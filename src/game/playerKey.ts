@@ -7,6 +7,15 @@
 const KEY = 'mechili-player-key';
 let inMemory = '';
 
+/** Has this device ever used correspondence matches? */
+export function hasPlayerKey(): boolean {
+    try {
+        return localStorage.getItem(KEY) !== null;
+    } catch {
+        return false;
+    }
+}
+
 export function playerKey(): string {
     try {
         const saved = localStorage.getItem(KEY);
