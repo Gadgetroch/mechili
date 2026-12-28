@@ -1698,7 +1698,9 @@ export class StarGuestSession implements GuestSession {
     // more listener onto that same long-lived Peer every reconnect cycle.
     // Bound once so both fireClose() and discard()/close() can remove this
     // EXACT listener instance.
-    private readonly onPeerError = () => this.fireClose();
+    private readonly onPeerError = (e: unknown) => {
+        if (!isSignalingError(e)) this.fireClose();
+    };
     private readonly liveness: { markSeen: () => void; stop: () => void };
 
     constructor(
@@ -2647,12 +2649,64 @@ function openPeer(id?: string, signal?: AbortSignal): Promise<Peer> {
         signal?.addEventListener('abort', onAbort, { once: true });
         peer.on('open', () => {
             signal?.removeEventListener('abort', onAbort);
+            keepSignaling(peer);
             resolve(peer);
         });
         peer.on('error', (e) => {
             signal?.removeEventListener('abort', onAbort);
             reject(e);
         });
+    });
+}
+
+/**
+ * The peer's errors that are about the signalling server only (lost, refused, our id taken
+ * meanwhile): a connection already made runs on without it — keepSignaling gets the server
+ * back, and a connection that really died is caught by its own close/error and the liveness
+ * pings. Not a reason to end a session.
+ */
+const SIGNALING_ERRORS: ReadonlySet<string> = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected', 'unavailable-id']);
+function isSignalingError(e: unknown): boolean {
+    const type = (e as { type?: unknown } | null)?.type;
+    return typeof type === 'string' && SIGNALING_ERRORS.has(type);
+}
+
+/**
+ * A peer that loses the signalling server (a phone's screen goes off, the app is left for a
+ * moment, the network drops) stays reachable for no one new — a hosted room would sit in the
+ * list without anyone getting in. It reconnects with the same id: at once, then with a growing
+ * pause while it keeps failing (no busy loop offline), and at once again when the page comes
+ * back to the front. Connections already made don't go through the server and are not touched.
+ */
+function keepSignaling(peer: Peer): void {
+    let pause = 1000;
+    let timer: number | null = null;
+    const attempt = (): void => {
+        timer = null;
+        if (peer.destroyed || !peer.disconnected) return;
+        try {
+            peer.reconnect();
+        } catch {
+            /* tried again on the next 'disconnected' or below */
+        }
+    };
+    const later = (): void => {
+        if (timer !== null || peer.destroyed) return;
+        timer = window.setTimeout(attempt, pause);
+        pause = Math.min(pause * 2, 15_000);
+    };
+    const onVisible = (): void => {
+        if (document.visibilityState !== 'visible' || peer.destroyed || !peer.disconnected) return;
+        if (timer !== null) window.clearTimeout(timer);
+        attempt();
+    };
+    peer.on('disconnected', later);
+    // back on the server: the next loss starts with a short pause again
+    peer.on('open', () => (pause = 1000));
+    document.addEventListener('visibilitychange', onVisible);
+    peer.on('close', () => {
+        if (timer !== null) window.clearTimeout(timer);
+        document.removeEventListener('visibilitychange', onVisible);
     });
 }
 
@@ -2815,7 +2869,9 @@ export class SpectatorSession implements SpectatorLink {
         });
         conn.on('close', fireClose);
         conn.on('error', fireClose);
-        peer.on('error', fireClose);
+        peer.on('error', (e: unknown) => {
+            if (!isSignalingError(e)) fireClose();
+        });
         this.liveness = watchLiveness(() => conn.send({ type: 'ping' }), fireClose);
     }
 

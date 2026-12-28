@@ -36,10 +36,13 @@ interface GlProbe {
 function probeGl(): GlProbe {
     const out: GlProbe = { renderer: null, maxTexture: 0, webgl2: false };
     try {
-        const canvas = document.createElement('canvas');
-        out.webgl2 = !!canvas.getContext('webgl2');
-        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-        if (!gl || !(gl instanceof WebGLRenderingContext)) return out;
+        // a canvas gives one kind of context only: after webgl2 it answers null for webgl — so the
+        // values come from the webgl2 context, and webgl is asked on a fresh canvas where it isn't
+        const gl2 = document.createElement('canvas').getContext('webgl2');
+        out.webgl2 = !!gl2;
+        const gl: WebGLRenderingContext | WebGL2RenderingContext | null =
+            gl2 ?? (document.createElement('canvas').getContext('webgl') as WebGLRenderingContext | null);
+        if (!gl) return out;
         out.maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0;
         const ext = gl.getExtension('WEBGL_debug_renderer_info');
         if (ext) out.renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '') || null;
