@@ -18,6 +18,7 @@ import { onPrefsChange, prefs } from '../game/prefs';
 import type { SettingGroup } from '../game/settings';
 import { isPlayerBuyable, type UnitType } from '../game/units';
 import {
+    getLanguage,
     t,
     unitName,
     itemName,
@@ -608,6 +609,7 @@ export class Hud {
         if (this.shopPool === pool) return;
         this.shopPool = pool;
         this.lastShopKey = '';
+        this.lastSupplyKey = '';
     }
     private shopBalance = 0;
     private unitIcons = new Map<string, string>();
@@ -615,6 +617,11 @@ export class Hud {
      *  the unlock picker builds its tiles as HTML long after setUnitTalents */
     private readonly unitTalentRows = new Map<string, string>();
     private lastShopKey = '';
+    /** what setSupply last laid the shop out for (see there) */
+    private lastSupplyKey = '';
+    /** setShopRuneCost's / setPhase's last arguments: per frame, only a change does work */
+    private lastRuneCostKey = '';
+    private lastPhaseKey = '';
     private lastShopOrderKey = '';
     private lastLevelAllKey = '';
     private readonly fightBar: HTMLDivElement;
@@ -3044,6 +3051,7 @@ export class Hud {
     /** Campaign / The Year: which board-extra shop tiles stay available. */
     setBoardExtraIds(ids: readonly string[] | null): void {
         this.boardExtraIdSet = ids === null ? null : new Set(ids);
+        this.lastSupplyKey = '';
         for (const el of this.boardExtraButtons) {
             const typeId = el.dataset.typeId ?? '';
             const show = this.boardExtraIdSet === null || this.boardExtraIdSet.has(typeId);
@@ -3114,6 +3122,9 @@ export class Hud {
      * (one rune for each, see Game.buyRuneForGroup).
      */
     setShopRuneCost(cost: number, balance: number, label = String(cost)): void {
+        const key = `${cost}|${balance}|${label}|${getLanguage()}`;
+        if (key === this.lastRuneCostKey) return;
+        this.lastRuneCostKey = key;
         this.shopRuneCost = cost;
         this.shopRuneBalance = balance;
         for (const { el, itemId } of this.shopRuneButtons) {
@@ -4745,6 +4756,14 @@ export class Hud {
         /** a replay: the seat's shop, money and items show, but nothing takes a click */
         replayView = false,
     ): void {
+        const battle = phase === 'battle' || phase === 'hpDraw';
+        // a battle closes the phone's shop / chat tab (also one opened during it)
+        if (battle && (this.phoneTab === 'shop' || this.phoneTab === 'chat')) this.setPhoneTab(null);
+        // called every frame: the clock's text moves once a second, so the rest only runs on a
+        // change (idea from PR #4, Gadgetroch)
+        const key = `${round}|${phase}|${Math.ceil(remainingSeconds)}|${waitingForPeer}|${allyLockedIn}|${watching}|${replayView}|${this.endButtonIdleTitle}|${getLanguage()}`;
+        if (key === this.lastPhaseKey) return;
+        this.lastPhaseKey = key;
         const roundText =
             waitingForPeer && !watching
                 ? t('hud:waitingOpponent')
@@ -4801,10 +4820,7 @@ export class Hud {
         this.phoneBar.classList.toggle('battle', phase === 'battle' || phase === 'hpDraw');
         this.phoneStatusEl.classList.toggle('battle', phase === 'battle' || phase === 'hpDraw');
         // battle: the chat leaves the bar and becomes the normal floating bar
-        this.chatBarWidget.el.classList.toggle('battle', phase === 'battle' || phase === 'hpDraw');
-        if ((phase === 'battle' || phase === 'hpDraw') && (this.phoneTab === 'shop' || this.phoneTab === 'chat')) {
-            this.setPhoneTab(null);
-        }
+        this.chatBarWidget.el.classList.toggle('battle', battle);
     }
 
     /** Game's live speed steps — drives the button tooltip's key hint. */
@@ -6164,6 +6180,13 @@ export class Hud {
             this.animateSupply(before, amount);
         }
         this.shopBalance = amount;
+        // called every frame: the shop is rebuilt only when something it shows has changed —
+        // the money, the buys left, the sold-out extras or a price (idea from PR #4, Gadgetroch)
+        let prices = '';
+        for (const { type } of this.buttons) prices += `${this.costOf(type)},`;
+        const key = `${amount}|${this.deploysLeft}|${this.extrasBudgetLeft}|${this.soldOut.join(',')}|${prices}`;
+        if (key === this.lastSupplyKey) return;
+        this.lastSupplyKey = key;
         this.lastShopKey = '';
         for (const { el, type } of this.buttons) {
             const cost = this.costOf(type);

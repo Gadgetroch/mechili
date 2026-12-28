@@ -33,6 +33,7 @@ import { t, techName, term, unitName } from '../i18n';
 import { THEME } from '../theme';
 import { CameraRig, type RigState } from '../engine/cameraRig';
 import { FramePacer } from '../engine/framePacer';
+import { updateMatricesCalm } from '../engine/calmMatrices';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
 import { BattleCamera } from './battleCamera';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
@@ -602,7 +603,12 @@ export class Game {
     private readonly map: BattleMap;
     private readonly economy: Economy;
     private readonly techTree: TechTree;
-    private readonly scene = new Scene();
+    private readonly scene = (() => {
+        const scene = new Scene();
+        // its world matrices are redone by renderFrame, only where something moved (calmMatrices.ts)
+        scene.matrixWorldAutoUpdate = false;
+        return scene;
+    })();
     private readonly renderer: WebGLRenderer;
     private readonly postFx: PostFx;
     private readonly rig = new CameraRig();
@@ -4322,6 +4328,8 @@ export class Game {
 
     /** Scene draw — composer when bloom/vignette are on, otherwise direct. */
     private renderFrame(): void {
+        // once for every draw of the scene below (mirror, shadows, frame, post passes)
+        updateMatricesCalm(this.scene);
         this.syncLookFrame();
         // the stats count the whole frame — reflection, shadows, scene, post passes — not only
         // its last pass (autoReset off, see the renderer setup)
@@ -4960,7 +4968,9 @@ export class Game {
                 if (type.wall) continue; // no walls or gates either
                 if (!opts.includeHorde && !isPlayerBuyable(type)) continue; // horde roster only on Ctrl+Shift+U
                 if (type.secret) continue; // special units only through their cheat (SECRET_UNITS_CHEAT)
-                const copies = type.id === 'dwarf' ? 3 : 1;
+                // the small infantry in numbers: a stress test for many units at once
+                const copies =
+                    type.id === 'dwarf' ? 15 : type.id === 'goblin' || type.id === 'swordsman' || type.id === 'hordeBrutSpawn' ? 5 : 1;
                 for (let i = 0; i < copies; i++) {
                     const spot = this.placement.findStartSpot(team, type);
                     if (!spot) break;
