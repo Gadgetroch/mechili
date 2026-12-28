@@ -1250,6 +1250,19 @@ export class BattleMap {
         pos.needsUpdate = true;
     }
 
+    /**
+     * Frees the board's own painted textures before a rebuild (createMesh makes new ones): the
+     * lawn canvas (~32 MB of graphics memory — held by the ground shader, not as a plain map,
+     * so a mesh dispose misses it) and the sand / wear / blood masks. The hazard and frost
+     * masks and the occupied cells live on across rebuilds and stay.
+     */
+    disposeGroundTextures(): void {
+        this.groundMacro?.dispose();
+        this.sandMask?.dispose();
+        this.baseSandMask?.dispose();
+        this.bloodTintMask?.dispose();
+    }
+
     /** The ground plane: a code-generated texture on a real 3D plane mesh. */
     createMesh(seed = 1337): Mesh {
         const geometry = new PlaneGeometry(this.width, this.height, this.cols * 2, this.rows * 2);

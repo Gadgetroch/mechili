@@ -34,6 +34,8 @@ import { THEME } from '../theme';
 import { CameraRig, type RigState } from '../engine/cameraRig';
 import { FramePacer } from '../engine/framePacer';
 import { updateMatricesCalm } from '../engine/calmMatrices';
+import { trackGpuMemory } from '../engine/gpuMemory';
+import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
 import { BattleCamera } from './battleCamera';
@@ -2223,6 +2225,8 @@ export class Game {
                 // efficient tier there; desktops ignore or barely notice this hint
                 powerPreference: touchFirstDevice() ? 'low-power' : 'default',
             });
+        // (the debug overlay's graphics memory estimate; a no-op for the prewarmed one, tracked already)
+        trackGpuMemory(this.renderer.getContext() as WebGL2RenderingContext);
         this.renderer.outputColorSpace = SRGBColorSpace;
         // renderer.info adds up every pass of a frame; renderFrame resets it once per frame
         // (by default each render() call resets it, so the stats showed only the post quad)
@@ -4105,12 +4109,19 @@ export class Game {
         this.map.setGroundEffects(groundEffects);
         this.sandBootstrapped = false;
 
-        const disposeTree = (root: Object3D) =>
+        // ownMaps: the tree's material maps are its own (the ground's painted board, the
+        // overlay's five full-board canvases — ~32 MB of graphics memory each): free them too,
+        // or every settings change left ~200 MB behind. (A shared one — the overlay's occupied
+        // cells — is uploaded again on its next use.) Scenery shares model textures: not there.
+        const disposeTree = (root: Object3D, ownMaps = false) =>
             root.traverse((o) => {
                 const m = o as Mesh;
                 if (!m.isMesh) return;
                 m.geometry.dispose();
-                for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
+                for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+                    if (ownMaps) (mat as import('three').MeshBasicMaterial).map?.dispose();
+                    mat.dispose();
+                }
             });
 
         // the editor's unsaved work survives the rebuild: rebuild from it, as if it were the map
@@ -4119,12 +4130,15 @@ export class Game {
 
         // battlefield ground + grid overlay (keep its current visibility)
         this.scene.remove(this.groundMesh);
-        disposeTree(this.groundMesh);
+        disposeTree(this.groundMesh, true);
+        this.map.disposeGroundTextures();
+        // the tiled ground / scenery photo textures of the old settings (other anisotropy → other GPU copies)
+        releaseWorldTextures();
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
         const gridVisible = this.gridOverlay.visible;
         this.scene.remove(this.gridOverlay);
-        disposeTree(this.gridOverlay);
+        disposeTree(this.gridOverlay, true);
         this.gridOverlay = this.map.createOverlayMesh(seatLane(this.seats, this.humanSeat));
         this.gridOverlay.visible = gridVisible;
         this.scene.add(this.gridOverlay);

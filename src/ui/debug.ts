@@ -1,6 +1,7 @@
 import type { Application } from 'pixi.js';
 import type { Object3D, Scene, WebGLRenderer } from 'three';
 import { THEME } from '../theme';
+import { gpuMemoryStats, gpuTextureList } from '../engine/gpuMemory';
 
 /** Named CPU timings in milliseconds (one frame or a rolling window). */
 export type CpuTimings = Record<string, number>;
@@ -258,6 +259,7 @@ export class DebugOverlay {
                   `\n`
                 : '') +
             `geo ${info.memory.geometries}  tex ${info.memory.textures}` +
+            gpuMemoryLine(renderer) +
             (stats.instanceCount !== undefined
                 ? `\ninst ${stats.instanceCount} in ${stats.instancePools ?? 0} pools`
                 : '') +
@@ -292,6 +294,8 @@ export class DebugOverlay {
                   ]
                 : []),
             `mem3  geo=${info.memory.geometries}  tex=${info.memory.textures}`,
+            ...(gpuMemoryLine(renderer) ? [gpuMemoryLine(renderer).trim()] : []),
+            ...biggestTextureLines(renderer, scene),
             `scene drawables=${sceneStats.drawables}  meshes=${sceneStats.meshes}  instancedMeshes=${sceneStats.instanced}  sprites=${sceneStats.sprites}`,
             `inst  count=${stats.instanceCount ?? 0}  pools=${stats.instancePools ?? 0}`,
             ...(stats.instanceLines ?? []),
@@ -523,4 +527,78 @@ function countSceneObjects(root: Object3D): SceneObjectCounts {
         if (any.isPoints || any.isLine) counts.drawables++;
     });
     return counts;
+}
+
+/** the graphics memory estimate (engine/gpuMemory.ts): total, then textures / buffers / render targets / canvas */
+function gpuMemoryLine(renderer: WebGLRenderer): string {
+    const m = gpuMemoryStats(renderer.getContext() as WebGL2RenderingContext);
+    if (!m) return '';
+    const mb = (b: number): string => (b / 1048576).toFixed(0);
+    return `\ngpu ~${mb(m.total)} MB  (tex ${mb(m.textures)} · buf ${mb(m.buffers)} · rt ${mb(m.renderbuffers)} · canvas ${mb(m.canvas)})`;
+}
+
+/**
+ * The largest textures by estimated bytes, named where the scene tells: three.js maps each
+ * Texture to its GL handle (renderer.properties); the scene's materials (and shader uniforms)
+ * give the Texture a name, a file or at least "material.slot @ object". What no material holds
+ * (render targets, shadow maps, textures only bound by a pass) stays "(unnamed)". Only for the
+ * copied dump — it walks the whole scene.
+ */
+function biggestTextureLines(renderer: WebGLRenderer, scene: Scene, count = 20): string[] {
+    const list = gpuTextureList(renderer.getContext() as WebGL2RenderingContext);
+    if (list.length === 0) return [];
+    const names = new Map<unknown, string>();
+    const props = renderer.properties as unknown as { get(o: object): { __webglTexture?: WebGLTexture } };
+    const fileOf = (image: unknown): string => {
+        const src = (image as { src?: string; currentSrc?: string } | null)?.currentSrc || (image as { src?: string } | null)?.src;
+        if (!src || src.startsWith('data:')) return '';
+        return decodeURIComponent(src.split('?')[0]!.split('/').pop() ?? '');
+    };
+    const note = (tex: unknown, slot: string, mat: { name?: string }, obj: Object3D): void => {
+        const t = tex as { isTexture?: boolean; name?: string; image?: unknown; isRenderTargetTexture?: boolean };
+        if (!t?.isTexture) return;
+        const gl = props.get(t as object).__webglTexture;
+        if (!gl || names.has(gl)) return;
+        const label = t.name || fileOf(t.image);
+        names.set(gl, `${label ? `${label} ` : ''}[${mat.name || obj.name || obj.type}.${slot}]`);
+    };
+    scene.traverse((obj) => {
+        const m = (obj as { material?: unknown }).material;
+        if (!m) return;
+        for (const mat of (Array.isArray(m) ? m : [m]) as Record<string, unknown>[]) {
+            for (const key in mat) {
+                const v = mat[key];
+                if (v && (v as { isTexture?: boolean }).isTexture) note(v, key, mat, obj);
+            }
+            const uniforms = mat.uniforms as Record<string, { value?: unknown }> | undefined;
+            if (uniforms) for (const key in uniforms) note(uniforms[key]?.value, key, mat, obj);
+        }
+    });
+    const bg = scene.background as unknown;
+    if (bg) note(bg, 'background', { name: 'scene' }, scene);
+    if (scene.environment) note(scene.environment, 'environment', { name: 'scene' }, scene);
+
+    list.sort((a, b) => b.bytes - a.bytes);
+    const mb = (b: number): string => (b / 1048576).toFixed(1);
+    let unnamedBytes = 0;
+    for (const e of list) if (!names.has(e.texture)) unnamedBytes += e.bytes;
+    const lines = [
+        `--- biggest textures (${list.length} live; not named by a material: ${mb(unnamedBytes)} MB) ---`,
+    ];
+    for (const e of list.slice(0, count)) {
+        const size = `${e.width}×${e.height}${e.depth > 1 ? `×${e.depth}` : ''}`;
+        lines.push(`  ${mb(e.bytes).padStart(6)} MB  ${size.padEnd(11)} ${names.get(e.texture) ?? '(unnamed: render target / pass)'}`);
+    }
+    // the same picture by size: how many textures of each base size, and what they hold together
+    const bySize = new Map<string, { n: number; bytes: number }>();
+    for (const e of list) {
+        const key = `${e.width}×${e.height}${e.depth > 1 ? `×${e.depth}` : ''}`;
+        const s = bySize.get(key) ?? { n: 0, bytes: 0 };
+        s.n++;
+        s.bytes += e.bytes;
+        bySize.set(key, s);
+    }
+    const sizes = [...bySize].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 8);
+    lines.push(`  by size: ${sizes.map(([k, s]) => `${k} ×${s.n} = ${mb(s.bytes)} MB`).join(' · ')}`);
+    return lines;
 }

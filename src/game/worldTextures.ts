@@ -213,7 +213,28 @@ export async function loadWorldTexture(texUrl: string): Promise<Texture | null> 
             return null;
         }
     }
-    return base.clone();
+    const copy = base.clone();
+    issued.add(copy);
+    return copy;
+}
+
+/**
+ * Every copy handed out so far. The copies share their picture, and three.js keeps one GPU
+ * texture per picture AND per sampling setting (wrap, filter, anisotropy, …) for as long as
+ * any copy of it lives. The ground and the scenery set the anisotropy from the graphics
+ * profile (4 / 8 / 16), so every preset tried left its own full set of ground textures on the
+ * GPU — and no copy was ever disposed.
+ */
+const issued = new Set<Texture>();
+
+/**
+ * Before the ground and scenery are rebuilt (a graphics change): dispose every copy handed out,
+ * so the GPU textures no longer used go. The decoded pictures stay cached here; a copy still in
+ * use elsewhere is simply uploaded again on its next draw.
+ */
+export function releaseWorldTextures(): void {
+    for (const t of issued) t.dispose();
+    issued.clear();
 }
 
 /**

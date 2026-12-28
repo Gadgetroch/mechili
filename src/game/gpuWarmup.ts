@@ -25,6 +25,7 @@ import { Particles, ProjectileRenderer } from './effects';
 import { AcidFx } from './acidFx';
 import { FlameRenderer } from './flameRenderer';
 import { touchFirstDevice } from './inputCapabilities';
+import { trackGpuMemory } from '../engine/gpuMemory';
 import { effectiveDpr, prefs } from './prefs';
 import { t } from '../i18n';
 import { THEME } from '../theme';
@@ -51,6 +52,8 @@ function createMatchRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
         antialias: prefs().antialias,
         powerPreference: touchFirstDevice() ? 'low-power' : 'default',
     });
+    // the debug overlay's graphics memory estimate: counted from the first upload
+    trackGpuMemory(renderer.getContext() as WebGL2RenderingContext);
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = touchFirstDevice() ? 1.0 : 1.08;
