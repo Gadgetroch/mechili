@@ -10772,18 +10772,25 @@ export class Game {
      * next), as icons — only what the viewer may know: the other side's purchase
      * stays hidden through the deployment it was made in, like any purchase.
      */
-    private spellForgingIcons(unit: Unit): string[] {
+    private spellForgingIcons(unit: Unit): readonly string[] {
         if (!hasAbility(unit.type, 'forgeSpells') || unit.destroyed) return [];
         if (this.phase === 'build' && this.placement.isIntelFogged(unit)) return [];
         const seats = this.seatsServedBy(unit, 'forgeSpells');
+        // asked every frame, and each count walks the match's whole action log: kept until the log,
+        // the round or the seats served change (idea from PR #4, Gadgetroch)
+        const key = `${this.dispatcher.revision}|${this.round}|${seats.join(',')}`;
+        const kept = this.forgingIconsCache.get(unit);
+        if (kept && kept.key === key) return kept.icons;
         const icons: string[] = [];
         for (const tactic of this.types.tactics) {
             let n = 0;
             for (const seat of seats) n += this.dispatcher.chargingSpells(seat, tactic.id, this.round);
             for (let i = 0; i < n; i++) icons.push(tactic.icon);
         }
+        this.forgingIconsCache.set(unit, { key, icons });
         return icons;
     }
+    private readonly forgingIconsCache = new WeakMap<Unit, { key: string; icons: readonly string[] }>();
 
     /**
      * World strip over the Stronghold: the runes in the making and the commander spells
@@ -10807,7 +10814,8 @@ export class Game {
         return {
             runes,
             spellIcon: null,
-            spellIcons: product?.spellIcon ? [...charging, product.spellIcon] : charging,
+            // (a copy: the kept list must not be handed on to be changed)
+            spellIcons: product?.spellIcon ? [...charging, product.spellIcon] : [...charging],
             productItemId: product?.productItemId ?? null,
         };
     }

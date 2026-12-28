@@ -915,11 +915,18 @@ export class ActionDispatcher {
         return this.log.length;
     }
 
+    /** counts every change to the log (added or undone): readers that keep a result can tell it is still good */
+    get revision(): number {
+        return this.logRevision;
+    }
+    private logRevision = 0;
+
     /** applies and logs the action; false = rejected, nothing changed */
     dispatch(action: Action): boolean {
         const entry: LogEntry = { ...this.ctx.clock(), action };
         if (!this.apply(action, entry)) return false;
         this.log.push(entry);
+        this.logRevision++;
         return true;
     }
 
@@ -1018,6 +1025,7 @@ export class ActionDispatcher {
             if (!ActionDispatcher.isUndoable(e.action)) continue;
             this.revert(e);
             this.log.splice(i, 1);
+            this.logRevision++;
             const batch = e.action.batch;
             if (batch === undefined) return true;
             for (let j = i - 1; j >= 0; j--) {

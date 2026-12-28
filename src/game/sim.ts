@@ -1902,14 +1902,26 @@ export class BattleSim {
         return m;
     }
 
-    /** Owned talents that still apply on this body (innate + researched; hex strips researched). */
-    private techProfiles(a: Actor): TechDef[] {
-        const out: TechDef[] = [];
-        for (const tech of this.config.types.talentsOf(a.unit.type)) {
-            if (this.actorHasTech(a, tech.id)) out.push(techForUnit(a.unit.type, tech));
+    /**
+     * Owned talents that still apply on this body (innate + researched; hex strips researched).
+     * Asked at every hit, aim and heal: kept per actor and built again only when what it depends
+     * on changes — the hex, the body's type, its seat (a conversion); the researched talents are
+     * fixed for a battle (one sim each). Read-only for the callers. (Idea from PR #4, Gadgetroch.)
+     */
+    private techProfiles(a: Actor): readonly TechDef[] {
+        const hexed = this.isEmpd(a);
+        const type = a.unit.type;
+        const seat = a.unit.seat;
+        const kept = this.techProfileCache.get(a);
+        if (kept && kept.hexed === hexed && kept.type === type && kept.seat === seat) return kept.list;
+        const list: TechDef[] = [];
+        for (const tech of this.config.types.talentsOf(type)) {
+            if (this.actorHasTech(a, tech.id)) list.push(techForUnit(type, tech));
         }
-        return out;
+        this.techProfileCache.set(a, { hexed, type, seat, list });
+        return list;
     }
+    private readonly techProfileCache = new Map<Actor, { hexed: boolean; type: UnitType; seat: SeatId; list: readonly TechDef[] }>();
 
     /** Product of vsAir / vsGround multipliers for the target's layer. */
     private vsLayerMult(attacker: Actor, target: Actor, kind: 'damage' | 'range'): number {
