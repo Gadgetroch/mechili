@@ -36,7 +36,7 @@ export type VignetteQuality = 'off' | 'high' | 'ultra';
 /** Selective bloom on bright emissives / fire (post-process; visual only). */
 export type BloomQuality = 'off' | 'high' | 'ultra';
 /** Screen-space AO — grounds units/buildings on the board (visual only). */
-export type AoQuality = 'off' | 'low' | 'medium' | 'high' | 'ultra';
+export type AoQuality = 'off' | 'high' | 'ultra';
 /**
  * The interface's own animations and particles (coins, sparks, burning cards — uiFx.ts).
  * off: short fades only; low: animations and a few particles; high: everything.
@@ -328,7 +328,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetValues> = {
         vignette: 'high',
         bloom: 'high',
         // quarter-resolution AO: grounding at a fraction of the medium cost
-        ao: 'low',
+        ao: 'high',
         uiEffects: 'high',
     },
     ultra: {
@@ -497,7 +497,9 @@ function migrateBloom(raw: unknown): BloomQuality {
 }
 
 function migrateAo(raw: unknown): AoQuality {
-    if (raw === 'off' || raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'ultra') return raw;
+    if (raw === 'off' || raw === 'high' || raw === 'ultra') return raw;
+    // the former low (quarter size, the high preset's) and medium steps: now high
+    if (raw === 'low' || raw === 'medium') return 'high';
     return DEFAULTS.ao;
 }
 
@@ -562,7 +564,7 @@ function normalizePrefs(p: Prefs & { unitShadows?: unknown }): Prefs {
     if (p.bloom !== 'off' && p.bloom !== 'high' && p.bloom !== 'ultra') {
         p.bloom = DEFAULTS.bloom;
     }
-    if (p.ao !== 'off' && p.ao !== 'low' && p.ao !== 'medium' && p.ao !== 'high' && p.ao !== 'ultra') {
+    if (p.ao !== 'off' && p.ao !== 'high' && p.ao !== 'ultra') {
         p.ao = DEFAULTS.ao;
     }
     if (typeof p.mobileTuned !== 'boolean') p.mobileTuned = false;
@@ -825,6 +827,7 @@ const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     antialias: asBool,
     vignette: asWord(['off', 'high', 'ultra']),
     bloom: asWord(['off', 'high', 'ultra']),
+    // low/medium: former steps, migrateAo turns them into high
     ao: asWord(['off', 'low', 'medium', 'high', 'ultra']),
     uiEffects: asWord(UI_EFFECTS_LEVELS),
     transportChosen: asBool,

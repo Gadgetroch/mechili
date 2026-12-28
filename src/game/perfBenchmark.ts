@@ -200,9 +200,7 @@ const ISOLATE_STEPS: IsolateStep[] = [
     { label: 'groundEffects high',     patch: { groundEffects: 'high' } },
 
     // ── AO tiers (the focus of this benchmark) ──────────────────────
-    { label: 'AO low (0.25× res)',     patch: { ao: 'low' } },
-    { label: 'AO medium (0.5× res)',   patch: { ao: 'medium' } },
-    { label: 'AO high (full res)',     patch: { ao: 'high' } },
+    { label: 'AO high (0.5× res)',     patch: { ao: 'high' } },
     { label: 'AO ultra',              patch: { ao: 'ultra' } },
 
     // ── bloom ───────────────────────────────────────────────────────
@@ -217,10 +215,8 @@ const ISOLATE_STEPS: IsolateStep[] = [
     // only when the renderer is created, so toggling it live changes nothing
 
     // ── combined post (like "high" preset's post stack) ─────────────
-    { label: 'post combo (AO low + bloom + vignette)',
-      patch: { ao: 'low', bloom: 'high', vignette: 'high' } },
-    { label: 'post combo (AO medium + bloom + vignette)',
-      patch: { ao: 'medium', bloom: 'high', vignette: 'high' } },
+    { label: 'post combo (AO high + bloom + vignette)',
+      patch: { ao: 'high', bloom: 'high', vignette: 'high' } },
 ];
 
 // ── main entry point ─────────────────────────────────────────────────────

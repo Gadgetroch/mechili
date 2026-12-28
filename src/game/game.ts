@@ -1674,7 +1674,7 @@ export class Game {
 
     /** Shift+O: live A/B ambient occlusion tiers. */
     private cycleAoQuality(): void {
-        const order = ['off', 'low', 'medium', 'high', 'ultra'] as const;
+        const order = ['off', 'high', 'ultra'] as const;
         const i = Math.max(0, order.indexOf(prefs().ao));
         const next = order[(i + 1) % order.length]!;
         updatePrefs({ ao: next });

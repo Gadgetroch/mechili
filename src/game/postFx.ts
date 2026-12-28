@@ -69,11 +69,10 @@ const BLOOM_SNOW_STRENGTH_SCALE = 0.7;
  * the whole scene every frame (draw calls + vertices); removing that needs a
  * shared depth/normal prepass.
  *
- * Tier ladder (each step roughly doubles cost):
- *   low   → 0.25× res,  4 GTAO / 4 denoise samples (high preset default)
- *   medium → 0.5× res,  8 / 8
- *   high   → 1× res,   12 / 10
- *   ultra  → 1× res,   16 / 12, wider radius + stronger blend
+ * Two steps, both at half size (AO is soft — full size cost ~4x the fill for
+ * no visible gain; idea from PR #4):
+ *   high  → 8 GTAO / 8 denoise samples (high preset)
+ *   ultra → 16 / 12, wider radius + stronger blend (ultra preset)
  */
 const AO: Record<
     Exclude<AoQuality, 'off'>,
@@ -90,17 +89,7 @@ const AO: Record<
         pdSamples: number;
     }
 > = {
-    low: {
-        radius: 0.2,
-        scale: 0.65,
-        samples: 4,
-        blendIntensity: 0.5,
-        thickness: 1.0,
-        resScale: 0.25,
-        pdRadius: 4,
-        pdSamples: 4,
-    },
-    medium: {
+    high: {
         radius: 0.2,
         scale: 0.75,
         samples: 8,
@@ -110,23 +99,13 @@ const AO: Record<
         pdRadius: 6,
         pdSamples: 8,
     },
-    high: {
-        radius: 0.2,
-        scale: 0.75,
-        samples: 12,
-        blendIntensity: 0.7,
-        thickness: 1.0,
-        resScale: 1,
-        pdRadius: 6,
-        pdSamples: 10,
-    },
     ultra: {
         radius: 0.26,
         scale: 0.95,
         samples: 16,
         blendIntensity: 0.85,
         thickness: 1.1,
-        resScale: 1,
+        resScale: 0.5,
         pdRadius: 8,
         pdSamples: 12,
     },
