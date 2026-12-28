@@ -1480,13 +1480,12 @@ export function chatBarStyles(u: typeof THEME.ui): string {
     letter-spacing: 1px;
     text-transform: uppercase;
     border-radius: 3px;
-    background: ${u.panelBg};
-    border: 1px solid ${u.border};
-    color: ${u.textMuted};
+    /* a wooden button, like the dialogs' (WOOD_BUTTON) */
+    ${WOOD_BUTTON}
     cursor: pointer;
-    opacity: 0.7;
+    opacity: 0.85;
 }
-.mechili-chat .c-strip:hover { opacity: 1; border-color: ${u.hover}; color: ${u.text}; }
+.mechili-chat .c-strip:hover { opacity: 1; border-color: ${u.hover}; color: ${u.brassLight}; }
 /* something was said while collapsed */
 .mechili-chat.unread .c-strip { opacity: 1; border-color: ${u.brass}; color: ${u.brassLight}; }
 .mechili-chat .c-panel { display: none; }
@@ -1495,21 +1494,23 @@ export function chatBarStyles(u: typeof THEME.ui): string {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px;
-    background: linear-gradient(180deg, rgba(40, 32, 24, 0.92), rgba(20, 16, 12, 0.95));
-    border: 1.5px solid ${u.border};
-    border-radius: 4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    padding: 10px;
+    /* parchment, written in ink, like the dialogs (PARCHMENT_FILL / PARCHMENT_EDGE) */
+    color: ${INK};
+    background: ${PARCHMENT_FILL};
+    border: none;
+    border-radius: 2px;
+    box-shadow: ${PARCHMENT_EDGE};
 }
+.mechili-chat .c-panel .mechili-chat-log { color: ${INK}; }
+.mechili-chat .c-panel .mechili-chat-log .cf-name { color: ${INK_RUST}; }
+.mechili-chat .c-panel .mechili-chat-log .cf-msg.system { color: ${INK_MUTED}; }
 .mechili-chat .c-emotes { display: flex; gap: 4px; justify-content: center; }
 .mechili-chat .c-emote {
     width: 36px;
     height: 36px;
     font-size: 20px;
-    background: ${u.techBuyBg};
-    border: 1px solid ${u.border};
+    ${WOOD_BUTTON}
     border-radius: 3px;
     cursor: pointer;
 }
@@ -1520,18 +1521,21 @@ export function chatBarStyles(u: typeof THEME.ui): string {
 .mechili-chat .c-input {
     flex: 1;
     padding: 6px 9px;
-    background: ${u.panelBgDark};
-    border: 1px solid ${u.border};
-    border-radius: 7px;
+    /* a dark inlaid slot in the parchment (.m-slot) */
+    background:
+        repeating-linear-gradient(1.5deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 4px),
+        linear-gradient(180deg, #0d0906 0%, #17100a 55%, #1d140c 100%);
+    border: 1px solid #2c2723;
+    border-radius: 2px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
     color: ${u.text};
     font-size: 13px;
 }
 .mechili-chat .c-send {
     padding: 0 14px;
-    background: ${u.techBuyBg};
-    border: 1px solid ${u.border};
-    border-radius: 7px;
-    color: ${u.text};
+    ${WOOD_BUTTON}
+    border-radius: 3px;
+    font-weight: 700;
     cursor: pointer;
     font-size: 13px;
 }

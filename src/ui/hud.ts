@@ -406,6 +406,15 @@ export function editorShopTypes(types: TypeRegistry): UnitType[] {
     return [...types.all()].filter((t) => !t.extra);
 }
 
+/** the menu's addition to a match's chat panel (main.ts: the hall's "open for matches" switch) */
+let matchChatExtra: (() => HTMLElement | null) | null = null;
+/** …and beside the chat bar (the hall's "someone wants a match" icon) */
+let matchChatSide: (() => HTMLElement | null) | null = null;
+export function setMatchChatExtra(fn: (() => HTMLElement | null) | null, side: (() => HTMLElement | null) | null = null): void {
+    matchChatExtra = fn;
+    matchChatSide = side;
+}
+
 export class Hud {
     onEndDeployment: (() => void) | null = null;
     /** the scenario editor's 🎥: its test battle as a replay */
@@ -2039,8 +2048,18 @@ export class Hud {
         this.mount(this.chatFloat.el);
 
         // the composer itself is shared with the lobby's chat — see ChatBar
-        const bar = new ChatBar({ onSend: (item) => this.onSendChat?.(item), leading: this.chatLog.el, onOpen: () => this.chatLog.scrollToEnd() });
+        // something of the menu's to show over the scrollback (the hall's "open for matches")
+        const extra = matchChatExtra?.() ?? null;
+        let leading: HTMLElement = this.chatLog.el;
+        if (extra) {
+            leading = document.createElement('div');
+            leading.className = 'c-leading';
+            leading.append(extra, this.chatLog.el);
+        }
+        const bar = new ChatBar({ onSend: (item) => this.onSendChat?.(item), leading, onOpen: () => this.chatLog.scrollToEnd() });
         this.chatBarWidget = bar;
+        const side = matchChatSide?.() ?? null;
+        if (side) bar.el.append(side);
         this.mount(bar.el);
 
         // phone: closing the chat by tapping away also releases its bar tab.

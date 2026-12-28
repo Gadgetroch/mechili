@@ -88,7 +88,7 @@ import { animateMenuSwap, createMenuBackdrop, playMenuArrival, prefersReducedMot
 import { createMenuSites, sitesLikely } from './ui/menuSites';
 import { createProfilePlate } from './menu/profilePlate';
 import { createCastleBanner } from './menu/castleBanner';
-import { ensureHudStyleSheet } from './ui/hud';
+import { ensureHudStyleSheet, setMatchChatExtra } from './ui/hud';
 import {
     SETTINGS_SAV_EXCLUDE,
     USER_AVATAR_STEAM_KEY,
@@ -2156,6 +2156,8 @@ const hallPanel = new HallPanel({
     menuShowing: () => menuChromeVisible && !started && currentMenuView !== 'session',
 });
 hallPanelRef = hallPanel;
+// a single-player match's chat panel gets the switch too
+if (hall.available) setMatchChatExtra(() => hallPanel.createMatchToggle(), () => hallPanel.createWaitingIcon());
 menuChromeEl.appendChild(hallPanel.el);
 // on the wrapper, not the menu chrome: the notices also show over a single-player match
 wrapper.appendChild(hallPanel.toastsEl);

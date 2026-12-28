@@ -259,8 +259,11 @@
   "hallStrip": "{{count}} online",
   "hallWants": "{{name}} wants a match.",
   "hallAskOpen": "Up for multiplayer?",
-  "hallAskOpenSolo": "Up for multiplayer? (A match ends this game.)",
   "hallAskYes": "Yes",
   "hallOpenNow": "Looking for players — a match starts by itself.",
-  "hallOpenStop": "Stop"
+  "hallOpenStop": "Stop",
+  "hallOpenToggle": "Open for matches",
+  "hallOpenWaiting": "{{count}} waiting",
+  "hallOpenOff": "Not open: click to be paired with others who want a match",
+  "hallWaitingIcon": "{{name}} wants a match — click to join"
 }

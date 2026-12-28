@@ -253,8 +253,11 @@
   "hallStrip": "{{count}} online",
   "hallWants": "{{name}} will spielen.",
   "hallAskOpen": "Lust auf Multiplayer?",
-  "hallAskOpenSolo": "Lust auf Multiplayer? (Ein Match beendet dieses Spiel.)",
   "hallAskYes": "Ja",
   "hallOpenNow": "Suche Mitspieler — ein Match startet von selbst.",
-  "hallOpenStop": "Stopp"
+  "hallOpenStop": "Stopp",
+  "hallOpenToggle": "Offen für Spiele",
+  "hallOpenWaiting": "{{count}} warten",
+  "hallOpenOff": "Nicht offen: Klicken, um mit anderen gepaart zu werden, die spielen wollen",
+  "hallWaitingIcon": "{{name}} will spielen – klicken zum Beitreten"
 }

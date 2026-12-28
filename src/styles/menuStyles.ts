@@ -402,6 +402,56 @@ ${chatFloatStyles(u, pc, ec)}
     color: ${u.brass};
 }
 .mechili-hall .hl-head { display: flex; align-items: center; justify-content: space-between; }
+/* open for matches: a switch in the hall chat's head, and in a single-player match's chat
+   panel (over its scrollback) — a wooden button like the dialogs' */
+.hl-open-toggle {
+    margin-left: auto;
+    margin-right: 6px;
+    white-space: nowrap;
+    padding: 4px 10px;
+    border-radius: 3px;
+    ${WOOD_BUTTON}
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.hl-open-toggle:hover { color: ${u.brassLight}; border-color: ${u.brass}; }
+.hl-open-toggle[hidden] { display: none; }
+/* someone wants a match: ⚔ beside the collapsed chat bar's strip (hall bar in the menu, a
+   single-player match's chat) — as tall as the strip, a wooden button like it, glowing softly;
+   after "Ignore" barely there and still */
+.hl-waiting {
+    position: absolute;
+    /* top and height: the strip's (hallPanel.renderToggle) */
+    top: 0;
+    height: 24px;
+    box-sizing: border-box;
+    /* the strip is 110px wide, centred */
+    left: calc(50% + 55px + 10px);
+    width: 34px;
+    padding: 0;
+    border-radius: 3px;
+    ${WOOD_BUTTON}
+    color: ${u.brassLight};
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    pointer-events: auto;
+    animation: hl-waiting-glow 1.8s ease-in-out infinite;
+}
+.mechili-chat.open .hl-waiting { display: none; }
+.hl-waiting[hidden] { display: none; }
+.hl-waiting:hover { color: #fff6e4; border-color: ${u.brassLight}; }
+.hl-waiting.quiet { opacity: 0.4; animation: none; color: ${u.textMuted}; filter: saturate(0.4); }
+.hl-waiting.quiet:hover { opacity: 0.9; color: ${u.brassLight}; filter: none; }
+@keyframes hl-waiting-glow {
+    0%, 100% { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 rgba(255, 200, 110, 0); opacity: 0.8; }
+    50% { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 10px rgba(255, 200, 110, 0.7); opacity: 1; }
+}
+.c-leading { display: flex; flex-direction: column; gap: 6px; }
+.c-leading > .hl-open-match { align-self: flex-start; margin: 0; }
+.hl-open-toggle.on { color: ${u.hpBar}; border-color: ${u.hpBar}; box-shadow: inset 0 0 8px rgba(120, 200, 72, 0.35), 0 2px 4px rgba(0, 0, 0, 0.35); }
 .mechili-hall .hl-collapse {
     padding: 0 6px;
     background: none;
@@ -411,7 +461,7 @@ ${chatFloatStyles(u, pc, ec)}
     line-height: 1;
     cursor: pointer;
 }
-.mechili-hall .hl-collapse:hover { color: ${u.text}; }
+.mechili-hall .hl-collapse:hover { color: ${INK}; }
 .mechili-hall .mechili-chat-log:empty { display: block; min-height: 60px; }
 .mechili-hall .hl-count, .mechili-hall .hl-empty { font-size: 11.5px; color: ${u.textMuted}; line-height: 1.4; }
 .mechili-hall .hl-row { display: flex; align-items: center; gap: 6px; padding: 2px 2px; }
@@ -2017,9 +2067,18 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
         0 0 1px rgba(0, 0, 0, 1),
         0 1px 2px rgba(0, 0, 0, 1),
         0 0 4px rgba(0, 0, 0, 0.8);
-    transition: color 0.16s ease;
+    transition: color 0.16s ease, text-shadow 0.2s ease, translate 0.16s ease;
 }
-.m-castle-banner:is(:hover, :focus-visible) .cb-name { color: ${u.brassLight}; }
+/* as the places' signs do under the pointer: lifts a little, warm */
+.m-castle-banner:is(:hover, :focus-visible) .cb-name {
+    color: ${u.brassLight};
+    translate: 0 -2px;
+    text-shadow:
+        0 0 1px rgba(0, 0, 0, 1),
+        0 1px 2px rgba(0, 0, 0, 1),
+        0 0 4px rgba(0, 0, 0, 0.8),
+        0 0 14px rgba(255, 190, 90, 0.5);
+}
 /* the flag in the wind: its free end lifts and drops a little */
 @keyframes cb-wave {
     0%, 100% { transform: skewY(1.2deg) scaleY(0.97); }
