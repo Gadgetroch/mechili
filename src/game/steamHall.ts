@@ -40,6 +40,7 @@ import {
     type HallLine,
     type HallMember,
     type HallRoom,
+    type HallProfile,
     type HallStatus,
 } from './hallCommon';
 import { GAME_VERSION } from './net';
@@ -55,7 +56,7 @@ const LIST_POLL_MS = 20_000;
 const ROSTER_POLL_MS = 3000;
 /** after the match lobby is gone, a moment before coming back (a rematch may open the next) */
 const RESUME_DELAY_MS = 1500;
-const MEMBER_KEYS = ['name', 'status', 'v'];
+const MEMBER_KEYS = ['name', 'status', 'v', 'open'];
 
 type Wire = { type: string } & Record<string, unknown>;
 
@@ -75,7 +76,8 @@ export class SteamHall implements Hall {
     private me = '';
     private members = new Set<string>();
     /** what each member put in their lobby member data */
-    private profiles = new Map<string, { name: string; status: HallStatus; v: string }>();
+    private profiles = new Map<string, HallProfile>();
+    private open = false;
     private lines: HallLine[] = [];
     private lineSeq = 0;
     private rooms: HallRoom[] = [];
@@ -83,6 +85,9 @@ export class SteamHall implements Hall {
     private announcedRooms = new Set<string>();
     /** members of every match lobby of this build in the list (running and waiting) */
     private playingCount = 0;
+    /** the roster / the room list were read since entering (see othersOnline) */
+    private rosterKnown = false;
+    private roomsKnown = false;
     private readonly muted = new MuteList();
 
     private wanted = false;
@@ -135,6 +140,7 @@ export class SteamHall implements Hall {
             status: this.profiles.get(id)?.status ?? 'menu',
             me: id === this.me,
             sameBuild: id === this.me || this.profiles.get(id)?.v === String(GAME_VERSION),
+            open: id === this.me ? this.open : !!this.profiles.get(id)?.open,
         }));
         return list.sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name));
     }
@@ -150,6 +156,11 @@ export class SteamHall implements Hall {
     /** everyone in the hall plus everyone in a match lobby of this build */
     onlineCount(): number {
         return this.members.size + this.playingCount;
+    }
+
+    othersOnline(): number | null {
+        if (!this.hallId || !this.rosterKnown || !this.roomsKnown) return null;
+        return this.members.size - 1 + this.playingCount;
     }
 
     isMuted(id: string): boolean {
@@ -180,6 +191,17 @@ export class SteamHall implements Hall {
         this.name = n;
         this.status = status;
         if (this.hallId) this.publishProfile();
+    }
+
+    get isOpen(): boolean {
+        return this.open;
+    }
+
+    setOpen(open: boolean): void {
+        if (open === this.open) return;
+        this.open = open;
+        if (this.hallId) this.publishProfile();
+        this.emit(null);
     }
 
     say(item: ChatItem): boolean {
@@ -294,14 +316,16 @@ export class SteamHall implements Hall {
         this.members = new Set();
         this.profiles.clear();
         this.firstRoster = true;
+        this.rosterKnown = false;
+        this.roomsKnown = false;
         this.seenMembers.clear();
         await lobby.leave();
         this.emit(null);
     }
 
     private publishProfile(): void {
-        this.profiles.set(this.me, { name: this.name, status: this.status, v: String(GAME_VERSION) });
-        void lobby.setMemberData({ name: this.name, status: this.status, v: String(GAME_VERSION) });
+        this.profiles.set(this.me, { name: this.name, status: this.status, v: String(GAME_VERSION), open: this.open });
+        void lobby.setMemberData({ name: this.name, status: this.status, v: String(GAME_VERSION), open: this.open ? '1' : '' });
         this.emit(null);
     }
 
@@ -321,12 +345,14 @@ export class SteamHall implements Hall {
             if (id === this.me) continue;
             this.known.add(id);
             const row = data[id] ?? {};
-            const next = { name: cleanName(row.name), status: cleanStatus(row.status), v: cleanName(row.v) };
+            const next = { name: cleanName(row.name), status: cleanStatus(row.status), v: cleanName(row.v), open: row.open === '1' };
             const prev = this.profiles.get(id);
-            if (!prev || prev.name !== next.name || prev.status !== next.status || prev.v !== next.v) changed = true;
+            if (!prev || prev.name !== next.name || prev.status !== next.status || prev.v !== next.v || prev.open !== next.open) changed = true;
             this.profiles.set(id, next);
         }
         this.noticeNewcomers();
+        if (!this.rosterKnown) changed = true;
+        this.rosterKnown = true;
         if (changed) this.emit(null);
     }
 
@@ -334,7 +360,7 @@ export class SteamHall implements Hall {
         for (const m of this.memberList()) {
             if (this.seenMembers.has(m.id) || !this.profiles.get(m.id)?.name) continue;
             this.seenMembers.add(m.id);
-            if (!this.firstRoster && !m.me) this.emit({ kind: 'joined', member: m });
+            if (!m.me) this.emit({ kind: 'joined', member: m, initial: this.firstRoster });
         }
         this.firstRoster = false;
     }
@@ -371,8 +397,9 @@ export class SteamHall implements Hall {
         let playing = 0;
         const rooms: HallRoom[] = [];
         for (const r of list) {
-            playing += r.memberCount;
             if (r.owner === this.me) continue;
+            // a host still listed in the hall (moving over right now) is counted there already
+            playing += r.memberCount - (this.members.has(r.owner) ? 1 : 0);
             if (r.data.round) continue;
             if (r.data.reserved && r.data.reserved !== this.me) continue;
             const mode = r.data.mode === '2v2' ? '2v2' : '1v1';
@@ -389,7 +416,8 @@ export class SteamHall implements Hall {
             });
         }
         this.rooms = rooms;
-        this.playingCount = playing;
+        this.playingCount = Math.max(0, playing);
+        this.roomsKnown = true;
         for (const room of rooms) {
             if (this.announcedRooms.has(room.key)) continue;
             this.announcedRooms.add(room.key);

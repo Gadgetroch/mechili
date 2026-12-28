@@ -19,6 +19,16 @@ export interface HallMember {
     me: boolean;
     /** plays this build — only then can a challenge be played */
     sameBuild: boolean;
+    /** wants a match ("Ja" to the hall's question): two such players are paired by themselves */
+    open: boolean;
+}
+
+/** what each member tells the hall about themself */
+export interface HallProfile {
+    name: string;
+    status: HallStatus;
+    v: string;
+    open: boolean;
 }
 
 export interface HallLine {
@@ -46,7 +56,8 @@ export interface HallRoom {
 }
 
 export type HallEvent =
-    | { kind: 'joined'; member: HallMember }
+    /** `initial`: already here when we came (the first look at the hall), not just arrived */
+    | { kind: 'joined'; member: HallMember; initial: boolean }
     | { kind: 'said'; line: HallLine }
     | { kind: 'room'; room: HallRoom }
     | { kind: 'challenge'; from: string; name: string; join: HallJoin; mode: '1v1' | '2v2' }
@@ -60,6 +71,12 @@ export interface Hall {
     chatLines(): readonly HallLine[];
     openRooms(): readonly HallRoom[];
     onlineCount(): number;
+    /**
+     * Everyone else online — the hall's other members plus the players in match rooms, nobody
+     * counted twice, ourselves not at all. Null until both the roster and the room list have
+     * been read once since entering (a number then would only jump).
+     */
+    othersOnline(): number | null;
     isMuted(id: string): boolean;
     setMuted(id: string, muted: boolean): void;
     /** `null` = something changed (roster, rooms, count); otherwise the event itself */
@@ -67,6 +84,9 @@ export interface Hall {
     /** whether we should be in the hall right now (menu or single player, no online match) */
     setWanted(wanted: boolean): void;
     setProfile(name: string, status: HallStatus): void;
+    /** wants a match (see HallMember.open) */
+    setOpen(open: boolean): void;
+    readonly isOpen: boolean;
     say(item: ChatItem): boolean;
     /** a room was opened for member `to`: tell them how to get in */
     sendChallenge(to: string, join: HallJoin, mode: '1v1' | '2v2'): void;

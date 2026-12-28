@@ -397,6 +397,18 @@ ${chatFloatStyles(u, pc, ec)}
     text-transform: uppercase;
     color: ${u.brass};
 }
+.mechili-hall .hl-head { display: flex; align-items: center; justify-content: space-between; }
+.mechili-hall .hl-collapse {
+    padding: 0 6px;
+    background: none;
+    border: none;
+    color: ${u.textMuted};
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+.mechili-hall .hl-collapse:hover { color: ${u.text}; }
+.mechili-hall .mechili-chat-log:empty { display: block; min-height: 60px; }
 .mechili-hall .hl-count, .mechili-hall .hl-empty { font-size: 11.5px; color: ${u.textMuted}; line-height: 1.4; }
 .mechili-hall .hl-row { display: flex; align-items: center; gap: 6px; padding: 2px 2px; }
 .mechili-hall .hl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -419,10 +431,11 @@ ${chatFloatStyles(u, pc, ec)}
 .mechili-hall-toasts {
     position: absolute;
     left: 50%;
-    top: calc(12px + env(safe-area-inset-top));
+    /* bottom centre, just above where the chat bar (menu) or a match's chat sits */
+    bottom: calc(64px + env(safe-area-inset-bottom));
     transform: translateX(-50%);
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: center;
     gap: 6px;
     pointer-events: none;
@@ -454,7 +467,7 @@ ${chatFloatStyles(u, pc, ec)}
     line-height: 1;
     cursor: pointer;
 }
-@keyframes hl-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes hl-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 /* Positioning only. The panel chrome belongs to the ChatBar inside, which
    collapses to a strip — a box drawn out here would stay behind as an empty
    frame around it. Mounted on the wrapper rather than inside .mechili-menu,

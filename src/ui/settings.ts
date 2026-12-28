@@ -101,6 +101,7 @@ export function openSettings(parent: HTMLElement): void {
         }
         overlay.querySelector('.s-chat-head')!.textContent = t('settings:chat');
         overlay.querySelector('.s-combat-text')!.textContent = t('settings:combatChat');
+        overlay.querySelector('.s-hall-text')!.textContent = t('settings:hallNotices');
         overlay.querySelector('.s-audio-mute-text')!.textContent = t('settings:audioMuted');
         overlay.querySelector('.s-voices-text')!.textContent = t('settings:voicesEnabled');
         overlay.querySelector('.s-mute-bg-text')!.textContent = t('settings:muteInBackground');
@@ -272,6 +273,7 @@ export function openSettings(parent: HTMLElement): void {
         `<section class="s-section">` +
         `<div class="s-section-head s-chat-head"></div>` +
         `<label class="s-row"><input type="checkbox" class="s-combat" /> <span class="s-combat-text"></span></label>` +
+        `<label class="s-row"><input type="checkbox" class="s-hall" /> <span class="s-hall-text"></span></label>` +
         `</section>` +
         `<section class="s-section">` +
         `<div class="s-section-head s-mp-head"></div>` +
@@ -460,6 +462,7 @@ export function openSettings(parent: HTMLElement): void {
     const vsync = overlay.querySelector<HTMLInputElement>('.s-vsync');
     const debugToggle = overlay.querySelector<HTMLInputElement>('.s-debug')!;
     const combat = overlay.querySelector<HTMLInputElement>('.s-combat')!;
+    const hallNotices = overlay.querySelector<HTMLInputElement>('.s-hall')!;
     const audioMute = overlay.querySelector<HTMLInputElement>('.s-audio-mute')!;
     const voicesToggle = overlay.querySelector<HTMLInputElement>('.s-voices')!;
     const muteBgToggle = overlay.querySelector<HTMLInputElement>('.s-mute-bg')!;
@@ -504,6 +507,7 @@ export function openSettings(parent: HTMLElement): void {
         const p = prefs();
         debugToggle.checked = p.debugOverlay;
         combat.checked = p.combatChat;
+        hallNotices.checked = p.hallNotices;
         audioMute.checked = p.audioMuted;
         voicesToggle.checked = p.voicesEnabled;
         muteBgToggle.checked = p.muteInBackground;
@@ -614,6 +618,7 @@ export function openSettings(parent: HTMLElement): void {
 
     debugToggle.addEventListener('change', () => updatePrefs({ debugOverlay: debugToggle.checked }));
     combat.addEventListener('change', () => updatePrefs({ combatChat: combat.checked }));
+    hallNotices.addEventListener('change', () => updatePrefs({ hallNotices: hallNotices.checked }));
     shakeSel.addEventListener('change', () => {
         updatePrefs({ cameraShake: shakeSel.value as Prefs['cameraShake'] });
     });

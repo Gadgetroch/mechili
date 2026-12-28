@@ -29,6 +29,7 @@ import {
     type HallLine,
     type HallMember,
     type HallRoom,
+    type HallProfile,
     type HallStatus,
 } from './hallCommon';
 import { fetchLobbyRooms, GAME_VERSION, getPeerServerConfig } from './net';
@@ -100,12 +101,16 @@ export class WebHall implements Hall {
     private isHub = false;
     private connected = false;
     private members = new Set<string>();
-    private profiles = new Map<string, { name: string; status: HallStatus; v: string }>();
+    private profiles = new Map<string, HallProfile>();
+    private open = false;
     private lines: HallLine[] = [];
     private lineSeq = 0;
     private rooms: HallRoom[] = [];
     private announcedRooms = new Set<string>();
     private playingCount = 0;
+    /** the roster / the room list were read since entering (see othersOnline) */
+    private rosterKnown = false;
+    private roomsKnown = false;
     private readonly muted = new MuteList();
     private readonly events = new HallEmitter();
     private readonly known = new Set<string>();
@@ -134,6 +139,7 @@ export class WebHall implements Hall {
             status: this.profiles.get(id)?.status ?? 'menu',
             me: id === this.me,
             sameBuild: id === this.me || this.profiles.get(id)?.v === String(GAME_VERSION),
+            open: id === this.me ? this.open : !!this.profiles.get(id)?.open,
         }));
         return list.sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name));
     }
@@ -148,6 +154,11 @@ export class WebHall implements Hall {
 
     onlineCount(): number {
         return this.members.size + this.playingCount;
+    }
+
+    othersOnline(): number | null {
+        if (!this.connected || !this.rosterKnown || !this.roomsKnown) return null;
+        return this.members.size - 1 + this.playingCount;
     }
 
     isMuted(id: string): boolean {
@@ -175,6 +186,21 @@ export class WebHall implements Hall {
         if (n === this.name && status === this.status) return;
         this.name = n;
         this.status = status;
+        this.publish();
+    }
+
+    get isOpen(): boolean {
+        return this.open;
+    }
+
+    setOpen(open: boolean): void {
+        if (open === this.open) return;
+        this.open = open;
+        this.publish();
+        this.events.emit(null);
+    }
+
+    private publish(): void {
         this.profiles.set(this.me, this.myProfile());
         if (!this.connected) return;
         if (this.isHub) this.queueRoster();
@@ -207,8 +233,8 @@ export class WebHall implements Hall {
 
     // ── joining and leaving ─────────────────────────────────────────────────
 
-    private myProfile(): { name: string; status: HallStatus; v: string } {
-        return { name: this.name, status: this.status, v: String(GAME_VERSION) };
+    private myProfile(): HallProfile {
+        return { name: this.name, status: this.status, v: String(GAME_VERSION), open: this.open };
     }
 
     private retryLater(ms = RETRY_MS): void {
@@ -280,6 +306,12 @@ export class WebHall implements Hall {
         peer.on('connection', (conn) => this.acceptMember(conn));
         this.queueRoster();
         this.events.emit(null);
+        // a new hub (the last one left) gets everyone back over a second or two: count after that
+        setTimeout(() => {
+            if (this.peer !== peer) return;
+            this.rosterKnown = true;
+            this.events.emit(null);
+        }, 2500);
     }
 
     private becomeMember(peer: Peer, conn: DataConnection): void {
@@ -315,6 +347,8 @@ export class WebHall implements Hall {
         this.connected = false;
         this.members = new Set();
         this.firstRoster = true;
+        this.rosterKnown = false;
+        this.roomsKnown = false;
         this.seenMembers.clear();
         peer?.destroy();
         this.events.emit(null);
@@ -339,7 +373,7 @@ export class WebHall implements Hall {
                 this.memberConns.set(id, conn);
                 this.members.add(id);
                 this.known.add(id);
-                this.profiles.set(id, { name: cleanName(msg.name), status: cleanStatus(msg.status), v: cleanName(msg.v) });
+                this.profiles.set(id, { name: cleanName(msg.name), status: cleanStatus(msg.status), v: cleanName(msg.v), open: msg.open === true });
                 if (isNew && this.lines.length) conn.send({ t: 'backlog', lines: this.lines.filter((l) => !this.muted.has(l.id)) });
                 this.queueRoster();
                 this.events.emit(null);
@@ -380,7 +414,7 @@ export class WebHall implements Hall {
         this.rosterTimer = setTimeout(() => {
             this.rosterTimer = null;
             if (!this.isHub) return;
-            const list = [...this.members].map((id) => ({ id, ...(this.profiles.get(id) ?? { name: '', status: 'menu', v: '' }) }));
+            const list = [...this.members].map((id) => ({ id, ...(this.profiles.get(id) ?? { name: '', status: 'menu', v: '', open: false }) }));
             for (const conn of this.memberConns.values()) conn.send({ t: 'roster', list });
             this.noticeNewcomers();
         }, 300);
@@ -409,9 +443,10 @@ export class WebHall implements Hall {
                     if (!id) continue;
                     ids.add(id);
                     this.known.add(id);
-                    if (id !== this.me) this.profiles.set(id, { name: cleanName(e.name), status: cleanStatus(e.status), v: cleanName(e.v) });
+                    if (id !== this.me) this.profiles.set(id, { name: cleanName(e.name), status: cleanStatus(e.status), v: cleanName(e.v), open: e.open === true });
                 }
                 this.members = ids;
+                this.rosterKnown = true;
                 for (const id of [...this.profiles.keys()]) if (!ids.has(id)) this.profiles.delete(id);
                 this.noticeNewcomers();
                 this.events.emit(null);
@@ -452,7 +487,7 @@ export class WebHall implements Hall {
         for (const m of this.memberList()) {
             if (this.seenMembers.has(m.id) || !this.profiles.get(m.id)?.name) continue;
             this.seenMembers.add(m.id);
-            if (!this.firstRoster && !m.me) this.events.emit({ kind: 'joined', member: m });
+            if (!m.me) this.events.emit({ kind: 'joined', member: m, initial: this.firstRoster });
         }
         this.firstRoster = false;
     }
@@ -510,15 +545,18 @@ export class WebHall implements Hall {
         }
         if (!this.connected) return;
         const mine = this.name.toLowerCase();
+        // a host still listed in the hall (moving over right now) is counted there already
+        const inHall = new Set([...this.profiles.values()].map((p) => p.name.toLowerCase()));
         let playing = 0;
         const rooms: HallRoom[] = [];
         for (const r of list) {
+            const name = r.name.toLowerCase();
+            if (name === mine) continue;
             if (r.kind === 'spectate') {
-                playing += r.roster?.length ?? 2;
+                playing += (r.roster?.length ?? 2) - (inHall.has(name) ? 1 : 0);
                 continue;
             }
-            playing += 1;
-            if (r.name.toLowerCase() === mine) continue;
+            if (!inHall.has(name)) playing += 1;
             const limit = r.mode === '2v2' ? 4 : 2;
             rooms.push({
                 key: `web:${r.name}`,
@@ -531,7 +569,8 @@ export class WebHall implements Hall {
             });
         }
         this.rooms = rooms;
-        this.playingCount = playing;
+        this.playingCount = Math.max(0, playing);
+        this.roomsKnown = true;
         for (const room of rooms) {
             if (this.announcedRooms.has(room.key)) continue;
             this.announcedRooms.add(room.key);

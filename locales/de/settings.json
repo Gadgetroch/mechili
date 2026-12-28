@@ -346,5 +346,6 @@
     "mixed": "Einheiten ein Klick, Gebäude Doppelklick",
     "fast": "Schnell (ein Klick)",
     "classic": "Klassisch (Doppelklick)"
-  }
+  },
+  "hallNotices": "Fragen, wenn Spieler online kommen"
 }

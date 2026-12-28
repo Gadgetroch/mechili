@@ -2123,27 +2123,68 @@ function challengeFromHall(member: HallMember): void {
             hall.sendChallenge(member.id, { transport: 'web', name: getPlayerName() }, '1v1');
         }
         hallChallengeTo = member.id;
-        setStatus(t('menu:hallChallengeSent', { name: member.name }), 8000);
     });
 }
 
 const hallPanel = new HallPanel({
     joinRoom: (room: HallRoom) => leaveSoloThen(() => joinFromHall(room.join)),
-    challenge: (member: HallMember) => leaveSoloThen(() => challengeFromHall(member)),
     acceptChallenge: (_from: string, join: HallJoin) => leaveSoloThen(() => joinFromHall(join)),
     inSoloMatch: () => started && !matchOnline,
+    busyOnline: () => !!pending || !!hosting || (started && matchOnline),
     menuShowing: () => menuChromeVisible && !started && currentMenuView !== 'session',
 });
 hallPanelRef = hallPanel;
 menuChromeEl.appendChild(hallPanel.el);
 // on the wrapper, not the menu chrome: the notices also show over a single-player match
 wrapper.appendChild(hallPanel.toastsEl);
+/**
+ * Open for multiplayer: in the background, two open players are paired. Every client sorts
+ * the open players of its build the same way and pairs neighbours (1st+2nd, 3rd+4th, …); of
+ * a pair, the lower id opens a 1v1 room reserved for the other and sends the challenge, the
+ * other — open, so yes already — joins (hallPanel). If they say no after all (not open
+ * anymore by the time it arrived) or nobody comes in time, the room closes and we are open
+ * again; the same partner is then left out for a while.
+ */
+const HALL_PAIR_WAIT_MS = 30_000;
+const HALL_PAIR_RETRY_MS = 20_000;
+const hallPairTried = new Map<string, number>();
+let hallPairTimer: ReturnType<typeof setTimeout> | null = null;
+function tryHallPairing(): void {
+    if (!hall.active || !hall.isOpen || pending || hosting || (started && matchOnline)) return;
+    const now = Date.now();
+    const open = hall
+        .memberList()
+        .filter((m) => m.open && m.sameBuild && (m.me || now - (hallPairTried.get(m.id) ?? 0) > HALL_PAIR_RETRY_MS));
+    if (open.length < 2) return;
+    const ids = open.map((m) => m.id).sort();
+    const mine = ids.indexOf(open.find((m) => m.me)?.id ?? '');
+    // the higher id of a pair waits for the lower one's room
+    if (mine < 0 || mine % 2 === 1 || mine + 1 >= ids.length) return;
+    const partner = open.find((m) => m.id === ids[mine + 1])!;
+    hallPairTried.set(partner.id, now);
+    hall.setOpen(false);
+    leaveSoloThen(() => {
+        challengeFromHall(partner);
+        if (hallPairTimer) clearTimeout(hallPairTimer);
+        hallPairTimer = setTimeout(() => {
+            hallPairTimer = null;
+            if (hosting && hallChallengeTo === partner.id && hosting.hub.connectedSeats().length === 0) hallPairGaveUp();
+        }, HALL_PAIR_WAIT_MS);
+    });
+}
+/** the paired room stayed empty: close it, back to the menu, open again */
+function hallPairGaveUp(): void {
+    hallChallengeTo = null;
+    cancelHost();
+    showMenuView('mp');
+    hall.setOpen(true);
+}
 hall.subscribe((e) => {
-    // they said no: the room opens to everyone again
-    if (e?.kind === 'declined' && hosting?.transport === 'steam' && hallChallengeTo) {
-        hallChallengeTo = null;
-        void steamLobby.mergeFullData({ reserved: '' });
+    if (e?.kind === 'declined') {
+        if (hosting && hallChallengeTo) hallPairGaveUp();
+        return;
     }
+    tryHallPairing();
 });
 
 /** where the hall should be, from what this client is doing — cheap, run often */

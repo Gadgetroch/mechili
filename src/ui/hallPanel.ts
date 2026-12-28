@@ -1,28 +1,40 @@
 /**
- * The hall on screen: a chat bar bottom-centre of the main menu (where a room's chat sits too)
- * that opens into who is online, the rooms waiting for an opponent, and the hall's chat — plus
- * small notice cards (someone waits, someone challenges you, someone came online) that also
- * show over a single-player match. Data and networking live in game/steamHall.ts.
+ * The hall on screen.
+ *
+ * - The hall's chat: a chat bar bottom-centre of the menu (where a room's chat sits too),
+ *   "Hall · n online", opening into the conversation. Collapses again with ▾ (or a click
+ *   elsewhere, or Escape).
+ * - Notices, bottom centre over the menu and over a single-player match alike: someone came
+ *   online, or wants a match — "Up for multiplayer?" [Yes] [Ignore] [×]. Yes makes us *open*
+ *   (hall.setOpen): in the background, two open players are paired by themselves (main.ts
+ *   tryHallPairing; the paired room's challenge is joined here without asking). While open, a
+ *   card says so [Stop]. × = not now, ask again next time; Ignore = no more questions this
+ *   session; Settings → "Ask when players come online" = never. Someone waiting for an
+ *   opponent in a room [Join] shows too.
+ *
+ * Data and networking live in game/steamHall.ts / game/webHall.ts.
  */
 
 import type { ChatItem } from '../game/emotes';
 import { hall, type HallEvent, type HallJoin, type HallMember, type HallRoom } from '../game/hall';
+import { prefs } from '../game/prefs';
 import { t } from '../i18n';
 import { ChatBar } from './chatBar';
 import { ChatFloat, ChatLog } from './chatFloat';
 
 export interface HallPanelActions {
     joinRoom(room: HallRoom): void;
-    challenge(member: HallMember): void;
     acceptChallenge(from: string, join: HallJoin): void;
     /** true while a single-player match runs (notices then say what accepting costs) */
     inSoloMatch(): boolean;
+    /** a room is open or being joined, or an online match runs: no notices then */
+    busyOnline(): boolean;
     /** the menu is up and showing a screen the hall bar belongs on */
     menuShowing(): boolean;
 }
 
-const TOAST_MS = 9000;
-const TOAST_MAX = 3;
+const NOTICE_MS = 15_000;
+const NOTICE_MAX = 3;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
     const e = document.createElement(tag);
@@ -33,27 +45,30 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 
 export class HallPanel {
     readonly el = el('div', 'mechili-hall');
+    /** notices — mounted on the wrapper, so they also show over a match */
     readonly toastsEl = el('div', 'mechili-hall-toasts');
     private readonly float = new ChatFloat(true);
     private readonly log = new ChatLog();
     private readonly bar: ChatBar;
-    private readonly listEl = el('div', 'hl-list');
-    private readonly roomsEl = el('div', 'hl-rooms');
-    private readonly countEl = el('div', 'hl-count');
     private loggedSeq = 0;
     private shown = false;
+    /** "Ignore": no notices for the rest of the session */
+    private ignored = false;
+    private lastCount: number | null = null;
+    /** open players we already asked about (asked again only after they stopped being open) */
+    private askedOpen = new Set<string>();
 
     constructor(private readonly actions: HallPanelActions) {
         this.el.style.display = 'none';
         const leading = el('div', 'hl-body');
-        leading.append(
-            el('div', 'hl-title', t('menu:hallTitle')),
-            this.countEl,
-            this.listEl,
-            this.roomsEl,
-            el('div', 'hl-title', t('menu:hallChatTitle')),
-            this.log.el,
-        );
+        // open, the bar's strip is gone: this is the way back down
+        const head = el('div', 'hl-head');
+        const collapse = el('button', 'hl-collapse', '▾');
+        collapse.type = 'button';
+        collapse.title = t('menu:close');
+        collapse.addEventListener('click', () => this.bar.close());
+        head.append(el('div', 'hl-title', t('menu:hallChatTitle')), collapse);
+        leading.append(head, this.log.el);
         this.bar = new ChatBar({
             onSend: (item: ChatItem) => {
                 hall.say(item);
@@ -69,18 +84,68 @@ export class HallPanel {
 
     /** re-check whether the bar belongs on screen (menu view changes, match start/end) */
     sync(): void {
+        // joining, hosting or playing online: what the cards offered is settled
+        if (this.actions.busyOnline() && this.toastsEl.childElementCount) this.toastsEl.replaceChildren();
         const show = hall.active && this.actions.menuShowing();
         if (show === this.shown) return;
         this.shown = show;
         this.el.style.display = show ? '' : 'none';
-        // re-rendered on hall changes only: a rebuild under the pointer would eat a click
         if (show) this.render();
         else this.bar.close();
+    }
+
+    private noticesAllowed(): boolean {
+        return prefs().hallNotices && !this.ignored && !hall.isOpen && !this.actions.busyOnline();
+    }
+
+    /** "Up for multiplayer?" — about one member who came online or wants a match */
+    private ask(member: HallMember, wants: boolean): void {
+        // another build could not play the match
+        if (!member.sameBuild || !this.noticesAllowed()) return;
+        const solo = this.actions.inSoloMatch();
+        const who = t(wants ? 'menu:hallWants' : 'menu:hallAskNew', { name: member.name });
+        const q = t(solo ? 'menu:hallAskOpenSolo' : 'menu:hallAskOpen');
+        this.notice(
+            `${who} ${q}`,
+            [
+                { label: t('menu:hallAskYes'), run: () => this.setOpen(true) },
+                { label: t('menu:hallAskIgnore'), run: () => this.ignore() },
+            ],
+            'ask:' + member.id,
+        );
+    }
+
+    /** open for a match, or not anymore */
+    setOpen(open: boolean): void {
+        hall.setOpen(open);
+    }
+
+    /** the "you are open" card follows the hall's state; open players we have not asked about yet are asked about */
+    private syncOpen(): void {
+        const has = !!this.toastsEl.querySelector('[data-key="open"]');
+        if (hall.isOpen && !has) {
+            for (const card of [...this.toastsEl.children] as HTMLElement[]) if (card.dataset.key?.startsWith('ask:')) card.remove();
+            this.notice(t('menu:hallOpenNow'), [{ label: t('menu:hallOpenStop'), run: () => this.setOpen(false) }], 'open', 0);
+        } else if (!hall.isOpen && has) this.dropNotice('open');
+        const openIds = new Set<string>();
+        for (const m of hall.memberList()) {
+            if (m.me || !m.open) continue;
+            openIds.add(m.id);
+            if (this.askedOpen.has(m.id)) continue;
+            this.askedOpen.add(m.id);
+            this.ask(m, true);
+        }
+        for (const id of [...this.askedOpen]) {
+            if (openIds.has(id)) continue;
+            this.askedOpen.delete(id);
+            this.dropNotice('ask:' + id);
+        }
     }
 
     private onHall(e: HallEvent | null): void {
         if (!e) {
             this.sync();
+            this.syncOpen();
             if (this.shown) this.render();
             return;
         }
@@ -92,32 +157,38 @@ export class HallPanel {
                     this.bar.markUnread();
                 }
                 return;
-            case 'joined':
-                this.toast(t('menu:hallToastJoined', { name: e.member.name }));
+            case 'joined': {
+                if (!e.initial) this.log.addSystem(t('menu:hallToastJoined', { name: e.member.name }));
+                // already open: syncOpen asks about them as such
+                if (e.member.open) return;
+                this.ask(e.member, false);
                 return;
+            }
             case 'room': {
+                if (!this.noticesAllowed()) return;
                 const solo = this.actions.inSoloMatch();
                 const text = t(solo ? 'menu:hallToastRoomSolo' : 'menu:hallToastRoom', { name: e.room.host, mode: e.room.mode });
-                this.toast(text, [{ label: t('menu:hallJoin'), run: () => this.actions.joinRoom(e.room) }]);
+                this.notice(text, [{ label: t('menu:hallJoin'), run: () => this.actions.joinRoom(e.room) }], 'room:' + e.room.key);
                 return;
             }
             case 'challenge': {
-                const solo = this.actions.inSoloMatch();
-                const text = t(solo ? 'menu:hallToastChallengeSolo' : 'menu:hallToastChallenge', { name: e.name, mode: e.mode });
-                this.toast(
-                    text,
-                    [
-                        { label: t('menu:hallAccept'), run: () => this.actions.acceptChallenge(e.from, e.join) },
-                        { label: t('menu:hallDecline'), run: () => hall.declineChallenge(e.from) },
-                    ],
-                    30_000,
-                );
+                // the room the pairing opened for us: open means yes already
+                if (!hall.isOpen || this.actions.busyOnline()) {
+                    hall.declineChallenge(e.from);
+                    return;
+                }
+                hall.setOpen(false);
+                this.actions.acceptChallenge(e.from, e.join);
                 return;
             }
             case 'declined':
-                this.toast(t('menu:hallDeclined', { name: e.name }));
                 return;
         }
+    }
+
+    private ignore(): void {
+        this.ignored = true;
+        this.toastsEl.replaceChildren();
     }
 
     /** the scrollback picks up whatever the hall holds that it has not shown yet */
@@ -130,66 +201,26 @@ export class HallPanel {
     }
 
     private render(): void {
-        const members = hall.memberList();
-        const rooms = hall.openRooms();
-        const count = hall.onlineCount();
         const strip = this.bar.el.querySelector('.c-strip');
+        // others only; while the hall is still finding out (entering, a new hub), the last
+        // known number stays — or, before there is one, just "Chat"
+        const n = hall.othersOnline();
+        if (n !== null) this.lastCount = n;
         if (strip) {
-            strip.textContent = rooms.length
-                ? t('menu:hallStripRooms', { count, rooms: rooms.length })
-                : t('menu:hallStrip', { count });
-        }
-        this.bar.el.classList.toggle('hall-rooms', rooms.length > 0);
-        const playing = count - members.length;
-        this.countEl.textContent = playing > 0 ? t('menu:hallPlaying', { count: playing }) : '';
-        this.countEl.style.display = playing > 0 ? '' : 'none';
-
-        this.listEl.replaceChildren();
-        if (members.length <= 1) this.listEl.append(el('div', 'hl-empty', t('menu:hallAlone')));
-        for (const m of members) {
-            const row = el('div', m.me ? 'hl-row me' : 'hl-row');
-            const name = el('span', 'hl-name', m.me ? `${m.name} (${t('menu:hallYou')})` : m.name);
-            const state = el('span', 'hl-state', t(m.status === 'solo' ? 'menu:hallStatusSolo' : 'menu:hallStatusMenu'));
-            row.append(name, state);
-            if (!m.me) {
-                const muted = hall.isMuted(m.id);
-                const mute = el('button', 'hl-btn hl-mute', t(muted ? 'menu:hallUnmute' : 'menu:hallMute'));
-                mute.type = 'button';
-                mute.addEventListener('click', () => hall.setMuted(m.id, !muted));
-                row.append(mute);
-                // another build could not play the match the challenge opens
-                if (m.sameBuild) {
-                    const challenge = el('button', 'hl-btn', t('menu:hallChallenge'));
-                    challenge.type = 'button';
-                    challenge.addEventListener('click', () => this.actions.challenge(m));
-                    row.append(challenge);
-                }
-            }
-            this.listEl.append(row);
-        }
-
-        this.roomsEl.replaceChildren();
-        if (rooms.length) {
-            this.roomsEl.append(el('div', 'hl-title', t('menu:hallRoomsTitle')));
-            for (const r of rooms) {
-                const row = el('div', 'hl-row room');
-                row.append(
-                    el('span', 'hl-name', t('menu:hallRoomRow', { name: r.host, mode: r.mode })),
-                    el('span', 'hl-state', `${r.members}/${r.limit}`),
-                );
-                const join = el('button', 'hl-btn', t('menu:hallJoin'));
-                join.type = 'button';
-                join.addEventListener('click', () => this.actions.joinRoom(r));
-                row.append(join);
-                this.roomsEl.append(row);
-            }
+            strip.textContent = this.lastCount === null ? t('menu:hallChatTitle') : t('menu:hallStrip', { count: this.lastCount });
         }
         this.appendLines();
     }
 
-    /** a notice card, top centre, over the menu and over a single-player match alike */
-    toast(text: string, buttons: { label: string; run: () => void }[] = [], ms = TOAST_MS): void {
+    private dropNotice(key: string): void {
+        for (const card of [...this.toastsEl.children] as HTMLElement[]) if (card.dataset.key === key) card.remove();
+    }
+
+    /** a notice card, bottom centre */
+    private notice(text: string, buttons: { label: string; run: () => void }[] = [], key?: string, ms = NOTICE_MS): void {
+        if (key) this.dropNotice(key);
         const card = el('div', 'hl-toast');
+        if (key) card.dataset.key = key;
         card.append(el('span', 'hl-toast-text', text));
         const close = () => card.remove();
         for (const b of buttons) {
@@ -201,12 +232,19 @@ export class HallPanel {
             });
             card.append(btn);
         }
-        const x = el('button', 'hl-toast-x', '×');
-        x.type = 'button';
-        x.addEventListener('click', close);
-        card.append(x);
+        // the "you are open" card goes with its own button only
+        if (key !== 'open') {
+            const x = el('button', 'hl-toast-x', '×');
+            x.type = 'button';
+            x.addEventListener('click', close);
+            card.append(x);
+        }
         this.toastsEl.append(card);
-        while (this.toastsEl.children.length > TOAST_MAX) this.toastsEl.firstChild?.remove();
-        setTimeout(close, ms);
+        while (this.toastsEl.children.length > NOTICE_MAX) {
+            const oldest = [...this.toastsEl.children].find((c) => (c as HTMLElement).dataset.key !== 'open');
+            if (!oldest) break;
+            oldest.remove();
+        }
+        if (ms > 0) setTimeout(() => card.remove(), ms);
     }
 }

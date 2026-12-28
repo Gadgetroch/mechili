@@ -73,6 +73,8 @@ export type PackPickup = (typeof PACK_PICKUPS)[number];
 export interface Prefs {
     /** show the in-match (combat) chat at all: bar, bubbles, messages */
     combatChat: boolean;
+    /** the hall may ask "someone is online — up for a game?" and show who waits (steamHall / webHall) */
+    hallNotices: boolean;
     /** Master mute — silences sfx, music, and ui. */
     audioMuted: boolean;
     /** replays (and their films): the camera follows the fighting by itself (battleCamera.ts) */
@@ -406,6 +408,7 @@ export function hardwareProbe(): HardwareProbe | null {
 let storedHadLanguage = false;
 const DEFAULTS: Prefs = {
     combatChat: true,
+    hallNotices: true,
     audioMuted: false,
     autoBattleCamera: true,
     cameraShake: 'normal',
@@ -803,6 +806,7 @@ function asUnitInterval(): Sanitizer {
 
 const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     combatChat: asBool,
+    hallNotices: asBool,
     audioMuted: asBool,
     autoBattleCamera: asBool,
     cameraShake: asWord(CAMERA_SHAKE_LEVELS),
