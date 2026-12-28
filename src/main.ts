@@ -2873,7 +2873,7 @@ function startGame(
     menuSites.setWanted(false);
     playMatchMusic();
 
-    if (star?.role === 'guest' && !resume?.local) {
+    if (star?.role === 'guest' && !resume?.local && !star.session.hostless) {
         // Only a GUEST ever saves one — if the HOST's own tab reloads, its
         // StarHub (and the whole match) is gone with it, nothing to resume
         // into. joinStarRoom always dials the room code fresh, so all that

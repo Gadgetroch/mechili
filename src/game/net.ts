@@ -1680,6 +1680,8 @@ export class StarHub implements HostHub {
 
 /** What `Game` needs from a star guest connection during actual play. */
 export interface GuestSession {
+    /** a correspondence match: there is no live host to call back after a reload */
+    readonly hostless?: boolean;
     onClose: (() => void) | null;
     attach(handler: (msg: NetMessage) => void): void;
     send(msg: NetMessage): void;

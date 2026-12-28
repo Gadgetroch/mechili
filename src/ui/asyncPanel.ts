@@ -1,5 +1,5 @@
 /** Correspondence match windows (src/game/asyncMatch.ts): match list, invitation, other device, leaving, status banner. */
-import { AsyncError, call, createAsyncMatch, listAsyncMatches, matchLink, playAnyone, type MatchKey, type MatchSummary } from '../game/asyncMatch';
+import { AsyncError, call, createAsyncMatch, enterAsync, listAsyncMatches, matchLink, playAnyone, type MatchKey, type MatchSummary } from '../game/asyncMatch';
 import { t } from '../i18n';
 import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './turnAlerts';
 
@@ -84,7 +84,10 @@ function addShare(box: HTMLElement, link: string): void {
     });
 }
 
-const go = (key: MatchKey): void => location.assign(matchLink(key));
+function go(key: MatchKey): void {
+    document.querySelector('.async-back')?.remove();
+    void enterAsync(key);
+}
 
 function reasonOf(e: unknown): string {
     console.warn('correspondence', e);

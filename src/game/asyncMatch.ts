@@ -7,7 +7,7 @@ import { Game } from './game';
 import type { Action, LoggedAction } from './actions';
 import type { GuestSession, NetMessage } from './net';
 import { findBuild, leaveOldBuild } from './builds';
-import { clearStarResumeMarker, contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
+import { contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
 import type { ChatItem } from './emotes';
 import { getPlayerName } from './player';
 import { playerKey } from './playerKey';
@@ -137,6 +137,7 @@ const isOver = (game: Game | null): boolean => game?.['matchOver'] ?? false;
 
 /** Presents itself to the game as a guest's link, and answers in the host's place. */
 export class AsyncSession implements GuestSession {
+    readonly hostless = true;
     onClose: (() => void) | null = null;
     private handler: ((msg: NetMessage) => void) | null = null;
     private readonly backlog: NetMessage[] = [];
@@ -583,8 +584,6 @@ function hookGame(): void {
         wire.call(this, session);
         if (session instanceof AsyncSession) session.onGame(this);
     };
-    // the game notes how to call back a live host: there is none here, the link is enough
-    window.addEventListener('pagehide', clearStarResumeMarker);
 }
 
 function parseLink(search: string): MatchKey | null {
@@ -593,17 +592,36 @@ function parseLink(search: string): MatchKey | null {
 }
 
 type Play = (session: AsyncSession, first: NetMessage) => void;
+/** set once the page can open a match; the match it holds, one per page */
+let playHere: Play | null = null;
+let openedId: string | null = null;
 
 /** Opens the match of the address, if there is one; "false": the menu shows as usual. */
 export async function startAsync(play: Play): Promise<boolean> {
     followTurnCount();
+    playHere = play;
     const key = parseLink(location.search);
-    if (!key) return leaveOldBuild();
+    return key ? openLinked(key, play) : leaveOldBuild();
+}
+
+/** From the menu: without loading the page again, so the units it has prepared are ready to use. */
+export async function enterAsync(key: MatchKey): Promise<void> {
+    const link = matchLink(key);
+    if (!playHere || openedId) {
+        location.assign(link);
+        return;
+    }
+    history.replaceState(null, '', link);
+    if (!(await openLinked(key, playHere))) history.replaceState(null, '', location.pathname);
+}
+
+async function openLinked(key: MatchKey, play: Play): Promise<boolean> {
     try {
         const session = await AsyncSession.open(key, new URLSearchParams(location.search).has('rewatch'));
         if (session.playable) {
             hookGame();
             hookBattles(() => key.id);
+            openedId = key.id;
             void listAsyncMatches().then((all) => forgetBattles(all.map(({ id }) => id))).catch(() => undefined);
             play(session, session.catchUp());
             return true;
