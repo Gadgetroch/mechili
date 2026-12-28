@@ -50,6 +50,19 @@ function contentHash() {
 
 const buildContentHash = contentHash();
 
+/** What a correspondence match has to be finished with: the content plus the code (src/), also when the version stays the same. */
+function buildId() {
+    const hash = createHash('sha256').update(buildContentHash);
+    for (const file of readdirSync(resolve('src'), { recursive: true }).map((name) => name.split('\\').join('/')).sort()) {
+        const path = resolve('src', file);
+        if (/(^|\/)\./.test(file) || statSync(path).isDirectory()) continue;
+        hash.update(file).update('\0').update(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')).update('\0');
+    }
+    return hash.digest('hex');
+}
+
+const thisBuildId = buildId();
+
 /** Copy backend/ (PHP matchmaking, etc.) into dist alongside the game bundle. */
 function copyBackend() {
     return {
@@ -58,10 +71,13 @@ function copyBackend() {
             cpSync(backendDir, resolve('dist/backend'), { recursive: true });
             // which build the game next to it is — replays.html flags replays of other builds
             const [major = 0, minor = 0, patch = 0] = appVersion.split('-')[0].split('.').map(Number);
+            const gameVersion = major * 1_000_000 + minor * 1_000 + patch;
             writeFileSync(
                 resolve('dist/backend/build.json'),
-                JSON.stringify({ version: appVersion, gameVersion: major * 1_000_000 + minor * 1_000 + patch, contentHash: buildContentHash }),
+                JSON.stringify({ version: appVersion, gameVersion, contentHash: buildContentHash }),
             );
+            // this build's own page: the deploy keeps it, so a match started with it can be finished with it (src/game/builds.ts)
+            cpSync(resolve('dist/index.html'), resolve(`dist/play-${gameVersion}-${thisBuildId.slice(0, 8)}.html`));
         },
     };
 }
@@ -129,6 +145,7 @@ export default defineConfig(({ command }) => ({
         __GIT_BRANCH__: JSON.stringify(gitBranch()),
         __STEAM_APP_ID__: JSON.stringify(steamAppId),
         __CONTENT_HASH__: JSON.stringify(buildContentHash),
+        __BUILD_ID__: JSON.stringify(thisBuildId),
     },
     plugins: [copyBackend(), addPlugins(command)],
 }));
