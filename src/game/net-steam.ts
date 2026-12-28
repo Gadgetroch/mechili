@@ -1274,7 +1274,8 @@ export async function hostOrJoinSteamStar(
     initialRoster: CanonicalSeatDef[],
     mode: '1v1' | '2v2' = '2v2',
 ): Promise<{ role: 'host'; hub: SteamStarHub; lobbyId: string } | { role: 'guest'; session: SteamGuestSession; lobbyId: string }> {
-    const openRooms = await lobby.getLobbies();
+    // filtered by Steam as well (runtime 1.12.10+; an older one ignores it and the filter below does it all)
+    const openRooms = await lobby.getLobbies({ game: 'melodan', version: String(GAME_VERSION), mode });
     const me = String(await steam.getSteamId());
     // Same filter the browsable room list applies (listRoomAds in main.ts): matching on mode
     // alone let quick match connect to a lobby running another build, only to be rejected by

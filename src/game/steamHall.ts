@@ -4,22 +4,23 @@
  * players: a room nobody sees is a room nobody joins. In the hall you see who else is around,
  * can talk to them, see who is waiting in a room right now, and challenge someone directly.
  *
- * Shape:
+ * Shape — Steam carries all of it, no player relays for others and no server of ours is involved:
  * - The hall is a Steam lobby tagged `game: HALL_GAME` (not 'melodan', so room lists and quick
  *   match never mistake it for a match). The biggest one is joined; none → one is opened. Two
  *   halls that happen to exist at once drift together: members of the smaller (on a tie: the
- *   one with the higher id) move over.
- * - Who is there is the lobby's member list. Names, status and chat go over P2P, relayed by the
- *   lobby OWNER (a star, like the match rooms): members talk to the owner only, and the owner
- *   sends everyone the roster and each line said. Steam hands ownership on when the owner
- *   leaves; everyone then says hello to the new owner, who already holds the last roster.
+ *   one with the higher id) move over. A full hall (250) is passed by, so a second one opens.
+ * - Who is there: the lobby's member list. Name, status and build: each member's own lobby
+ *   member data, which Steam shows every member (read here every few seconds).
+ * - Chat: Steam's lobby chat — one send, Steam hands the line to everyone (the sender too).
  * - The runtime holds ONE lobby at a time and leaving one closes every P2P connection, so the
  *   hall steps aside whenever a match lobby opens (net-steam calls `suspend`) and comes back
  *   once it is gone (`released`) — see net-steam's openMatchLobby.
- * - Open match rooms (waiting for an opponent) come from Steam's lobby list, polled while here.
+ * - Open match rooms (waiting for an opponent) come from Steam's lobby list, filtered by Steam
+ *   to this game and build, polled while here.
  * - A challenge: the challenger opens a room reserved for the other player, then tells them its
  *   lobby id directly over P2P (no lobby shared any more by then; P2P only needs the account).
  *
+ * Needs steam-electron-build 1.12.10+ (lobby chat + member data); without it the hall stays off.
  * Nothing here is part of a match or the simulation: it is menu presence only.
  */
 
@@ -28,18 +29,19 @@ import { CHAT_COOLDOWN_MS, CHAT_TEXT_LIMIT, emoteById, type ChatItem } from './e
 import { GAME_VERSION } from './net';
 import { HALL_GAME, onLobbyChatUpdate, sendSteamRaw, setHallHooks, steamMatchLobbyActive } from './net-steam';
 
-/** bumped when the hall's messages change shape: halls of other protocols are never joined */
-const HALL_PROTO = '1';
+/** bumped when the hall's data or lines change shape: halls of other protocols are never joined */
+const HALL_PROTO = '2';
 /** Steam's largest lobby */
 const HALL_SIZE = 250;
 /** how often the lobby list is read (open rooms, a second hall): it is a Steam web request */
 const LIST_POLL_MS = 20_000;
-/** a member re-says hello this often, so a roster the owner lost (handover) heals by itself */
-const HELLO_EVERY_MS = 45_000;
+/** member data (names, status) is re-read this often — a local read from the Steam client */
+const ROSTER_POLL_MS = 3000;
 /** after the match lobby is gone, a moment before coming back (a rematch may open the next) */
 const RESUME_DELAY_MS = 1500;
 const NAME_LIMIT = 32;
-const BACKLOG_LINES = 30;
+const BACKLOG_LINES = 50;
+const MEMBER_KEYS = ['name', 'status', 'v'];
 const MUTE_KEY = 'melodan-hall-muted';
 
 export type HallStatus = 'menu' | 'solo';
@@ -83,6 +85,15 @@ export type HallEvent =
 
 type Wire = { type: string } & Record<string, unknown>;
 
+/** the runtime has what the hall needs (older steam-electron-build: no lobby chat) */
+function runtimeReady(): boolean {
+    try {
+        return steam.isAvailable() && typeof lobby.hasChat === 'function' && lobby.hasChat();
+    } catch {
+        return false;
+    }
+}
+
 function cleanName(v: unknown): string {
     return typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').trim().slice(0, NAME_LIMIT) : '';
 }
@@ -114,17 +125,16 @@ function loadMuted(): Set<string> {
 class SteamHall {
     /** the hall lobby we are in, null when out (suspended, not wanted, or not found yet) */
     private hallId: string | null = null;
-    private owner = '';
     private me = '';
     private members = new Set<string>();
-    /** what each member said about themself (name, status) — the owner's truth, a copy elsewhere */
+    /** what each member put in their lobby member data */
     private profiles = new Map<string, { name: string; status: HallStatus; v: string }>();
     private lines: HallLine[] = [];
     private lineSeq = 0;
     private rooms: HallRoom[] = [];
     /** lobby ids of rooms already announced, so each `room` event fires once */
     private announcedRooms = new Set<string>();
-    /** members of every match lobby in the list (running and waiting) — "playing right now" */
+    /** members of every match lobby of this build in the list (running and waiting) */
     private playingCount = 0;
     private readonly muted = loadMuted();
 
@@ -134,32 +144,33 @@ class SteamHall {
     /** serialises every lobby move: join, leave, merge never overlap */
     private queue: Promise<void> = Promise.resolve();
     private listTimer: ReturnType<typeof setInterval> | null = null;
-    private helloTimer: ReturnType<typeof setInterval> | null = null;
+    private rosterTimer: ReturnType<typeof setInterval> | null = null;
     private resumeTimer: ReturnType<typeof setTimeout> | null = null;
-    private rosterTimer: ReturnType<typeof setTimeout> | null = null;
     private unsubscribeLobby: (() => void) | null = null;
     private lastSaid = -Infinity;
-    /** owner side: last relayed line per sender, the receive-side clamp */
+    /** receive-side clamp per sender: their cooldown runs in a client we do not control */
     private readonly lastHeard = new Map<string, number>();
-    /** members seen in the roster before, so `joined` fires for newcomers only */
+    /** members seen with a name before, so `joined` fires for newcomers only */
     private seenMembers = new Set<string>();
+    /** accounts seen in the hall this session — the only ones a direct challenge is taken from */
+    private readonly known = new Set<string>();
     private firstRoster = true;
     private readonly listeners = new Set<(e: HallEvent | null) => void>();
+    readonly available = runtimeReady();
 
     constructor() {
-        if (!steam.isAvailable()) return;
+        if (!this.available) return;
         setHallHooks({
             suspend: () => this.suspend(),
             released: () => this.scheduleResume(),
             receive: (from, msg) => this.receive(from, msg),
         });
+        lobby.onChatMessage((m) => {
+            if (m.lobby === this.hallId) this.heard(String(m.sender), m.message);
+        });
     }
 
     // ── public surface ──────────────────────────────────────────────────────
-
-    get available(): boolean {
-        return steam.isAvailable();
-    }
 
     get active(): boolean {
         return this.hallId !== null;
@@ -189,7 +200,7 @@ class SteamHall {
         return this.rooms;
     }
 
-    /** everyone in the hall plus everyone in a match lobby */
+    /** everyone in the hall plus everyone in a match lobby of this build */
     onlineCount(): number {
         return this.members.size + this.playingCount;
     }
@@ -228,7 +239,7 @@ class SteamHall {
         if (n === this.name && status === this.status) return;
         this.name = n;
         this.status = status;
-        if (this.hallId) this.sayHello();
+        if (this.hallId) this.publishProfile();
     }
 
     say(item: ChatItem): boolean {
@@ -238,8 +249,8 @@ class SteamHall {
         const now = performance.now();
         if (now - this.lastSaid < CHAT_COOLDOWN_MS) return false;
         this.lastSaid = now;
-        if (this.owner === this.me) this.relayLine(this.me, clean);
-        else sendSteamRaw(this.owner, { type: 'hallSay', item: clean });
+        // Steam echoes the line back to us too: it is shown when it arrives, like everyone's
+        void lobby.sendChat(JSON.stringify({ k: 'say', item: clean }));
         return true;
     }
 
@@ -252,7 +263,7 @@ class SteamHall {
         sendSteamRaw(to, { type: 'hallChallengeNo', name: this.name });
     }
 
-    /** is this lobby a hall we know of (a friend's "Join Game" may point here) */
+    /** is this lobby the hall we are in (a friend's "Join Game" may point here) */
     isHall(lobbyId: string): boolean {
         return lobbyId === this.hallId;
     }
@@ -269,7 +280,7 @@ class SteamHall {
         if (this.resumeTimer) clearTimeout(this.resumeTimer);
         this.resumeTimer = setTimeout(() => {
             this.resumeTimer = null;
-            if (this.wanted && !steamMatchLobbyActive() && !this.hallId) void this.enqueue(() => this.enter());
+            if (this.canEnter() && !this.hallId) void this.enqueue(() => this.enter());
         }, delay);
     }
 
@@ -282,29 +293,30 @@ class SteamHall {
         if (this.resumeTimer) clearTimeout(this.resumeTimer);
         this.resumeTimer = null;
         return this.enqueue(async () => {
-            if (!this.hallId) return;
-            await this.leaveHall();
+            if (this.hallId) await this.leaveHall();
         });
+    }
+
+    private hallFilter(): Record<string, string> {
+        return { game: HALL_GAME, proto: HALL_PROTO };
     }
 
     private async enter(): Promise<void> {
         if (!this.canEnter() || this.hallId) return;
         if (!this.me) this.me = String(await steam.getSteamId());
-        const list = await lobby.getLobbies();
-        this.readRooms(list);
+        const [halls] = await Promise.all([lobby.getLobbies(this.hallFilter()), this.pollRooms()]);
         if (!this.canEnter()) return;
-        const halls = list
-            .filter((r) => r.data.game === HALL_GAME && r.data.proto === HALL_PROTO && r.memberCount > 0)
+        const open = halls
+            .filter((r) => r.memberCount > 0 && r.memberCount < (r.memberLimit ?? HALL_SIZE))
             .sort((a, b) => b.memberCount - a.memberCount || (a.id < b.id ? -1 : 1));
-        for (const hall of halls) {
-            if ((hall.memberLimit ?? HALL_SIZE) <= hall.memberCount) continue;
+        for (const hall of open) {
             const room = await lobby.join(hall.id);
-            if (!this.canEnter()) {
-                if (room) await lobby.leave();
+            if (room && !this.canEnter()) {
+                await lobby.leave();
                 return;
             }
             if (room) {
-                this.joined(room.id, room.owner);
+                this.joined(room.id);
                 return;
             }
         }
@@ -314,22 +326,21 @@ class SteamHall {
             await lobby.leave();
             return;
         }
-        await lobby.mergeFullData({ game: HALL_GAME, proto: HALL_PROTO });
-        this.joined(room.id, room.owner);
+        await lobby.mergeFullData(this.hallFilter());
+        this.joined(room.id);
     }
 
-    private joined(id: string, owner: string): void {
+    private joined(id: string): void {
         this.hallId = id;
-        this.owner = owner;
         this.members = new Set([this.me]);
-        this.profiles.set(this.me, { name: this.name, status: this.status, v: String(GAME_VERSION) });
+        this.known.add(this.me);
+        this.publishProfile();
         this.unsubscribeLobby = onLobbyChatUpdate((u) => {
-            if (u.lobby === this.hallId) void this.refreshMembers();
+            if (u.lobby === this.hallId) void this.readRoster();
         });
-        void this.refreshMembers();
-        this.sayHello();
+        void this.readRoster();
         this.listTimer = setInterval(() => void this.pollList(), LIST_POLL_MS);
-        this.helloTimer = setInterval(() => this.sayHello(), HELLO_EVERY_MS);
+        this.rosterTimer = setInterval(() => void this.readRoster(), ROSTER_POLL_MS);
         this.emit(null);
     }
 
@@ -337,45 +348,67 @@ class SteamHall {
         this.unsubscribeLobby?.();
         this.unsubscribeLobby = null;
         if (this.listTimer) clearInterval(this.listTimer);
-        if (this.helloTimer) clearInterval(this.helloTimer);
-        if (this.rosterTimer) clearTimeout(this.rosterTimer);
-        this.listTimer = this.helloTimer = this.rosterTimer = null;
+        if (this.rosterTimer) clearInterval(this.rosterTimer);
+        this.listTimer = this.rosterTimer = null;
         this.hallId = null;
         this.members = new Set();
+        this.profiles.clear();
         this.firstRoster = true;
         this.seenMembers.clear();
         await lobby.leave();
         this.emit(null);
     }
 
-    private async refreshMembers(): Promise<void> {
+    private publishProfile(): void {
+        this.profiles.set(this.me, { name: this.name, status: this.status, v: String(GAME_VERSION) });
+        void lobby.setMemberData({ name: this.name, status: this.status, v: String(GAME_VERSION) });
+        this.emit(null);
+    }
+
+    /** members and their member data, one round trip (all local reads in the Steam client) */
+    private async readRoster(): Promise<void> {
         const hall = this.hallId;
         if (!hall) return;
-        const [ids, owner] = await Promise.all([lobby.getMembers(), lobby.getOwner()]);
+        const data = await lobby.getMemberData(MEMBER_KEYS);
         if (this.hallId !== hall) return;
-        this.members = new Set(ids.map(String));
+        const ids = Object.keys(data);
+        if (!ids.length) return; // a read between lobbies: keep the last picture
+        let changed = ids.length !== this.members.size || ids.some((id) => !this.members.has(id));
+        this.members = new Set(ids);
         this.members.add(this.me);
         for (const id of [...this.profiles.keys()]) if (!this.members.has(id)) this.profiles.delete(id);
-        const ownerChanged = !!owner && owner !== this.owner;
-        if (owner) this.owner = owner;
-        if (ownerChanged && this.owner !== this.me) this.sayHello();
-        if (this.owner === this.me) this.queueRoster();
-        this.emit(null);
+        for (const id of ids) {
+            if (id === this.me) continue;
+            this.known.add(id);
+            const row = data[id] ?? {};
+            const next = { name: cleanName(row.name), status: cleanStatus(row.status), v: cleanName(row.v) };
+            const prev = this.profiles.get(id);
+            if (!prev || prev.name !== next.name || prev.status !== next.status || prev.v !== next.v) changed = true;
+            this.profiles.set(id, next);
+        }
+        this.noticeNewcomers();
+        if (changed) this.emit(null);
+    }
+
+    private noticeNewcomers(): void {
+        for (const m of this.memberList()) {
+            if (this.seenMembers.has(m.id) || !this.profiles.get(m.id)?.name) continue;
+            this.seenMembers.add(m.id);
+            if (!this.firstRoster && !m.me) this.emit({ kind: 'joined', member: m });
+        }
+        this.firstRoster = false;
     }
 
     private async pollList(): Promise<void> {
         if (!this.hallId) return;
-        const list = await lobby.getLobbies();
+        const [halls] = await Promise.all([lobby.getLobbies(this.hallFilter()), this.pollRooms()]);
         if (!this.hallId) return;
-        this.readRooms(list);
         // two halls at once (both opened in the same moment, or a split): the smaller moves over
-        const mine = list.find((r) => r.id === this.hallId);
+        const mine = halls.find((r) => r.id === this.hallId);
         const myCount = mine?.memberCount ?? this.members.size;
-        const better = list.find(
+        const better = halls.find(
             (r) =>
                 r.id !== this.hallId &&
-                r.data.game === HALL_GAME &&
-                r.data.proto === HALL_PROTO &&
                 r.memberCount > 0 &&
                 r.memberCount < (r.memberLimit ?? HALL_SIZE) &&
                 (r.memberCount > myCount || (r.memberCount === myCount && r.id < this.hallId!)),
@@ -386,21 +419,20 @@ class SteamHall {
             await this.leaveHall();
             if (!this.canEnter()) return;
             const room = await lobby.join(better.id);
-            if (room && this.canEnter()) this.joined(room.id, room.owner);
+            if (room && this.canEnter()) this.joined(room.id);
             else if (room) await lobby.leave();
             else await this.enter();
         });
     }
 
-    private readRooms(list: Awaited<ReturnType<typeof lobby.getLobbies>>): void {
-        const version = String(GAME_VERSION);
+    /** match rooms of this build, filtered by Steam (its 50 results are all ours) */
+    private async pollRooms(): Promise<void> {
+        const list = await lobby.getLobbies({ game: 'melodan', version: String(GAME_VERSION) });
         let playing = 0;
         const rooms: HallRoom[] = [];
         for (const r of list) {
-            if (r.data.game !== 'melodan') continue;
             playing += r.memberCount;
             if (r.owner === this.me) continue;
-            if (r.data.version && r.data.version !== version) continue;
             if (r.data.round) continue;
             if (r.data.reserved && r.data.reserved !== this.me) continue;
             const mode = r.data.mode === '2v2' ? '2v2' : '1v1';
@@ -420,130 +452,41 @@ class SteamHall {
 
     // ── messages ────────────────────────────────────────────────────────────
 
-    private sayHello(): void {
-        if (!this.hallId) return;
-        this.profiles.set(this.me, { name: this.name, status: this.status, v: String(GAME_VERSION) });
-        if (this.owner === this.me) this.queueRoster();
-        else sendSteamRaw(this.owner, { type: 'hallHi', name: this.name, status: this.status, v: String(GAME_VERSION) });
-        this.emit(null);
-    }
-
-    /** owner: the roster to everyone, a little later (a burst of hellos is one send) */
-    private queueRoster(): void {
-        if (this.rosterTimer) return;
-        this.rosterTimer = setTimeout(() => {
-            this.rosterTimer = null;
-            if (!this.hallId || this.owner !== this.me) return;
-            const list = [...this.members].map((id) => ({
-                id,
-                name: this.profiles.get(id)?.name ?? '',
-                status: this.profiles.get(id)?.status ?? 'menu',
-                v: this.profiles.get(id)?.v ?? '',
-            }));
-            this.broadcast({ type: 'hallRoster', list });
-            this.noticeNewcomers();
-        }, 400);
-    }
-
-    private broadcast(msg: Wire): void {
-        for (const id of this.members) if (id !== this.me) sendSteamRaw(id, msg);
-    }
-
-    private relayLine(from: string, item: ChatItem): void {
-        const line: HallLine = { seq: ++this.lineSeq, id: from, name: this.profiles.get(from)?.name || '…', item, at: Date.now() };
-        this.broadcast({ type: 'hallSaid', id: line.id, name: line.name, item, at: line.at });
-        this.addLine(line);
-    }
-
-    private addLine(line: HallLine): void {
+    /** a hall chat line, as Steam delivered it */
+    private heard(from: string, raw: string): void {
+        if (raw.length > 4000) return;
+        let msg: unknown;
+        try {
+            msg = JSON.parse(raw);
+        } catch {
+            return;
+        }
+        if (!msg || typeof msg !== 'object' || (msg as Record<string, unknown>).k !== 'say') return;
+        const item = cleanItem((msg as Record<string, unknown>).item);
+        if (!item) return;
+        if (from !== this.me) {
+            const now = performance.now();
+            if (now - (this.lastHeard.get(from) ?? -Infinity) < CHAT_COOLDOWN_MS * 0.5) return;
+            this.lastHeard.set(from, now);
+        }
+        const name = from === this.me ? this.name : this.profiles.get(from)?.name || '…';
+        const line: HallLine = { seq: ++this.lineSeq, id: from, name, item, at: Date.now() };
         this.lines.push(line);
         if (this.lines.length > BACKLOG_LINES) this.lines.shift();
-        if (!this.muted.has(line.id)) this.emit({ kind: 'said', line });
+        if (!this.muted.has(from)) this.emit({ kind: 'said', line });
     }
 
-    private noticeNewcomers(): void {
-        for (const m of this.memberList()) {
-            if (this.seenMembers.has(m.id) || !this.profiles.get(m.id)?.name) continue;
-            this.seenMembers.add(m.id);
-            if (!this.firstRoster && !m.me) this.emit({ kind: 'joined', member: m });
-        }
-        this.firstRoster = false;
-    }
-
+    /** direct P2P: only challenges, only from accounts seen in the hall */
     private receive(from: string, msg: Wire): void {
-        switch (msg.type) {
-            // ── owner side ──
-            case 'hallHi': {
-                if (!this.hallId || this.owner !== this.me) return;
-                if (!this.members.has(from)) {
-                    // the hello can outrun Steam's member list reaching us: look once more
-                    if (msg.retried) return;
-                    void this.refreshMembers().then(() => this.receive(from, { ...msg, retried: true }));
-                    return;
-                }
-                const isNew = !this.profiles.has(from);
-                this.profiles.set(from, { name: cleanName(msg.name), status: cleanStatus(msg.status), v: cleanName(msg.v) });
-                this.queueRoster();
-                // a newcomer gets what was said before they came
-                if (isNew && this.lines.length) {
-                    sendSteamRaw(from, { type: 'hallBacklog', lines: this.lines.filter((l) => !this.muted.has(l.id)) });
-                }
-                this.emit(null);
-                return;
-            }
-            case 'hallSay': {
-                if (!this.hallId || this.owner !== this.me || !this.members.has(from)) return;
-                const item = cleanItem(msg.item);
-                if (!item) return;
-                const now = performance.now();
-                if (now - (this.lastHeard.get(from) ?? -Infinity) < CHAT_COOLDOWN_MS * 0.5) return;
-                this.lastHeard.set(from, now);
-                this.relayLine(from, item);
-                return;
-            }
-            // ── member side: only the owner speaks for the hall ──
-            case 'hallRoster': {
-                if (!this.hallId || from !== this.owner || !Array.isArray(msg.list)) return;
-                for (const e of msg.list.slice(0, HALL_SIZE) as Record<string, unknown>[]) {
-                    const id = typeof e?.id === 'string' ? e.id : '';
-                    if (!id || id === this.me) continue;
-                    this.profiles.set(id, { name: cleanName(e.name), status: cleanStatus(e.status), v: cleanName(e.v) });
-                }
-                this.noticeNewcomers();
-                this.emit(null);
-                return;
-            }
-            case 'hallSaid': {
-                if (!this.hallId || from !== this.owner) return;
-                const item = cleanItem(msg.item);
-                const id = typeof msg.id === 'string' ? msg.id : '';
-                if (!item || !id) return;
-                this.addLine({ seq: ++this.lineSeq, id, name: cleanName(msg.name) || '…', item, at: Number(msg.at) || Date.now() });
-                return;
-            }
-            case 'hallBacklog': {
-                if (!this.hallId || from !== this.owner || !Array.isArray(msg.lines) || this.lines.length) return;
-                for (const l of msg.lines.slice(-BACKLOG_LINES) as Record<string, unknown>[]) {
-                    const item = cleanItem(l?.item);
-                    const id = typeof l?.id === 'string' ? l.id : '';
-                    if (item && id) this.lines.push({ seq: ++this.lineSeq, id, name: cleanName(l.name) || '…', item, at: Number(l.at) || 0 });
-                }
-                this.emit(null);
-                return;
-            }
-            // ── direct, from anyone we have seen in the hall ──
-            case 'hallChallenge': {
-                if (!this.profiles.has(from) && !this.seenMembers.has(from)) return;
-                if (this.muted.has(from) || msg.v !== String(GAME_VERSION)) return;
-                const lobbyId = typeof msg.lobbyId === 'string' && /^\d+$/.test(msg.lobbyId) ? msg.lobbyId : '';
-                if (!lobbyId) return;
-                const mode = msg.mode === '2v2' ? '2v2' : '1v1';
-                this.emit({ kind: 'challenge', from, name: cleanName(msg.name) || '…', lobbyId, mode });
-                return;
-            }
-            case 'hallChallengeNo':
-                this.emit({ kind: 'declined', name: cleanName(msg.name) || '…' });
-                return;
+        if (!this.known.has(from) || this.muted.has(from)) return;
+        if (msg.type === 'hallChallenge') {
+            if (msg.v !== String(GAME_VERSION)) return;
+            const lobbyId = typeof msg.lobbyId === 'string' && /^\d+$/.test(msg.lobbyId) ? msg.lobbyId : '';
+            if (!lobbyId) return;
+            const mode = msg.mode === '2v2' ? '2v2' : '1v1';
+            this.emit({ kind: 'challenge', from, name: cleanName(msg.name) || '…', lobbyId, mode });
+        } else if (msg.type === 'hallChallengeNo') {
+            this.emit({ kind: 'declined', name: cleanName(msg.name) || '…' });
         }
     }
 
@@ -558,5 +501,5 @@ class SteamHall {
     }
 }
 
-/** the one hall of this process (inert without Steam) */
+/** the one hall of this process (inert without Steam, or with a runtime older than 1.12.10) */
 export const hall = new SteamHall();

@@ -5096,7 +5096,8 @@ function sleepMs(ms: number): Promise<void> {
 async function listRoomAds(transport: MultiplayerTransport, waitMs = 900): Promise<RoomAd[]> {
     const mine = getPlayerName().toLowerCase();
     if (transport === 'steam') {
-        const rooms = (await steamLobby.getLobbies())
+        // filtered by Steam too (runtime 1.12.10+): its 50 results are then 50 of OUR rooms
+        const rooms = (await steamLobby.getLobbies({ game: 'melodan' }))
             .filter((r) => r.data.game === 'melodan' && !!r.data.mode)
             .filter((r) => !r.data.version || r.data.version === String(GAME_VERSION));
         // our own room is left out by account, not name: another player may share ours

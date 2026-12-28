@@ -83,7 +83,16 @@ declare module 'steam-electron-build/native' {
         openInviteDialog(): Promise<boolean>;
         /** direct lobby invite, no overlay; false = could not send */
         inviteUser(steamId64: string): Promise<boolean>;
-        getLobbies(): Promise<SteamLobbyInfo[]>;
+        getLobbies(filter?: Record<string, string>): Promise<SteamLobbyInfo[]>;
+        /** 1.12.10+: a chat line to everyone in the current lobby, relayed by Steam */
+        sendChat(message: string): Promise<boolean>;
+        /** 1.12.10+: this member's own key/values in the current lobby */
+        setMemberData(data: Record<string, string>): Promise<boolean>;
+        /** 1.12.10+: every member's values for `keys` */
+        getMemberData(keys: string[]): Promise<Record<string, Record<string, string>>>;
+        onChatMessage(cb: (data: { lobby: string; sender: string; message: string }) => void): void;
+        /** true when the runtime has lobby chat + member data */
+        hasChat(): boolean;
         /** lobby id from a "Join Game" invite that launched the app, once (Electron ≥1.8.1) */
         takePendingJoin(): Promise<string | null>;
         /** fires on any member joining/leaving the CURRENT lobby */
