@@ -4,6 +4,7 @@
     const TITLE_MS = 1700;
     const HURT_MS = 900;
     const WATCH_MS = 250;
+    const TITLE = { en: 'To battle!', de: 'In die Schlacht!', fr: 'Au combat !' };
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
     const STYLE = `
@@ -51,7 +52,7 @@ canvas.battle-rush { animation: battle-rush .9s cubic-bezier(.2, .8, .3, 1); }
         const left = Number(document.querySelector('.mechili-fightbar .hp-val')?.textContent || NaN);
         if (document.visibilityState === 'visible') {
             if (now && !fighting) {
-                showTitle('⚔️ To battle!');
+                showTitle(TITLE[document.documentElement.lang] ?? TITLE.en);
                 rush(wideCanvases());
             }
             if (now && left < health && !document.querySelector('.battle-hurt')) showHurt();
