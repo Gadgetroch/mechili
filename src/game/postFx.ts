@@ -33,6 +33,27 @@ export type SharpenQuality = 'off' | 'high' | 'ultra';
 type GtaoMaterials = { gtaoMaterial: ShaderMaterial; pdMaterial: ShaderMaterial };
 
 /**
+ * The AO (and its denoise) run at half the frame's size but read the frame's full-size depth.
+ * Then every AO pixel's centre lands exactly on the border between two depth texels, and which
+ * of the two a lookup takes flips row by row with float rounding — the depth then belongs to
+ * a point one row off, on the sloped ground a different depth: dark and light bands across the
+ * screen that stay put when the camera turns. Snapped a quarter texel back, every AO pixel reads
+ * one fixed texel, and its position is that texel's centre (full size: unchanged).
+ */
+function snapAoToDepthTexels(material: ShaderMaterial): void {
+    material.vertexShader = material.vertexShader
+        .replace('varying vec2 vUv;', 'varying vec2 vUvIn;')
+        .replace('vUv = uv;', 'vUvIn = uv;');
+    material.fragmentShader = material.fragmentShader
+        .replace('varying vec2 vUv;', 'varying vec2 vUvIn;\nvec2 vUv;')
+        .replace(
+            'void main() {',
+            'void main() {\n\tvec2 aoDepthSize = vec2( textureSize( tDepth, 0 ) );\n\tvUv = ( floor( vUvIn * aoDepthSize - 0.25 ) + 0.5 ) / aoDepthSize;',
+        );
+    material.needsUpdate = true;
+}
+
+/**
  * Eskil vignette: higher offset → stronger corner falloff. The darkening goes
  * with offset² (it mixes by dot(uv, uv) of the offset-scaled UV), so high is
  * ultra's offset × √(2/3): two thirds of its strength.
@@ -317,6 +338,9 @@ export class PostFx {
             // unit's cost on the GPU. The frame's depth is the composer's read buffer, which
             // render() hands the pass each frame.
             ao.setGBuffer(composer.readBuffer.depthTexture!, undefined);
+            const gtao = ao as unknown as GtaoMaterials;
+            snapAoToDepthTexels(gtao.gtaoMaterial);
+            snapAoToDepthTexels(gtao.pdMaterial);
             composer.addPass(ao);
             this.aoPass = ao;
         } else {
