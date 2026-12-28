@@ -67,7 +67,7 @@ import {
     HallLobbyError,
     onSteamJoinRequested,
 } from './game/net-steam';
-import { hall, type HallMember, type HallRoom } from './game/steamHall';
+import { hall, type HallJoin, type HallMember, type HallRoom } from './game/hall';
 import { HallPanel } from './ui/hallPanel';
 
 /** set once the menu chrome is built (syncHall may run from a menu change before that) */
@@ -2093,29 +2093,44 @@ function leaveSoloThen(next: () => void): void {
 /** a challenge we sent: the room we opened for them, until they come or say no */
 let hallChallengeTo: string | null = null;
 
+/** into a match room the hall pointed at: a Steam lobby, or a web room by its host's name */
+function joinFromHall(join: HallJoin): void {
+    if (started || pending || hosting) return;
+    if (join.transport === 'steam') acceptSteamInvite(join.lobbyId);
+    else beginStarJoin(join.name, null);
+}
+
+/** open a 1v1 room for one hall member and tell them where it is */
+function challengeFromHall(member: HallMember): void {
+    if (pending || hosting) return;
+    const steamRoom = hall.kind === 'steam';
+    void beginHost({
+        transport: steamRoom ? 'steam' : 'matchmaking',
+        waitForJoined: 2,
+        buildRoster: initial1v1Roster,
+        mode: '1v1',
+        offerAiStart: false,
+        isPublic: true,
+    }).then(async () => {
+        const room = hosting;
+        if (!room) return;
+        if (room.transport === 'steam') {
+            // public so they can get in by id, reserved so quick match and the room list pass it by
+            await steamLobby.mergeFullData({ reserved: member.id });
+            hall.sendChallenge(member.id, { transport: 'steam', lobbyId: room.id }, '1v1');
+        } else {
+            // a web room is found by its host's name
+            hall.sendChallenge(member.id, { transport: 'web', name: getPlayerName() }, '1v1');
+        }
+        hallChallengeTo = member.id;
+        setStatus(t('menu:hallChallengeSent', { name: member.name }), 8000);
+    });
+}
+
 const hallPanel = new HallPanel({
-    joinRoom: (room: HallRoom) => leaveSoloThen(() => acceptSteamInvite(room.lobbyId)),
-    challenge: (member: HallMember) =>
-        leaveSoloThen(() => {
-            if (pending || hosting) return;
-            void beginHost({
-                transport: 'steam',
-                waitForJoined: 2,
-                buildRoster: initial1v1Roster,
-                mode: '1v1',
-                offerAiStart: false,
-                isPublic: true,
-            }).then(async () => {
-                const room = hosting;
-                if (!room || room.transport !== 'steam') return;
-                // public so they can get in by id, reserved so quick match and the room list pass it by
-                await steamLobby.mergeFullData({ reserved: member.id });
-                hallChallengeTo = member.id;
-                hall.sendChallenge(member.id, room.id, '1v1');
-                setStatus(t('menu:hallChallengeSent', { name: member.name }), 8000);
-            });
-        }),
-    acceptChallenge: (_from: string, lobbyId: string) => leaveSoloThen(() => acceptSteamInvite(lobbyId)),
+    joinRoom: (room: HallRoom) => leaveSoloThen(() => joinFromHall(room.join)),
+    challenge: (member: HallMember) => leaveSoloThen(() => challengeFromHall(member)),
+    acceptChallenge: (_from: string, join: HallJoin) => leaveSoloThen(() => joinFromHall(join)),
     inSoloMatch: () => started && !matchOnline,
     menuShowing: () => menuChromeVisible && !started && currentMenuView !== 'session',
 });

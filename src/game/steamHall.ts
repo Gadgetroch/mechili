@@ -25,7 +25,23 @@
  */
 
 import { lobby, steam } from 'steam-electron-build/native';
-import { CHAT_COOLDOWN_MS, CHAT_TEXT_LIMIT, emoteById, type ChatItem } from './emotes';
+import { CHAT_COOLDOWN_MS, type ChatItem } from './emotes';
+import {
+    cleanItem,
+    cleanJoin,
+    cleanName,
+    cleanStatus,
+    HALL_BACKLOG_LINES as BACKLOG_LINES,
+    HallEmitter,
+    MuteList,
+    type Hall,
+    type HallEvent,
+    type HallJoin,
+    type HallLine,
+    type HallMember,
+    type HallRoom,
+    type HallStatus,
+} from './hallCommon';
 import { GAME_VERSION } from './net';
 import { HALL_GAME, onLobbyChatUpdate, sendSteamRaw, setHallHooks, steamMatchLobbyActive } from './net-steam';
 
@@ -39,49 +55,7 @@ const LIST_POLL_MS = 20_000;
 const ROSTER_POLL_MS = 3000;
 /** after the match lobby is gone, a moment before coming back (a rematch may open the next) */
 const RESUME_DELAY_MS = 1500;
-const NAME_LIMIT = 32;
-const BACKLOG_LINES = 50;
 const MEMBER_KEYS = ['name', 'status', 'v'];
-const MUTE_KEY = 'melodan-hall-muted';
-
-export type HallStatus = 'menu' | 'solo';
-
-export interface HallMember {
-    id: string;
-    name: string;
-    status: HallStatus;
-    me: boolean;
-    /** plays this build — only then can a challenge be played */
-    sameBuild: boolean;
-}
-
-export interface HallLine {
-    /** rises by one per line this client learned of, so a view can tell new from shown */
-    seq: number;
-    id: string;
-    name: string;
-    item: ChatItem;
-    at: number;
-}
-
-/** a match room someone opened and waits in */
-export interface HallRoom {
-    lobbyId: string;
-    host: string;
-    owner: string;
-    mode: '1v1' | '2v2';
-    members: number;
-    limit: number;
-    /** opened for us by a challenge (that notice says so already) */
-    forMe: boolean;
-}
-
-export type HallEvent =
-    | { kind: 'joined'; member: HallMember }
-    | { kind: 'said'; line: HallLine }
-    | { kind: 'room'; room: HallRoom }
-    | { kind: 'challenge'; from: string; name: string; lobbyId: string; mode: '1v1' | '2v2' }
-    | { kind: 'declined'; name: string };
 
 type Wire = { type: string } & Record<string, unknown>;
 
@@ -94,35 +68,8 @@ function runtimeReady(): boolean {
     }
 }
 
-function cleanName(v: unknown): string {
-    return typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').trim().slice(0, NAME_LIMIT) : '';
-}
-
-function cleanStatus(v: unknown): HallStatus {
-    return v === 'solo' ? 'solo' : 'menu';
-}
-
-function cleanItem(v: unknown): ChatItem | null {
-    if (!v || typeof v !== 'object') return null;
-    const o = v as Record<string, unknown>;
-    if (o.kind === 'emote' && typeof o.id === 'string' && emoteById(o.id)) return { kind: 'emote', id: o.id };
-    if (o.kind === 'text' && typeof o.text === 'string') {
-        const text = o.text.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, CHAT_TEXT_LIMIT);
-        return text ? { kind: 'text', text } : null;
-    }
-    return null;
-}
-
-function loadMuted(): Set<string> {
-    try {
-        const raw = JSON.parse(localStorage.getItem(MUTE_KEY) ?? '[]');
-        return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
-    } catch {
-        return new Set();
-    }
-}
-
-class SteamHall {
+export class SteamHall implements Hall {
+    readonly kind = 'steam' as const;
     /** the hall lobby we are in, null when out (suspended, not wanted, or not found yet) */
     private hallId: string | null = null;
     private me = '';
@@ -136,7 +83,7 @@ class SteamHall {
     private announcedRooms = new Set<string>();
     /** members of every match lobby of this build in the list (running and waiting) */
     private playingCount = 0;
-    private readonly muted = loadMuted();
+    private readonly muted = new MuteList();
 
     private wanted = false;
     private status: HallStatus = 'menu';
@@ -155,7 +102,7 @@ class SteamHall {
     /** accounts seen in the hall this session — the only ones a direct challenge is taken from */
     private readonly known = new Set<string>();
     private firstRoster = true;
-    private readonly listeners = new Set<(e: HallEvent | null) => void>();
+    private readonly events = new HallEmitter();
     readonly available = runtimeReady();
 
     constructor() {
@@ -210,20 +157,13 @@ class SteamHall {
     }
 
     setMuted(id: string, muted: boolean): void {
-        if (muted) this.muted.add(id);
-        else this.muted.delete(id);
-        try {
-            localStorage.setItem(MUTE_KEY, JSON.stringify([...this.muted]));
-        } catch {
-            /* ignore */
-        }
+        this.muted.set(id, muted);
         this.emit(null);
     }
 
     /** `null` = something changed (roster, rooms, count); otherwise the event itself */
     subscribe(listener: (e: HallEvent | null) => void): () => void {
-        this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
+        return this.events.subscribe(listener);
     }
 
     /** whether we should be in the hall right now (menu or single player, no online match) */
@@ -255,8 +195,8 @@ class SteamHall {
     }
 
     /** a room was opened for `to` (see main.ts's challenge flow): tell them where */
-    sendChallenge(to: string, lobbyId: string, mode: '1v1' | '2v2'): void {
-        sendSteamRaw(to, { type: 'hallChallenge', lobbyId, mode, name: this.name, v: String(GAME_VERSION) });
+    sendChallenge(to: string, join: HallJoin, mode: '1v1' | '2v2'): void {
+        sendSteamRaw(to, { type: 'hallChallenge', join, mode, name: this.name, v: String(GAME_VERSION) });
     }
 
     declineChallenge(to: string): void {
@@ -438,13 +378,21 @@ class SteamHall {
             const mode = r.data.mode === '2v2' ? '2v2' : '1v1';
             const limit = r.memberLimit ?? (mode === '2v2' ? 4 : 2);
             if (r.memberCount >= limit) continue;
-            rooms.push({ lobbyId: r.id, host: cleanName(r.data.host) || 'Steam', owner: r.owner, mode, members: r.memberCount, limit, forMe: !!r.data.reserved });
+            rooms.push({
+                key: r.id,
+                host: cleanName(r.data.host) || 'Steam',
+                mode,
+                members: r.memberCount,
+                limit,
+                forMe: !!r.data.reserved,
+                join: { transport: 'steam', lobbyId: r.id },
+            });
         }
         this.rooms = rooms;
         this.playingCount = playing;
         for (const room of rooms) {
-            if (this.announcedRooms.has(room.lobbyId)) continue;
-            this.announcedRooms.add(room.lobbyId);
+            if (this.announcedRooms.has(room.key)) continue;
+            this.announcedRooms.add(room.key);
             if (!room.forMe) this.emit({ kind: 'room', room });
         }
         this.emit(null);
@@ -481,25 +429,16 @@ class SteamHall {
         if (!this.known.has(from) || this.muted.has(from)) return;
         if (msg.type === 'hallChallenge') {
             if (msg.v !== String(GAME_VERSION)) return;
-            const lobbyId = typeof msg.lobbyId === 'string' && /^\d+$/.test(msg.lobbyId) ? msg.lobbyId : '';
-            if (!lobbyId) return;
+            const join = cleanJoin(msg.join);
+            if (!join) return;
             const mode = msg.mode === '2v2' ? '2v2' : '1v1';
-            this.emit({ kind: 'challenge', from, name: cleanName(msg.name) || '…', lobbyId, mode });
+            this.emit({ kind: 'challenge', from, name: cleanName(msg.name) || '…', join, mode });
         } else if (msg.type === 'hallChallengeNo') {
             this.emit({ kind: 'declined', name: cleanName(msg.name) || '…' });
         }
     }
 
     private emit(e: HallEvent | null): void {
-        for (const l of this.listeners) {
-            try {
-                l(e);
-            } catch (err) {
-                console.error('[hall] listener', err);
-            }
-        }
+        this.events.emit(e);
     }
 }
-
-/** the one hall of this process (inert without Steam, or with a runtime older than 1.12.10) */
-export const hall = new SteamHall();

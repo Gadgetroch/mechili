@@ -6,7 +6,7 @@
  */
 
 import type { ChatItem } from '../game/emotes';
-import { hall, type HallEvent, type HallMember, type HallRoom } from '../game/steamHall';
+import { hall, type HallEvent, type HallJoin, type HallMember, type HallRoom } from '../game/hall';
 import { t } from '../i18n';
 import { ChatBar } from './chatBar';
 import { ChatFloat, ChatLog } from './chatFloat';
@@ -14,7 +14,7 @@ import { ChatFloat, ChatLog } from './chatFloat';
 export interface HallPanelActions {
     joinRoom(room: HallRoom): void;
     challenge(member: HallMember): void;
-    acceptChallenge(from: string, lobbyId: string): void;
+    acceptChallenge(from: string, join: HallJoin): void;
     /** true while a single-player match runs (notices then say what accepting costs) */
     inSoloMatch(): boolean;
     /** the menu is up and showing a screen the hall bar belongs on */
@@ -107,7 +107,7 @@ export class HallPanel {
                 this.toast(
                     text,
                     [
-                        { label: t('menu:hallAccept'), run: () => this.actions.acceptChallenge(e.from, e.lobbyId) },
+                        { label: t('menu:hallAccept'), run: () => this.actions.acceptChallenge(e.from, e.join) },
                         { label: t('menu:hallDecline'), run: () => hall.declineChallenge(e.from) },
                     ],
                     30_000,
