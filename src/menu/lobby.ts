@@ -4,6 +4,7 @@
  * builds the menu's HTML, then hands it over once ({@link initLobby}) and
  * mounts the chat where it belongs ({@link mountLobbyChat}).
  */
+import { pluginsChatLine } from '../game/pluginEvents';
 import { fetchPlayerPublic, getCachedProfile } from '../game/account';
 import { AI_DIFFICULTIES, type AiDifficulty, type AiPersonality, DEFAULT_AI_DIFFICULTY } from '../game/aiProfile';
 import { CHAT_COOLDOWN_MS, CHAT_TEXT_LIMIT, type ChatItem, emoteById } from '../game/emotes';
@@ -517,10 +518,23 @@ function chatItemText(item: ChatItem): string {
 export function showLobbyChat(send: (item: ChatItem) => void): void {
     lobbyChatSend = send;
     lobbyChatEl.style.display = '';
+    // experimental plugins: everyone in the room is told, once (a desync may be theirs)
+    // (a guest's roster updates open it again and again: once per room)
+    const plugins = pluginsChatLine();
+    if (plugins && !lobbyPluginsTold) {
+        lobbyPluginsTold = true;
+        const item: ChatItem = { kind: 'text', text: plugins };
+        appendLobbyChat('', item, 'system');
+        send(item);
+    }
 }
+
+/** this room has been told about the plugins (showLobbyChat) */
+let lobbyPluginsTold = false;
 
 function clearLobbyChat(): void {
     lobbyChatSend = null;
+    lobbyPluginsTold = false;
     lobbyChatLastSent = -Infinity;
     lobbyChatEl.style.display = 'none';
     lobbyChatFloat.clear();

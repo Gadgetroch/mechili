@@ -66,7 +66,51 @@ function copyBackend() {
     };
 }
 
-export default defineConfig({
+/**
+ * EXPERIMENTAL until the release (March 2027) — add-on scripts for quick trials
+ * (plugins/README.md). A dev server loads the ones plugins/plugins.json enables; a build only
+ * those named in MELODAN_PLUGINS (a comma separated list, or "all"), so the official builds
+ * (Steam, melodan.com: their workflows set nothing) never contain any. Loaded before the game,
+ * their names written to window.melodanPlugins (the game shows them: chat, reports).
+ * Idea and first version: Gadgetroch (PR #4).
+ */
+function addPlugins(command) {
+    /** read again for every page load on a dev server: plugins.json edits need no restart */
+    const choose = () => {
+        const { enabled = [] } = JSON.parse(readFileSync(resolve('plugins/plugins.json'), 'utf8'));
+        const asked = process.env.MELODAN_PLUGINS;
+        const present = readdirSync(resolve('plugins')).filter((name) => name.endsWith('.js'));
+        const list =
+            asked !== undefined ? (asked === 'all' ? present : asked.split(',').map((s) => s.trim()).filter(Boolean))
+            : command === 'serve' ? enabled
+            : [];
+        const missing = list.filter((name) => !present.includes(name));
+        if (missing.length) throw new Error(`plugins: not in plugins/: ${missing.join(', ')}`);
+        if (list.length) console.warn(`[plugins] EXPERIMENTAL, loading: ${list.join(', ')}`);
+        return list;
+    };
+    let chosen = command === 'build' ? choose() : [];
+    return {
+        name: 'melodan-plugins',
+        transformIndexHtml: {
+            order: 'post',
+            handler: (_html, { path }) => {
+                if (command === 'serve') chosen = choose();
+                return path === '/index.html' && chosen.length
+                    ? [
+                          { tag: 'script', children: `window.melodanPlugins=${JSON.stringify(chosen)};`, injectTo: 'head-prepend' },
+                          ...chosen.map((name) => ({ tag: 'script', attrs: { src: `./plugins/${name}` }, injectTo: 'head' })),
+                      ]
+                    : [];
+            },
+        },
+        closeBundle() {
+            for (const name of chosen) cpSync(resolve('plugins', name), resolve('dist/plugins', name));
+        },
+    };
+}
+
+export default defineConfig(({ command }) => ({
     // Relative paths so the build works from file:// inside Electron.
     base: './',
     build: {
@@ -86,5 +130,5 @@ export default defineConfig({
         __STEAM_APP_ID__: JSON.stringify(steamAppId),
         __CONTENT_HASH__: JSON.stringify(buildContentHash),
     },
-    plugins: [copyBackend()],
-});
+    plugins: [copyBackend(), addPlugins(command)],
+}));

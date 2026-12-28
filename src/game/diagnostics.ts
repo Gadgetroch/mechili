@@ -8,6 +8,7 @@
  * loop cannot flood the server.
  */
 
+import { activePlugins } from './pluginEvents';
 import { debugEnabled } from './prefs';
 import { BASE_CONTENT_HASH, GAME_VERSION, matchUrl } from './net';
 
@@ -87,6 +88,8 @@ export function reportDiagnostic(kind: DiagnosticKind, key: string, ctx: Diagnos
             ts: Date.now(),
             ...currentMatch,
             ...ctx,
+            // experimental add-on scripts this page runs (a desync may be theirs)
+            plugins: activePlugins().length ? activePlugins() : undefined,
             consoleTail: kind === 'error' ? undefined : consoleTail.slice(),
             data,
         };

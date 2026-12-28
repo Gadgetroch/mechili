@@ -34,6 +34,7 @@ import { THEME } from '../theme';
 import { CameraRig, type RigState } from '../engine/cameraRig';
 import { FramePacer } from '../engine/framePacer';
 import { updateMatricesCalm } from '../engine/calmMatrices';
+import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
 import { BattleCamera } from './battleCamera';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
@@ -2895,6 +2896,7 @@ export class Game {
             () => this.frameCap(),
             touchFirstDevice(),
         );
+        tellPlugins('match', this);
     }
 
     /** A fixed frame rate whatever the input (FramePacer): 12 under the pause menu, 30 for a
@@ -4196,6 +4198,7 @@ export class Game {
         if (this.disposed) return;
         // a battle left while watched (a round jump, a film's rebuild): what was moved so far is kept
         this.storeCameraPath();
+        tellPlugins('match-end', this);
         this.disposed = true;
         setDiagnosticsMatch(null);
         // Drop an unfinished manual clip; always tear down the rolling buffer.
