@@ -1911,29 +1911,32 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
     outline: none;
 }
 .m-castle-banner[hidden] { display: none; }
-/* the pole, from a little over the flag down to the keep */
+/* the pole, from a little over the flag down to the keep: dark, weathered wood, thinning out
+   toward its foot (it melts into the keep, its fire and the mist, instead of standing over them) */
 .m-castle-banner::before {
     content: '';
     position: absolute;
-    left: calc(max(3px, var(--cb-w)) / -2);
-    width: max(3px, var(--cb-w));
-    top: -8px;
-    height: calc(var(--cb-pole, 100px) + 8px);
+    left: calc(max(5px, var(--cb-w) * 1.4) / -2);
+    width: max(5px, calc(var(--cb-w) * 1.4));
+    top: -10px;
+    height: calc(var(--cb-pole, 100px) + 10px);
     border-radius: 2px 2px 0 0;
-    background: linear-gradient(90deg, #3a2814, #9a7a44 50%, #3a2814);
-    box-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+    background: linear-gradient(90deg, #1c140c, #4a3824 45%, #22180e);
+    opacity: 0.9;
+    -webkit-mask: linear-gradient(180deg, #000 0, #000 45%, rgba(0, 0, 0, 0.55) 80%, transparent 100%);
+    mask: linear-gradient(180deg, #000 0, #000 45%, rgba(0, 0, 0, 0.55) 80%, transparent 100%);
 }
-/* (a gold knob on top) */
+/* a small iron spearhead on top, with a collar where it sits on the pole */
 .m-castle-banner::after {
     content: '';
     position: absolute;
-    left: -5px;
-    top: -16px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #fff1b8, ${u.brassLight} 45%, #6a4a22);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    left: -7px;
+    top: -30px;
+    width: 14px;
+    height: 22px;
+    clip-path: polygon(50% 0, 100% 58%, 66% 68%, 66% 82%, 80% 86%, 80% 100%, 20% 100%, 20% 86%, 34% 82%, 34% 68%, 0 58%);
+    background: linear-gradient(90deg, #2a2622, #7a7068 45%, #2a2622);
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
 }
 .m-castle-banner .cb-cloth {
     position: absolute;
@@ -2076,6 +2079,16 @@ html.m-site-pointing { cursor: pointer; }
         0 0 20px rgba(255, 190, 90, 0.55);
 }
 .m-site-sign:active { translate: 0 0; }
+/* a sign with an icon under its name (the watchtower's gear) */
+.m-site-sign.has-icon { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.m-site-sign .m-site-ico {
+    display: block;
+    width: 34px;
+    height: 34px;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 1)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8));
+    transition: transform 0.2s ease;
+}
+.m-site-sign:is(.is-hover, :focus-visible) .m-site-ico { transform: rotate(45deg); }
 
 /* Menu chrome: door (Electron quit) + settings gear — inline-end follows reading dir */
 .mechili-corner-actions {

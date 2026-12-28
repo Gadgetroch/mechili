@@ -8,6 +8,7 @@
  */
 import type { MenuBackdrop } from './menuMotion';
 import { onPainting } from './menuScene';
+import { iconHtml } from './iconAtlas';
 
 export interface MenuSite {
     /** the main menu button it stands for (data-mode) */
@@ -16,6 +17,8 @@ export interface MenuSite {
     label: string;
     /** where its sign stands: the sign's centre, on the middle of the place, painting uv (y down) */
     at: [number, number];
+    /** an icon under the name (icon atlas id) */
+    icon?: string;
 }
 
 /** in the masks' channel order (menu-sites.png R, G, B, then menu-sites-b.png R) */
@@ -26,7 +29,7 @@ export const MENU_SITES: readonly MenuSite[] = [
     { mode: 'single', label: 'menu:singlePlayer', at: [0.578, 0.602] },
     { mode: 'tutorial', label: 'menu:tutorial', at: [0.813, 0.747] },
     // the watchtower on the hill left of the middle
-    { mode: 'settings', label: 'settings:title', at: [0.307, 0.56] },
+    { mode: 'settings', label: 'settings:title', at: [0.307, 0.578], icon: 'ui-settings' },
 ];
 
 /** smallest window the sites are used in (below it: the panel's buttons) */
@@ -77,6 +80,13 @@ export function createMenuSites(opts: {
         b.type = 'button';
         b.className = 'm-site-sign';
         b.dataset.siteMode = site.mode;
+        const label = document.createElement('span');
+        label.className = 'm-site-label';
+        b.append(label);
+        if (site.icon) {
+            b.classList.add('has-icon');
+            b.insertAdjacentHTML('beforeend', iconHtml(site.icon, 'm-ico m-site-ico'));
+        }
         b.addEventListener('click', () => opts.onPick(site.mode));
         b.addEventListener('pointerenter', () => {
             signHover = true;
@@ -91,7 +101,7 @@ export function createMenuSites(opts: {
         layer.appendChild(b);
         return b;
     });
-    const relabel = () => signs.forEach((b, i) => (b.textContent = t(MENU_SITES[i]!.label)));
+    const relabel = () => signs.forEach((b, i) => (b.querySelector('.m-site-label')!.textContent = t(MENU_SITES[i]!.label)));
     relabel();
 
     let signHover = false;
