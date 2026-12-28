@@ -101,7 +101,7 @@ export const onPainting = (target: EventTarget | null): boolean =>
  * is gone (a driver reset, a GPU switch) — it draws nothing more, the fallback must come back.
  */
 export function createMenuScene(
-    urls: { base: string; data: string; front: string; depth: string; sites: string; under: string },
+    urls: { base: string; data: string; front: string; depth: string; sites: string; sitesB: string; under: string },
     onReady: () => void,
     onLost: () => void,
     /** a click here is someone else's (a menu site): no effect from it */
@@ -167,11 +167,12 @@ export function createMenuScene(
         gl.uniform1i(U('uFog'), 4);
         gl.uniform1i(U('uSites'), 5);
         gl.uniform1i(U('uUnder'), 6);
+        gl.uniform1i(U('uSitesB'), 7);
         gl.uniform4fv(U('uFlagH'), flagUv(FLAGS_HANGING));
         gl.uniform4fv(U('uFlagP'), flagUv(FLAGS_PENNANT));
         return { res: U('uRes'), cam: U('uCam'), flash: U('uFlash'), snow: U('uSnow'), time: U('uTime'), acid: U('uAcid'), gold: U('uGold'), airOn: U('uAirOn'), fire: U('uFire'), win: U('uWin'), hover: U('uHover'), flagPhase: U('uFlagPhase') };
     };
-    // texture units: 0 painting, 1 fog data, 2 front/mountains, 3 depth, 4 the fog pass, 5 the sites, 6 the painting without them
+    // texture units: 0 painting, 1 fog data, 2 front/mountains, 3 depth, 4 the fog pass, 5 the sites, 6 the painting without them, 7 the fourth site
     let fogU = null as unknown as ReturnType<typeof fogUniforms>;
     let compU = null as unknown as ReturnType<typeof compUniforms>;
     const buf = gl.createBuffer();
@@ -206,9 +207,9 @@ export function createMenuScene(
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     };
-    /** the six images and the two programs: all there, the first frame is drawn */
+    /** the seven images and the two programs: all there, the first frame is drawn */
     let ready = 0;
-    const READY = 7; // six images + both programs compiled (one call)
+    const READY = 8; // seven images + both programs compiled (one call)
     const oneReady = () => {
         if (++ready === READY) {
             draw();
@@ -266,6 +267,7 @@ export function createMenuScene(
     texture(3, urls.depth);
     texture(5, urls.sites);
     texture(6, urls.under);
+    texture(7, urls.sitesB);
 
     // the fog pass renders into this (half the canvas, capped)
     const fogTex = gl.createTexture();
@@ -453,7 +455,7 @@ export function createMenuScene(
     /** the sites' light: wanted (setHover) and as lit now */
     let hoverWant = -1;
     let nudgeSite = -1;
-    const hoverLit = [0, 0, 0];
+    const hoverLit = [0, 0, 0, 0];
     /** the banners' wind phase, counted up by its speed (a gust speeds it up smoothly — time ×
      *  speed would leap through many waves the moment the speed changes) */
     const flagPhase = [0, 0, 0];
@@ -541,13 +543,13 @@ export function createMenuScene(
         gl!.uniform4fv(compU.fire, fireData);
         gl!.uniform3fv(compU.win, winData);
         // a site comes up in ~0.15 s, goes down in ~0.3 s
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < hoverLit.length; i++) {
             // the nudged site breathes at about a quarter of the hover light (2.4 s a breath)
             const breath = i === nudgeSite ? 0.26 * (0.5 - 0.5 * Math.cos(t * (Math.PI * 2 / 2.4))) : 0;
             const want = i === hoverWant ? 1 : breath;
             hoverLit[i]! += (want - hoverLit[i]!) * (1 - Math.exp(-dt * (want ? 14 : 7)));
         }
-        gl!.uniform3f(compU.hover, hoverLit[0]!, hoverLit[1]!, hoverLit[2]!);
+        gl!.uniform4f(compU.hover, hoverLit[0]!, hoverLit[1]!, hoverLit[2]!, hoverLit[3]!);
         flagPhase[0]! += dt * (2.2 + 1.4 * hoverLit[0]!);
         flagPhase[1]! += dt * (2.2 + 1.4 * hoverLit[1]!);
         flagPhase[2]! += dt * (3.4 + 1.6 * hoverLit[0]!);

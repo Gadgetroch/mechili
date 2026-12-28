@@ -1,7 +1,7 @@
 /**
- * The main menu in the painting: its three buttons are places in it — the war camp bottom
- * left (Single Player), the tournament field below the castle (Multiplayer), the training
- * yard bottom right (Tutorial), cut in by misc/make-menu-sites.py. A wooden sign stands over
+ * The main menu in the painting: its buttons are places in it — the war camp bottom left
+ * (Multiplayer), the tournament field below the castle (Single Player), the training yard
+ * bottom right (Tutorial), the watchtower on the hill left of the middle (Settings), cut in by misc/make-menu-sites.py. A wooden sign stands over
  * each; the place itself is clickable too, and lights up (in the live scene) while the
  * pointer is on it or its sign. Where they don't fit — a small or narrow window — the menu
  * keeps its buttons in the panel (`onActive(false)`).
@@ -18,11 +18,15 @@ export interface MenuSite {
     at: [number, number];
 }
 
-/** in the masks' channel order (menu-sites.png R, G, B) */
+/** in the masks' channel order (menu-sites.png R, G, B, then menu-sites-b.png R) */
 export const MENU_SITES: readonly MenuSite[] = [
-    { mode: 'single', label: 'menu:singlePlayer', at: [0.196, 0.735] },
-    { mode: 'multiplayer', label: 'settings:multiplayer', at: [0.578, 0.602] },
+    // the war camp: many come together there — Multiplayer
+    { mode: 'multiplayer', label: 'settings:multiplayer', at: [0.196, 0.735] },
+    // the tournament field below the castle: Single Player
+    { mode: 'single', label: 'menu:singlePlayer', at: [0.578, 0.602] },
     { mode: 'tutorial', label: 'menu:tutorial', at: [0.813, 0.747] },
+    // the watchtower on the hill left of the middle
+    { mode: 'settings', label: 'settings:title', at: [0.307, 0.56] },
 ];
 
 /** smallest window the sites are used in (below it: the panel's buttons) */

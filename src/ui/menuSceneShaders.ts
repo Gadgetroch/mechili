@@ -70,7 +70,8 @@ uniform vec4 uFire[7];     // fires on the towers (and last the camp fire): xy p
 uniform vec3 uWin[14];     // the castle's windows: xy painting uv, z how lit (0 … 1)
 uniform sampler2D uUnder;  // the painting as it was before the sites were painted in (the land under them, for the snow)
 uniform sampler2D uSites;  // the menu's sites (menu-sites.png): R camp, G tournament, B training yard
-uniform vec3 uHover;       // how lit each site is (the pointer on it or its label, eased)
+uniform sampler2D uSitesB; // …and the fourth (menu-sites-b.png): R the watchtower
+uniform vec4 uHover;       // how lit each site is (the pointer on it or its label, eased)
 uniform vec4 uFlagH[5];    // banners hanging from a crossbar (painting uv x0 y0 x1 y1): the camp's 3, the tournament's 2
 uniform vec4 uFlagP[3];    // the camp's pennants, flying from a pole on their left
 uniform vec3 uFlagPhase;   // the wind's phase (radians, counted up per frame): x the camp's banners, y the tournament's, z the pennants
@@ -120,6 +121,9 @@ float fbm4(vec2 p) {
     return s;
 }
 float lumOf(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+/** each site's objects here: r camp, g tournament, b training yard, a the watchtower */
+vec4 siteAt(vec2 s) { return vec4(texture2D(uSites, s).rgb, texture2D(uSitesB, s).r); }
+float siteMax(vec2 s) { vec4 o = siteAt(s); return max(max(o.r, o.g), max(o.b, o.a)); }
 vec2 toImage(vec2 c) {
     float ca = uRes.x / uRes.y;
     if (ca > uImgAspect) c.y = 0.5 + (c.y - 0.5) * (uImgAspect / ca);
@@ -199,8 +203,7 @@ void main() {
         // a menu site's objects (the training yard on the ridge) stand on the land: the land is
         // snowed as it was painted before them (uUnder — without their painted shadows and rims,
         // which would show through as halos), and they go back over it with a cap of snow
-        vec3 so = texture2D(uSites, s).rgb;
-        float obj = max(so.r, max(so.g, so.b));
+        float obj = siteMax(s);
         float objA = smoothstep(0.2, 0.8, obj);
         vec3 objCol = col;
         col = mix(col, texture2D(uUnder, s).rgb, onRidge * smoothstep(0.0, 0.25, level));
@@ -239,10 +242,8 @@ void main() {
         // from above — thin at once, thicker as it settles), a patchy dusting over the rest, and
         // what stays bare turns cold
         if (objA > 0.001) {
-            vec3 sa = texture2D(uSites, s - vec2(0.0, 2.5 / 1072.0)).rgb;
-            vec3 sb = texture2D(uSites, s - vec2(0.0, 7.0 / 1072.0)).rgb;
-            float thin = clamp((obj - max(sa.r, max(sa.g, sa.b))) * 2.2, 0.0, 1.0);
-            float thick = clamp((obj - max(sb.r, max(sb.g, sb.b))) * 1.6, 0.0, 1.0) * smoothstep(0.35, 0.8, level);
+            float thin = clamp((obj - siteMax(s - vec2(0.0, 2.5 / 1072.0))) * 2.2, 0.0, 1.0);
+            float thick = clamp((obj - siteMax(s - vec2(0.0, 7.0 / 1072.0))) * 1.6, 0.0, 1.0) * smoothstep(0.35, 0.8, level);
             float ol = lumOf(objCol);
             float dust = smoothstep(0.5, 0.85, fbm4(np * 70.0 + 2.0) + ol * 0.5) * 0.6;
             float white = max(max(thin, thick * 0.85), dust) * smoothstep(0.15, 0.6, level);
@@ -366,15 +367,15 @@ void main() {
     }
     // the menu's sites: the mist thins over them (they stay legible), and the one pointed at
     // lights up warm, as if a torch came near, with a glowing rim
-    vec3 site = texture2D(uSites, s).rgb;
-    float onSite = max(site.r, max(site.g, site.b));
+    vec4 site = siteAt(s);
+    float onSite = max(max(site.r, site.g), max(site.b, site.a));
     if (onSite > 0.002) {
         float lit = dot(site, uHover);
         fog *= 1.0 - onSite * (0.35 + 0.5 * lit / max(onSite, 0.001));
         if (lit > 0.002) {
             vec2 px = 1.6 / vec2(1920.0, 1072.0);
-            vec3 around = texture2D(uSites, s + vec2(px.x, 0.0)).rgb + texture2D(uSites, s - vec2(px.x, 0.0)).rgb
-                + texture2D(uSites, s + vec2(0.0, px.y)).rgb + texture2D(uSites, s - vec2(0.0, px.y)).rgb;
+            vec4 around = siteAt(s + vec2(px.x, 0.0)) + siteAt(s - vec2(px.x, 0.0))
+                + siteAt(s + vec2(0.0, px.y)) + siteAt(s - vec2(0.0, px.y));
             float rim = clamp(abs(dot(around * 0.25 - site, uHover)) * 3.0, 0.0, 1.0);
             col = mix(col, col * vec3(1.32, 1.2, 1.02) + vec3(0.06, 0.035, 0.0), lit);
             col += vec3(1.0, 0.78, 0.4) * rim * 0.45;

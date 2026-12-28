@@ -3698,6 +3698,7 @@ const RAW = import.meta.glob(
         '../../assets/ui/menu-fog-front.png',
         '../../assets/ui/menu-fog.png',
         '../../assets/ui/menu-sites-area.png',
+        '../../assets/ui/menu-sites-b.png',
         '../../assets/ui/menu-sites.png',
     ],
     { query: '?url', import: 'default', eager: true },

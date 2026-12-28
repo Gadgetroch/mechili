@@ -1,6 +1,10 @@
 /** The menu screens' CSS (title, lobby, settings, tutorials, Year screens): generated from the theme. */
-import { teamColors } from '../game/colors';
+import { shadeCss, teamColors } from '../game/colors';
 import { THEME, gamepadCursorStyles, PARCHMENT_FILL, INK, INK_MUTED, INK_RUST, PARCHMENT_EDGE, WOOD_BUTTON, materialStyles, hpTubeTrack, hpTubeFill, hpTubeVal, fontFaceCss, dialogFadeStyles, cardSpellTipStyles, iconBaseStyles, chatFloatStyles, chatBarStyles } from '../theme';
+
+/** frayed cloth edge (as the match's health banner, hudStyles FRAY_SVG): a jagged band, tiled along it */
+const CB_FRAY_SVG =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='100' viewBox='0 0 40 100' preserveAspectRatio='none'><path d='M0 4 L3 1 L5 5 L8 2 L11 6 L13 1 L16 3 L19 0 L22 5 L25 2 L27 6 L30 1 L33 4 L36 2 L40 4 L40 96 L37 99 L35 95 L32 98 L29 94 L26 100 L23 96 L20 99 L17 95 L14 98 L12 94 L9 99 L6 96 L3 100 L0 96 Z' fill='black'/></svg>";
 
 export function menuStyles(): string {
     const u = THEME.ui;
@@ -1875,6 +1879,8 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
 /* (prefixed: hudStyles' sheet comes later in the page and would win a tie) — the banner as
    wide as in a match */
 .mechili-menu-chrome .m-profile-plate .fighter-stack { width: min(42vw, 460px); }
+/* the castle's banner stands in for it while the menu's places are up */
+.mechili-menu-chrome > .mechili-fightbar.m-profile-plate[hidden] { display: none; }
 .mechili-menu-chrome .m-profile-plate .fighter-stack .fighter.player {
     pointer-events: auto;
     cursor: pointer;
@@ -1887,6 +1893,138 @@ button.m-seat-invite:disabled { opacity: 0.7; cursor: default; }
 }
 .mechili-menu-chrome .m-profile-plate .fighter.player:hover .fname,
 .mechili-menu-chrome .m-profile-plate .fighter.player:focus-visible .fname { color: ${u.brassLight}; }
+/* the player's flag on the castle (menu/castleBanner.ts): the element sits at the pole's top;
+   --cb-w the pole's thickness and --cb-pole its length down to the keep, from the painting's
+   scale every frame; the flag itself as large as the places' signs */
+.mechili-menu-chrome > .m-castle-banner {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    width: 0;
+    height: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    pointer-events: none;
+    outline: none;
+}
+.m-castle-banner[hidden] { display: none; }
+/* the pole, from a little over the flag down to the keep */
+.m-castle-banner::before {
+    content: '';
+    position: absolute;
+    left: calc(max(3px, var(--cb-w)) / -2);
+    width: max(3px, var(--cb-w));
+    top: -8px;
+    height: calc(var(--cb-pole, 100px) + 8px);
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, #3a2814, #9a7a44 50%, #3a2814);
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+}
+/* (a gold knob on top) */
+.m-castle-banner::after {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: -16px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff1b8, ${u.brassLight} 45%, #6a4a22);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.m-castle-banner .cb-cloth {
+    position: absolute;
+    left: 1px;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 69px;
+    padding: 0 70px 0 12px;
+    white-space: nowrap;
+    pointer-events: auto;
+    transform-origin: 0 50%;
+    /* the wind (castleBanner.ts: an SVG displacement, waves running out to the tip) */
+    filter: var(--cb-wind, none) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+    animation: cb-wave 3s ease-in-out infinite;
+}
+/* the cloth itself — the match's health banner's: faded, yellowed dye, stains and grime, set
+   folds, coarse weave, frayed hems, stitching; tapering to a swallowtail tip */
+.m-castle-banner .cb-cloth::before,
+.m-castle-banner .cb-cloth::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    clip-path: polygon(0 0, 100% 20%, calc(100% - 36px) 50%, 100% 80%, 0 100%);
+    pointer-events: none;
+}
+.m-castle-banner .cb-cloth::before {
+    -webkit-mask: url("data:image/svg+xml,${encodeURIComponent(CB_FRAY_SVG)}") repeat-x 0 0 / 40px 100%;
+    mask: url("data:image/svg+xml,${encodeURIComponent(CB_FRAY_SVG)}") repeat-x 0 0 / 40px 100%;
+    background:
+        radial-gradient(ellipse 34px 10px at 22% 70%, rgba(40, 24, 8, 0.32), transparent 70%),
+        radial-gradient(ellipse 22px 14px at 58% 30%, rgba(40, 24, 8, 0.24), transparent 70%),
+        radial-gradient(ellipse 40px 12px at 86% 74%, rgba(20, 12, 4, 0.38), transparent 72%),
+        radial-gradient(ellipse 16px 8px at 40% 18%, rgba(255, 236, 190, 0.12), transparent 70%),
+        linear-gradient(90deg, transparent 0 9%, rgba(0, 0, 0, 0.18) 13%, transparent 17%, transparent 31%, rgba(255, 240, 200, 0.08) 35%, transparent 39%, transparent 52%, rgba(0, 0, 0, 0.2) 57%, transparent 62%, transparent 74%, rgba(255, 240, 200, 0.07) 78%, transparent 82%),
+        linear-gradient(180deg, rgba(30, 18, 6, 0.35) 0%, transparent 22%, transparent 76%, rgba(30, 18, 6, 0.45) 100%),
+        repeating-linear-gradient(0deg, rgba(255, 240, 210, 0.07) 0 1px, transparent 1px 3px),
+        repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.1) 0 1px, transparent 1px 3px),
+        linear-gradient(180deg, ${shadeCss(teamColors.player.hex, 0.15)} 0%, ${pc} 45%, ${shadeCss(teamColors.player.hex, -0.5)} 100%);
+    filter: saturate(0.72) sepia(0.28) brightness(0.92);
+}
+/* stitching along the hems */
+.m-castle-banner .cb-cloth::after {
+    top: 7px;
+    bottom: 7px;
+    border-top: 1px dashed rgba(230, 210, 170, 0.32);
+    border-bottom: 1px dashed rgba(230, 210, 170, 0.32);
+}
+.m-castle-banner .cb-cloth > * { z-index: 1; }
+.m-castle-banner .cb-emblem {
+    position: relative;
+    flex: none;
+    width: 48px;
+    height: 48px;
+    /* sewn on: a dull brass-thread rim */
+    border: 2px solid #a8844a;
+    filter: sepia(0.15);
+    border-radius: 2px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.3);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.m-castle-banner .cb-emblem img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* no picture: a plain gold device */
+.m-castle-banner .cb-emblem.empty {
+    background: radial-gradient(circle at 50% 45%, ${u.brassLight} 0 22%, transparent 24%), rgba(0, 0, 0, 0.25);
+}
+/* as large as the places' signs (.m-site-sign) */
+.m-castle-banner .cb-name {
+    position: relative;
+    font-size: 24px;
+    font-weight: bold;
+    letter-spacing: 1.5px;
+    line-height: 1;
+    color: #fff6e4;
+    text-shadow:
+        0 0 1px rgba(0, 0, 0, 1),
+        0 1px 2px rgba(0, 0, 0, 1),
+        0 0 4px rgba(0, 0, 0, 0.8);
+    transition: color 0.16s ease;
+}
+.m-castle-banner:is(:hover, :focus-visible) .cb-name { color: ${u.brassLight}; }
+/* the flag in the wind: its free end lifts and drops a little */
+@keyframes cb-wave {
+    0%, 100% { transform: skewY(1.2deg) scaleY(0.97); }
+    50% { transform: skewY(-1.2deg) scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .m-castle-banner .cb-cloth { animation: none; }
+}
 /* the main menu as places in the painting (ui/menuSites.ts): a wooden sign over each; the
    panel's own buttons give way meanwhile (.m-sited) */
 .mechili-menu-chrome > .m-sites {
@@ -1979,6 +2117,8 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-exit-btn:hover { color: ${u.brassLight}; transform: translateX(2px); }
 :dir(rtl) .mechili-exit-btn:hover { transform: translateX(-2px); }
 .mechili-settings-btn:hover { color: ${u.brassLight}; transform: rotate(45deg); }
+/* the watchtower in the painting stands in for it (menuSites) */
+.mechili-settings-btn[hidden] { display: none; }
 .mechili-exit-btn:focus-visible,
 .mechili-settings-btn:focus-visible {
     outline: none;

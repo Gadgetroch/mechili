@@ -87,6 +87,7 @@ import { createLoadoutPanel } from './ui/loadoutPanel';
 import { animateMenuSwap, createMenuBackdrop, playMenuArrival, prefersReducedMotion } from './ui/menuMotion';
 import { createMenuSites, sitesLikely } from './ui/menuSites';
 import { createProfilePlate } from './menu/profilePlate';
+import { createCastleBanner } from './menu/castleBanner';
 import { ensureHudStyleSheet } from './ui/hud';
 import {
     SETTINGS_SAV_EXCLUDE,
@@ -406,6 +407,7 @@ const menuBackdrop = createMenuBackdrop(menuBgUrl(), {
     frontUrl: assetUrl('ui/menu-fog-front.png'),
     depthUrl: assetUrl('ui/menu-depth.png'),
     sitesUrl: assetUrl('ui/menu-sites.png'),
+    sitesBUrl: assetUrl('ui/menu-sites-b.png'),
     sitesAreaUrl: assetUrl('ui/menu-sites-area.png'),
     underUrl: assetUrl('ui/menu-bg-under.webp'),
 });
@@ -1020,7 +1022,7 @@ menu.innerHTML = `
             </div>
             <div class="m-room-list empty" data-i18n-rooms-empty></div>
         </div>
-        <button class="m-btn m-small" data-mode="mp-back" data-i18n="menu:back"></button>
+        <button class="m-btn m-small" data-mode="mp-back" data-i18n="common:close"></button>
     </div>
     <div class="m-view m-spmode" data-view="tutorial">
         <div class="m-spmode-title" data-i18n="menu:tutorial"></div>
@@ -1032,7 +1034,7 @@ menu.innerHTML = `
             <button class="m-btn m-toggle-card" data-mode="tutorial-6">${iconHtml('ui-lock', 'm-ico mask-ico')}<span class="m-label" data-i18n="menu:tutorial6"></span></button>
             <button class="m-btn m-toggle-card" data-mode="tutorial-7">${iconHtml('ui-damage', 'm-ico mask-ico')}<span class="m-label" data-i18n="menu:tutorial7"></span></button>
         </div>
-        <button class="m-btn m-small" data-mode="tutorial-back" data-i18n="menu:back"></button>
+        <button class="m-btn m-small" data-mode="tutorial-back" data-i18n="common:close"></button>
     </div>
     <div class="m-view m-spmode" data-view="sp-hint">
         <div class="m-spmode-title" data-i18n="menu:tutorialHintTitle"></div>
@@ -1047,7 +1049,7 @@ menu.innerHTML = `
             <button class="m-btn m-toggle-card" data-mode="sp-campaigns">${iconHtml('ui-unit', 'm-ico mask-ico')}<span class="m-label" data-i18n="menu:scenarioCampaign"></span></button>
             <button class="m-btn m-toggle-card" data-mode="sp-editor">${iconHtml('ui-supply', 'm-ico mask-ico')}<span class="m-label" data-i18n="menu:editor"></span></button>
         </div>
-        <button class="m-btn m-small" data-mode="sp-back" data-i18n="menu:back"></button>
+        <button class="m-btn m-small" data-mode="sp-back" data-i18n="common:close"></button>
     </div>
     <div class="m-view m-spmode" data-view="sp-campaigns">
         <div class="m-spmode-title" data-i18n="menu:scenarioCampaign"></div>
@@ -1243,6 +1245,13 @@ const profilePlate = createProfilePlate({
     title: (done, total) => t('menu:profileProgress', { done, total }),
 });
 menuChromeEl.appendChild(profilePlate.el);
+// …and on the castle in the painting, where the menu's places are up (it stands in for the plate)
+const castleBanner = createCastleBanner({
+    backdrop: menuBackdrop,
+    onOpen: () => usernameEl.click(),
+    title: (done, total) => t('menu:profileProgress', { done, total }),
+});
+menuChromeEl.appendChild(castleBanner.el);
 
 // Top-right menu chrome: door (Electron quit) + settings gear.
 const cornerActionsEl = document.createElement('div');
@@ -1757,11 +1766,21 @@ const menuSites = createMenuSites({
     t,
     onPick: (mode) => {
         audio.unlock();
+        // the watchtower: Settings (no panel button — the corner's gear stays its other door)
+        if (mode === 'settings') {
+            openSettings(wrapper);
+            return;
+        }
         menu.querySelector<HTMLButtonElement>(`.m-main [data-mode="${mode}"]`)?.click();
     },
     // the panel's own buttons give way while the places stand in for them
     onActive: (on) => {
         menu.classList.toggle('m-sited', on);
+        // the watchtower is Settings now: the corner's gear only where the sites are not
+        settingsCornerEl.hidden = on;
+        // the player's banner on the castle stands in for the plate top left
+        castleBanner.setShown(on);
+        profilePlate.el.hidden = on;
         // the logo leaves its place over the panel for the sky (layoutTitle)
         layoutTitle();
     },
@@ -1991,7 +2010,10 @@ initProfileEditor({
     isMenuBusy: () => started || !!pending,
     watchReplay: startReplayWatch,
     openLoadout: () => loadoutCornerEl.click(),
-    onRefresh: () => profilePlate.refresh(),
+    onRefresh: () => {
+        profilePlate.refresh();
+        castleBanner.refresh();
+    },
 });
 refreshUsernameLabel();
 void refreshOpenProfile();

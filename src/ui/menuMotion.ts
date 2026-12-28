@@ -143,7 +143,7 @@ const PAINT_H = 1072;
 
 export function createMenuBackdrop(
     url: string,
-    fogAssets?: { clearUrl: string; dataUrl: string; frontUrl: string; depthUrl: string; sitesUrl: string; sitesAreaUrl: string; underUrl: string },
+    fogAssets?: { clearUrl: string; dataUrl: string; frontUrl: string; depthUrl: string; sitesUrl: string; sitesBUrl: string; sitesAreaUrl: string; underUrl: string },
 ): MenuBackdrop {
     const el = document.createElement('div');
     el.className = 'mechili-menu-backdrop';
@@ -162,7 +162,7 @@ export function createMenuBackdrop(
         const want = !!fogAssets && !fogFailed && uiFxLevel() === 'high';
         if (want && !fog) {
             fog = createMenuScene(
-                { base: fogAssets!.clearUrl, data: fogAssets!.dataUrl, front: fogAssets!.frontUrl, depth: fogAssets!.depthUrl, sites: fogAssets!.sitesUrl, under: fogAssets!.underUrl },
+                { base: fogAssets!.clearUrl, data: fogAssets!.dataUrl, front: fogAssets!.frontUrl, depth: fogAssets!.depthUrl, sites: fogAssets!.sitesUrl, sitesB: fogAssets!.sitesBUrl, under: fogAssets!.underUrl },
                 // its first frame is drawn: the painted version may go
                 () => {
                     fogShown = true;
@@ -201,7 +201,7 @@ export function createMenuBackdrop(
     if (typeof matchMedia === 'function') {
         matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', syncFog);
     }
-    // the sites' pointer areas (menu-sites-area.png: grey 85 / 170 / 255 = site 0 / 1 / 2)
+    // the sites' pointer areas (menu-sites-area.png: grey 60 / 120 / 180 / 240 = site 0 / 1 / 2 / 3)
     let sitesOn = false;
     /** the site that calls for attention (−1: none) */
     let nudge = -1;
@@ -226,7 +226,7 @@ export function createMenuBackdrop(
     const siteOf = (u: number, v: number) => {
         if (!area || u < 0 || v < 0 || u >= 1 || v >= 1) return -1;
         const g = area.px[(Math.floor(v * area.h) * area.w + Math.floor(u * area.w)) * 4]!;
-        return g > 40 ? Math.round(g / 85) - 1 : -1;
+        return g > 30 ? Math.round(g / 60) - 1 : -1;
     };
     /** the painted backdrop: where the painting lies (background cover in the zooming layer) */
     const coverRect = () => {
