@@ -110,6 +110,8 @@ import {
 } from './game/level';
 import { readZip, writeZip } from './game/content/zip';
 import { applyScenarioToSettings } from './game/scenario/scenarioSettings';
+import { startAsync } from './game/asyncMatch';
+import { openAsyncPanel } from './ui/asyncPanel';
 import { initDraftStore, loadStoredDraft } from './game/scenario/editorDraft';
 import {
     loadCustomGameConfig,
@@ -1030,6 +1032,7 @@ menu.innerHTML = `
         <div class="m-spmode-title" data-i18n="settings:multiplayer"></div>
         <button class="m-btn" data-mode="matchmaking">${iconHtml('ui-invite', 'm-ico mask-ico')}<span class="m-label" data-i18n-matchmaking></span></button>
         <button class="m-btn" data-mode="custom">${iconHtml('ui-menu', 'm-ico mask-ico')}<span class="m-label" data-i18n-custom></span></button>
+        <button class="m-btn" data-mode="correspondence">${iconHtml('ui-unit', 'm-ico mask-ico')}<span class="m-label" data-i18n="menu:correspondence.title"></span></button>
         <div class="m-rooms">
             <div class="m-rooms-head">
                 <span class="m-rooms-label" data-i18n-rooms-label></span>
@@ -6088,6 +6091,9 @@ menu.addEventListener('click', (e) => {
             })();
             break;
         }
+        case 'correspondence':
+            void openAsyncPanel();
+            break;
         case 'custom':
             // straight into a hosted room, in the shape last hosted
             hostCustomGame(loadCustomGameConfig().mode);
@@ -6133,7 +6139,9 @@ const starMpMarker = loadStarResumeMarker();
 const spSave = loadSinglePlayer();
 // the editor's autosaved draft (IndexedDB) — the menu and a reload into the editor read it
 await initDraftStore();
-if (bulkVerify) {
+if (await startAsync(bindGuestSession)) {
+    // the address held a correspondence match (?async=): it is open
+} else if (bulkVerify) {
     // seeded by replays.html's Bulk Verify button just before navigating
     // here — outranks stale local state for the same reason ?verify=/
     // ?watch= do below

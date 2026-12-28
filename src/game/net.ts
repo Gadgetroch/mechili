@@ -295,6 +295,11 @@ export function statsUrl(): string {
     return new URL('stats.php', matchUrl()).href;
 }
 
+/** matches played without being online together — correspondence.php next to matchmaking.php */
+export function correspondenceUrl(): string {
+    return new URL('correspondence.php', matchUrl()).href;
+}
+
 /** open-track profiles / soft MMR — player.php next to matchmaking.php */
 export function playerUrl(): string {
     return new URL('player.php', matchUrl()).href;
