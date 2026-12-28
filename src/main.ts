@@ -59,6 +59,7 @@ import {
 import * as sebNative from 'steam-electron-build/native';
 import {
     advertiseSteamRoom,
+    resizeSteamRoom,
     joinSteamAsSpectator,
     SteamSpectatorTransport,
     hostOrJoinSteamStar,
@@ -149,6 +150,7 @@ import {
 import { ROOM_PRESETS } from './menu/roomPresets';
 import { localizeRoster, type CanonicalSeatDef, type SeatId } from './game/seats';
 import {
+    isAiDifficulty,
     type AiDifficulty,
     type AiPersonality,
 } from './game/aiProfile';
@@ -1520,12 +1522,31 @@ initLobby(menu, {
     scheduleLayoutTitle,
     inPracticeLobby: () => !!practiceLobby,
     openPracticeLobby,
-    canReopenHostedRoom: () => !!hosting && hosting.hub.connectedSeats().length === 0,
+    canReopenHostedRoom: () => !!hosting && (!!hosting.resize || hosting.hub.connectedSeats().length === 0),
     reopenHostedRoom: (mode) => {
+        // a Custom Game room grows or shrinks in place — whoever is in it stays
+        if (hosting?.resize) return hosting.resize(mode === '2v2' ? '2v2' : '1v1');
         cancelHost();
         hostCustomGame(mode);
+        return true;
     },
+    lobbyEnded: () => hideGuestStartWait(),
 });
+/** a guest's Start button: there, greyed, "Waiting for the host to start" (in place of the title's status) */
+let guestStartWait = false;
+function showGuestStartWait(): void {
+    guestStartWait = true;
+    startStarBtn.style.display = '';
+    startStarBtn.disabled = true;
+    startStarBtn.classList.remove('is-go');
+    startStarBtn.textContent = t('menu:waitingHostStart');
+}
+function hideGuestStartWait(): void {
+    if (!guestStartWait) return;
+    guestStartWait = false;
+    startStarBtn.style.display = 'none';
+    startStarBtn.disabled = false;
+}
 const cancelEl = menu.querySelector<HTMLButtonElement>('.m-cancel')!;
 const spModeEl = menu.querySelector<HTMLDivElement>('[data-view="sp"]')!;
 const spScenariosEl = menu.querySelector<HTMLDivElement>('[data-view="sp-editor"]')!;
@@ -1807,6 +1828,11 @@ type HostedRoom = {
     cleanup?: () => void;
     /** LAN: stop the UDP announce. Deliberately separate from cleanup — see cancelHost. */
     stopDiscovery?: () => void;
+    /** web: the room list's mode, after the room grew or shrank */
+    setMode?: (mode: '1v1' | '2v2') => void;
+    /** a Custom Game room: grow or shrink it (1v1 ↔ 2v2) while it stays open — false if it can't
+     *  (more guests than the smaller room has seats) */
+    resize?: (mode: '1v1' | '2v2') => boolean;
 };
 let hosting: HostedRoom | null = null;
 /**
@@ -4089,7 +4115,7 @@ function wireHostedHub(
     },
 ): void {
     const hostName = opts.hostName;
-    const waitForJoined = opts.waitForJoined ?? 2;
+    let waitForJoined = opts.waitForJoined ?? 2;
     const offerAiStart = opts.offerAiStart ?? true;
     const customConfig = opts.customConfig ?? null;
     // a Custom Game remembers its bots' chips (army, role, strength, style): back on the open seats
@@ -4264,9 +4290,9 @@ function wireHostedHub(
                 resetReadyOnSettingsChange(hub);
                 refresh();
             });
-            // the room's player count can't change under someone who already joined it
-            // (after showHostLobbySettings, which enables every box)
-            cgPlayersEl.disabled = joined > 1;
+            // the room grows or shrinks in place (resize) — only not down to 1v1 with two
+            // guests or more in it (after showHostLobbySettings, which enables every box)
+            cgPlayersEl.disabled = joined > 2;
             syncLobbySettingsResetVisibility(customConfig);
             // re-sent on every refresh (not just on an actual edit) so a
             // freshly-joined guest sees the current settings immediately,
@@ -4368,11 +4394,108 @@ function wireHostedHub(
             refresh();
             return;
         }
+        // a Custom Game is everyone's to set up (the host alone starts it and kicks)
+        if (msg.type === 'lobbyEdit') {
+            if (!customConfig || !msg.config || typeof msg.config !== 'object') return;
+            const incoming = msg.config as unknown as Record<string, unknown>;
+            const target = customConfig as unknown as Record<string, unknown>;
+            let changed = false;
+            for (const [key, value] of Object.entries(incoming)) {
+                // the player count goes by lobbyResize; nothing but what a setting can hold
+                if (key === 'mode' || value === undefined) continue;
+                const was = target[key];
+                if (was !== undefined && typeof value !== typeof was) continue;
+                if (JSON.stringify(was) === JSON.stringify(value)) continue;
+                target[key] = value;
+                changed = true;
+            }
+            // no scenario picked any more: the generated terrain
+            if (!('map' in incoming) && target.map !== undefined) {
+                delete target.map;
+                changed = true;
+            }
+            if (!changed) return;
+            saveCustomGameConfig(customConfig);
+            announceLobbySystem(`${hub.currentRoster()[seat]?.name ?? 'Player'} changed the settings.`, hub);
+            resetReadyOnSettingsChange(hub);
+            refresh();
+            return;
+        }
+        if (msg.type === 'lobbySeatAi') {
+            if (customConfig && offerAiStart && typeof msg.seat === 'number') seatAi(msg.seat, !!msg.ai);
+            return;
+        }
+        if (msg.type === 'lobbyAiChips') {
+            const entry = typeof msg.seat === 'number' ? hub.currentRoster()[msg.seat] : undefined;
+            if (!customConfig || !entry || entry.controller !== 'ai' || !isAiDifficulty(msg.aiDifficulty)) return;
+            hub.setRosterEntry(msg.seat, { ...entry, aiDifficulty: msg.aiDifficulty });
+            rememberBots();
+            refresh();
+            return;
+        }
+        if (msg.type === 'lobbyResize') {
+            if (!customConfig || (msg.mode !== '1v1' && msg.mode !== '2v2')) return;
+            if (resize(msg.mode)) {
+                announceLobbySystem(`${hub.currentRoster()[seat]?.name ?? 'Player'} made it ${msg.mode}.`, hub);
+            } else {
+                refresh();   // (the guest's select goes back with the room's settings)
+            }
+            return;
+        }
         if (msg.type !== 'lobbyReady') return;
         const entry = hub.currentRoster()[seat];
         if (entry) hub.setRosterEntry(seat, { ...entry, ready: msg.ready });
         refresh();
     };
+    // A Custom Game room grows or shrinks (1v1 ↔ 2v2) while it stays open — who is in it keeps
+    // their connection and moves seat:
+    // - 1v1 → 2v2: the opponent (player or AI) stays the opponent; a partner seat and a second
+    //   foe seat open
+    // - 2v2 → 1v1: one guest at most; they (or else an AI foe) face the host
+    const resize = (mode: '1v1' | '2v2'): boolean => {
+        if (!customConfig) return false;
+        const roster = hub.currentRoster();
+        const want = mode === '2v2' ? 4 : 2;
+        if (roster.length === want) return true;
+        const connected = new Set(hub.connectedSeats());
+        const open = (side: 'a' | 'b'): CanonicalSeatDef => ({ side, controller: 'human', name: OPEN_SEAT_NAME });
+        let next: CanonicalSeatDef[];
+        let from: (SeatId | null)[];
+        if (want === 4) {
+            next = [roster[0]!, open('a'), { ...roster[1]!, side: 'b' }, open('b')];
+            from = [0, null, 1, null];
+        } else {
+            const people = roster.map((_, i) => i).filter((i) => i > 0 && connected.has(i));
+            if (people.length > 1) return false;
+            const keep = people[0] ?? roster.findIndex((s, i) => i > 0 && s.side === 'b' && s.controller === 'ai');
+            next = [roster[0]!, keep > 0 ? { ...roster[keep]!, side: 'b' } : open('b')];
+            from = [0, keep > 0 ? keep : null];
+        }
+        hub.reseat(next, from);
+        // what follows the seats: the scenario hand-over, the join/leave diff
+        const levels = new Map(levelBySeat);
+        levelBySeat.clear();
+        from.forEach((old, seat) => {
+            const state = old === null ? undefined : levels.get(old);
+            if (state) levelBySeat.set(seat, state);
+        });
+        lastPresent = presentOf(next);
+        waitForJoined = want;
+        customConfig.mode = mode;
+        saveCustomGameConfig(customConfig);
+        // the room list and Steam: the new size
+        if (hosting?.hub === hub) {
+            hosting.setMode?.(mode);
+            if (hosting.transport === 'steam') {
+                void resizeSteamRoom(mode, want);
+                updateSteamPresence('lobby', { lobbyId: hosting.id, players: want });
+            }
+        }
+        advertiseHostedRoom();
+        refresh();
+        return true;
+    };
+    if (customConfig && hosting?.hub === hub) hosting.resize = resize;
     hub.listen((name, build, avatar, loadout, steamId64) => {
         // base content only: the room's scenario is handed over after joining (levelOffer)
         if (!isSameBaseBuild(build)) {
@@ -4470,6 +4593,7 @@ async function beginHost(opts: {
                 transport,
                 cleanup: room.cleanup,
                 stopDiscovery: room.stopDiscovery,
+                setMode: room.setMode,
             };
             stopHostDiscovery = room.stopDiscovery ?? null;
         }
@@ -4759,6 +4883,31 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
     /** a guest is ready the moment it joins (it can still untick it) — said once, with the
      *  room's first settings */
     let readyOnJoin = true;
+    /** the room is a Custom Game (its settings came): the guest may set it up too */
+    let customRoom = false;
+    let lastRoster: Extract<NetMessage, { type: 'starRoster' }> | null = null;
+    const drawRoster = (): void => {
+        if (!lastRoster) return;
+        const roster = lastRoster.roster;
+        // a guest sets its own army; the host decides it (and re-broadcasts the roster). In a
+        // Custom Game also the AIs: who sits where, and how strong
+        lobbyRoom.army = {
+            canEdit: (seat) => seat === (mySeat ?? 1) || (customRoom && seat > 0 && roster[seat]?.controller === 'ai'),
+            pick: (_seat, army) => session.send({ type: 'lobbyArmy', army }),
+            pickRole: (_seat, role) => session.send({ type: 'lobbyRole', role }),
+            ...(customRoom
+                ? { pickAi: (seat: SeatId, chips: { aiDifficulty?: AiDifficulty }) => session.send({ type: 'lobbyAiChips', seat, aiDifficulty: chips.aiDifficulty }) }
+                : {}),
+        };
+        renderRosterTable(
+            roster,
+            mySeat ?? 1,
+            lastRoster.waitForJoined,
+            undefined,
+            undefined,
+            customRoom ? (seat, ai) => session.send({ type: 'lobbySeatAi', seat, ai }) : undefined,
+        );
+    };
     // The room's scenario, as the host offers it: made active here (restored
     // from the scenario cache or downloaded first) and confirmed with
     // levelReady. A gated offer — rejoining a running match — is answered by
@@ -4814,13 +4963,8 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
                 ? msg.roster.findIndex((s) => !!mySteamId && s.steamId === mySteamId)
                 : msg.roster.findIndex((s) => s.name === getPlayerName());
             if (found >= 0) mySeat = found;
-            // a guest sets its own army; the host decides it (and re-broadcasts the roster)
-            lobbyRoom.army = {
-                canEdit: (seat) => seat === (mySeat ?? 1),
-                pick: (_seat, army) => session.send({ type: 'lobbyArmy', army }),
-                pickRole: (_seat, role) => session.send({ type: 'lobbyRole', role }),
-            };
-            renderRosterTable(msg.roster, mySeat ?? 1, msg.waitForJoined);
+            lastRoster = msg;
+            drawRoster();
             if (mySeat !== null) {
                 const hostSaysReady = msg.roster[mySeat]?.ready ?? false;
                 if (pendingReady === null || pendingReady === hostSaysReady) {
@@ -4828,7 +4972,8 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
                     lobbyReadyCheckEl.checked = hostSaysReady;
                 }
             }
-            setStatus(t('menu:connectedWaitingHost'));
+            // a Custom Game room says it on the (greyed) Start button instead
+            if (!customRoom) setStatus(t('menu:connectedWaitingHost'));
             return;
         }
         if (msg.type === 'chat') {
@@ -4839,10 +4984,24 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
         if (msg.type === 'lobbySettings') {
             // a host of before may still say 'year' / '2v2ai'
             const config = roomConfig(msg.config);
-            showGuestLobbySettings(config, (ready) => {
-                pendingReady = ready;
-                session.send({ type: 'lobbyReady', ready });
-            });
+            showGuestLobbySettings(
+                config,
+                (ready) => {
+                    pendingReady = ready;
+                    session.send({ type: 'lobbyReady', ready });
+                },
+                // everyone sets the room up — the host takes each change over and sends it round
+                {
+                    change: (next) => session.send({ type: 'lobbyEdit', config: next }),
+                    resize: (mode) => session.send({ type: 'lobbyResize', mode }),
+                },
+            );
+            if (!customRoom) {
+                customRoom = true;
+                setStatus('');
+                showGuestStartWait();
+                drawRoster();
+            }
             if (readyOnJoin) {
                 readyOnJoin = false;
                 pendingReady = true;

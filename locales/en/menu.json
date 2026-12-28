@@ -266,5 +266,6 @@
   "rosterAddAi": "+ AI",
   "rosterAddAiTip": "Put an AI on this seat",
   "rosterRemoveAi": "Remove the AI",
-  "waitingSeats": "Fill every seat"
+  "waitingSeats": "Fill every seat",
+  "waitingHostStart": "Waiting for the host to start"
 }

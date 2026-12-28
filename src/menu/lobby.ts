@@ -36,7 +36,10 @@ export interface LobbyDeps {
     /** this client hosts a room nobody has joined yet (a player-count change re-opens it) */
     canReopenHostedRoom: () => boolean;
     /** close the hosted room and open it again as `mode` */
-    reopenHostedRoom: (mode: CustomGameMode) => void;
+    /** false: it couldn't (the room keeps its size) */
+    reopenHostedRoom: (mode: CustomGameMode) => boolean;
+    /** a lobby just ended (clearLobbySettings) */
+    lobbyEnded: () => void;
 }
 
 let deps!: LobbyDeps;
@@ -574,7 +577,27 @@ export function clearRosterTable(): void {
  *  per hostCustomGame() call, which would otherwise stack duplicate
  *  listeners across repeated hosts (cancel, host again, ...). null
  *  whenever the local client isn't hosting a Custom Game room right now. */
-let activeLobbyHost: { config: CustomGameConfig; onChange: () => void; save?: (cfg: CustomGameConfig) => void } | null = null;
+let activeLobbyHost: {
+    config: CustomGameConfig;
+    onChange: () => void;
+    save?: (cfg: CustomGameConfig) => void;
+    /** a guest editing a Custom Game room: its changes go to the host; a player-count change
+     *  asks the host to grow or shrink the room */
+    guest?: { resize: (mode: '1v1' | '2v2') => void };
+} | null = null;
+
+/** every setting of the room's panel, editable or not */
+function setLobbyControlsDisabled(disabled: boolean): void {
+    for (const el of [
+        cgSiegeEl, cgVictoryEl, cgPlayersEl, cgFogEl, cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl,
+        cgStartMoneyEl, cgBuysEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl, cgLandscapeEl, cgTerrainEl, cgResetEl,
+        ...cgPresetButtons,
+    ]) {
+        el.disabled = disabled;
+    }
+    lobbySettingsEl.classList.toggle('m-readonly', disabled);
+    lobbyBasicEl.classList.toggle('m-readonly', disabled);
+}
 
 /** host-side only: show + populate the editable lobby-settings panel for
  *  a Custom Game room. `onSettingsChanged` is the host's own refresh() —
@@ -592,70 +615,39 @@ export function showHostLobbySettings(
     lobbySettingsAvailable = true;
     // the advanced part opens by itself when one of its settings is off its default
     if (firstShow) lobbySettingsExpanded = config.fog === false || isNonDefaultAdvanced(config, save ? defaultPracticeSettings() : defaultLobbySettings());
-    lobbySettingsEl.classList.remove('m-readonly');
-    lobbyBasicEl.classList.remove('m-readonly');
     hideLobbySettingTip();
     applyLobbySettingsExpanded();
     // the host doesn't ready up — clicking Start IS their commitment
     lobbyReadyRowEl.style.display = 'none';
     fillRoomShapeOptions();
-    cgSiegeEl.disabled = false;
-    cgVictoryEl.disabled = false;
-    cgPlayersEl.disabled = false;
-    cgFogEl.disabled = false;
-    cgPaceEl.disabled = false;
-    cgHordeEl.disabled = false;
-    cgRoundCardsEl.disabled = false;
-    cgCommanderHpEl.disabled = false;
-    cgMoneyEl.disabled = false;
-    cgStartMoneyEl.disabled = false;
-    cgBuysEl.disabled = false;
-    cgWallsEl.disabled = false;
-    cgPostedEl.disabled = false;
-    for (const b of cgPresetButtons) b.disabled = false;
-    cgSeasonsEl.disabled = false;
-    cgStrongholdEl.disabled = false;
-    cgLandscapeEl.disabled = false;
-    cgTerrainEl.disabled = false;
-    cgResetEl.disabled = false;
+    setLobbyControlsDisabled(false);
     populateLobbySettingsForm(config);
 }
 
-/** guest-side only: show the READ-ONLY lobby-settings preview + this
- *  client's own interactive ready checkbox. `onReady` sends 'lobbyReady'
- *  to the host; the checkbox's own checked state is re-synced from the
- *  next starRoster (see bindStarGuestSession) rather than trusted
- *  locally, since the host can reset it server-side (a settings change)
- *  without this client doing anything. */
-export function showGuestLobbySettings(config: CustomGameConfig, onReady: (ready: boolean) => void): void {
+/** guest-side only: the lobby-settings panel + this client's own ready checkbox. `onReady`
+ *  sends 'lobbyReady' to the host; the checkbox's own checked state is re-synced from the next
+ *  starRoster (see bindStarGuestSession) rather than trusted locally, since the host can reset
+ *  it server-side (a settings change) without this client doing anything.
+ *  With `edit` (a Custom Game room) the panel is the guest's to change too: every change goes
+ *  to the host, who takes it over and sends it round again; without it, read-only. */
+export function showGuestLobbySettings(
+    config: CustomGameConfig,
+    onReady: (ready: boolean) => void,
+    edit?: { change: (config: CustomGameConfig) => void; resize: (mode: '1v1' | '2v2') => void },
+): void {
     const firstShow = !lobbySettingsAvailable;
-    activeLobbyHost = null;
+    if (edit) {
+        const own: CustomGameConfig = { ...config };
+        activeLobbyHost = { config: own, onChange: () => edit.change({ ...own }), save: () => {}, guest: { resize: edit.resize } };
+    } else {
+        activeLobbyHost = null;
+    }
     lobbySettingsAvailable = true;
     if (firstShow) lobbySettingsExpanded = config.fog === false || isNonDefaultAdvanced(config);
-    lobbySettingsEl.classList.add('m-readonly');
-    lobbyBasicEl.classList.add('m-readonly');
     applyLobbySettingsExpanded();
     lobbyReadyRowEl.style.display = GUESTS_ALWAYS_READY ? 'none' : '';
     fillRoomShapeOptions();
-    cgSiegeEl.disabled = true;
-    cgVictoryEl.disabled = true;
-    cgPlayersEl.disabled = true;
-    cgFogEl.disabled = true;
-    cgPaceEl.disabled = true;
-    cgHordeEl.disabled = true;
-    cgRoundCardsEl.disabled = true;
-    cgCommanderHpEl.disabled = true;
-    cgMoneyEl.disabled = true;
-    cgStartMoneyEl.disabled = true;
-    cgBuysEl.disabled = true;
-    cgWallsEl.disabled = true;
-    cgPostedEl.disabled = true;
-    for (const b of cgPresetButtons) b.disabled = true;
-    cgSeasonsEl.disabled = true;
-    cgStrongholdEl.disabled = true;
-    cgLandscapeEl.disabled = true;
-    cgTerrainEl.disabled = true;
-    cgResetEl.disabled = true;
+    setLobbyControlsDisabled(!edit);
     populateLobbySettingsForm(config);
     lobbyReadyCheckEl.onchange = () => onReady(lobbyReadyCheckEl.checked);
 }
@@ -669,6 +661,7 @@ export function clearLobbySettings(): void {
     // hooked here rather than at all nine call sites, since this function is
     // already the "a lobby just ended" signal (see the doc comment above).
     clearLobbyChat();
+    deps.lobbyEnded();
     activeLobbyHost = null;
     lobbySettingsAvailable = false;
     lobbySettingsExpanded = false;
@@ -1086,6 +1079,11 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
             if (!activeLobbyHost) return;
             const mode = cgPlayersEl.value === '2v2' ? '2v2' : '1v1';
             if (mode === activeLobbyHost.config.mode) return;
+            // a guest asks the host (the room's next settings say whether it happened)
+            if (activeLobbyHost.guest) {
+                activeLobbyHost.guest.resize(mode);
+                return;
+            }
             if (deps.inPracticeLobby()) {
                 deps.openPracticeLobby(mode);
                 return;
@@ -1094,13 +1092,16 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
                 cgPlayersEl.value = activeLobbyHost.config.mode === '2v2' ? '2v2' : '1v1';
                 return;
             }
-            deps.reopenHostedRoom(mode);
+            if (!deps.reopenHostedRoom(mode)) {
+                cgPlayersEl.value = activeLobbyHost.config.mode === '2v2' ? '2v2' : '1v1';
+            }
         });
         // every setting back to the room's default — the basics too; a different
         // player count is a new room, so that one goes last (it rebuilds the room)
         cgResetEl.addEventListener('click', () => {
             if (!activeLobbyHost) return;
-            Object.assign(activeLobbyHost.config, activeLobbyHost.save ? defaultPracticeSettings() : defaultLobbySettings(), {
+            const practice = !!activeLobbyHost.save && !activeLobbyHost.guest;
+            Object.assign(activeLobbyHost.config, practice ? defaultPracticeSettings() : defaultLobbySettings(), {
                 fog: true,
             }, DEFAULT_ROOM_PRESET.values);
             populateLobbySettingsForm(activeLobbyHost.config);

@@ -79,6 +79,8 @@ declare module 'steam-electron-build/native' {
         getFullData(): Promise<Record<string, string>>;
         mergeFullData(data: Record<string, string>): Promise<boolean>;
         setJoinable(flag: boolean): Promise<boolean>;
+        /** 1.12.10+: the current lobby's member limit, changed while it is open (owner only) */
+        setMemberLimit?(maxMembers: number): Promise<boolean>;
         /** false = no lobby, or the overlay refused */
         openInviteDialog(): Promise<boolean>;
         /** direct lobby invite, no overlay; false = could not send */

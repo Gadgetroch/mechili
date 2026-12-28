@@ -557,6 +557,23 @@ export class SteamStarHub implements HostHub {
         this.roster = this.roster.map((s, i) => (i === seat ? entry : s));
     }
 
+    /** the seat a channel holds NOW (a lobby that grows or shrinks moves it — see reseat) */
+    private seatOf(channel: SteamChannel, fallback: SeatId): SeatId {
+        for (const [s, v] of this.bySeat) if (v.channel === channel) return s;
+        return fallback;
+    }
+
+    reseat(next: CanonicalSeatDef[], from: readonly (SeatId | null)[]): void {
+        if (!this.inLobby) return;
+        const held = new Map(this.bySeat);
+        this.bySeat.clear();
+        from.forEach((old, seat) => {
+            const viewer = old === null ? undefined : held.get(old);
+            if (viewer) this.bySeat.set(seat, viewer);
+        });
+        this.roster = next;
+    }
+
     // no reconnect story yet (see class doc comment) — nothing to mark
     // reclaimable, this just satisfies HostHub
     markReclaimable(seat: SeatId): void {
@@ -732,8 +749,8 @@ export class SteamStarHub implements HostHub {
             if (fromAi !== null) {
                 this.reclaimableSeats.delete(fromAi);
                 this.bySeat.set(fromAi, { steamId64, channel, buffer: [] });
-                channel.attach((m) => this.onMessage?.(fromAi, m));
-                channel.onClose = () => this.dropSeat(fromAi, channel);
+                channel.attach((m) => this.onMessage?.(this.seatOf(channel, fromAi), m));
+                channel.onClose = () => this.dropSeat(this.seatOf(channel, fromAi), channel);
                 const entry = this.roster[fromAi];
                 if (entry) this.setRosterEntry(fromAi, { ...entry, controller: 'human' });
                 this.onDebugEvent?.('star.aiReclaimAttempt', { seat: fromAi, name: msg.name, accepted: true });
@@ -750,8 +767,8 @@ export class SteamStarHub implements HostHub {
             return;
         }
         const seat = result;
-        channel.attach((m) => this.onMessage?.(seat, m));
-        channel.onClose = () => this.dropSeat(seat, channel);
+        channel.attach((m) => this.onMessage?.(this.seatOf(channel, seat), m));
+        channel.onClose = () => this.dropSeat(this.seatOf(channel, seat), channel);
         this.bySeat.set(seat, { steamId64, channel, buffer: [] });
         this.onRosterChange?.();
     }
@@ -862,8 +879,8 @@ export class SteamStarHub implements HostHub {
         }
         viewer.channel = channel;
         viewer.steamId64 = steamId64;
-        channel.attach((m) => this.onMessage?.(seat, m));
-        channel.onClose = () => this.dropSeat(seat, channel);
+        channel.attach((m) => this.onMessage?.(this.seatOf(channel, seat), m));
+        channel.onClose = () => this.dropSeat(this.seatOf(channel, seat), channel);
         this.onDebugEvent?.('star.seatReclaimed', { seat });
         this.onSeatReconnected?.(seat);
         this.onRosterChange?.();
@@ -1025,6 +1042,13 @@ export async function hostSteamStarRoom(
         host: getPlayerName(),
     });
     return { hub: new SteamStarHub(room.id, room.owner, initialRoster), lobbyId: room.id };
+}
+
+/** a lobby we host grew or shrank (1v1 ↔ 2v2): its member limit and the mode the list shows */
+export async function resizeSteamRoom(mode: '1v1' | '2v2', members: number): Promise<void> {
+    // (steam-electron-build 1.12.10+; an older runtime keeps the limit, the mode still changes)
+    if (lobby.setMemberLimit) await lobby.setMemberLimit(members);
+    await lobby.mergeFullData({ mode });
 }
 
 /**

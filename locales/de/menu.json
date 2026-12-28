@@ -260,5 +260,6 @@
   "rosterAddAi": "+ KI",
   "rosterAddAiTip": "Eine KI auf diesen Platz setzen",
   "rosterRemoveAi": "KI entfernen",
-  "waitingSeats": "Alle Plätze besetzen"
+  "waitingSeats": "Alle Plätze besetzen",
+  "waitingHostStart": "Warte auf den Host"
 }

@@ -527,6 +527,16 @@ export type NetMessage =
     | { type: 'lobbyRole'; role: 'attacker' | 'defender' | null }
     /** guest → host: the army this guest plays (see CanonicalSeatDef.army) */
     | { type: 'lobbyArmy'; army: string }
+    /** Custom Game, guest → host: everyone may set the room up, the host only starts it and
+     *  kicks. The room's settings as this guest changed them (the host takes them over and
+     *  re-broadcasts them; the player count goes by lobbyResize). */
+    | { type: 'lobbyEdit'; config: CustomGameConfig }
+    /** guest → host: put an AI on an open seat, or open an AI's seat again */
+    | { type: 'lobbySeatAi'; seat: SeatId; ai: boolean }
+    /** guest → host: an AI seat's strength */
+    | { type: 'lobbyAiChips'; seat: SeatId; aiDifficulty?: string }
+    /** guest → host: the room grows or shrinks (1v1 ↔ 2v2) */
+    | { type: 'lobbyResize'; mode: '1v1' | '2v2' }
     /**
      * The Year's "Rematch, roles swapped": a player → host asks for it; host →
      * everyone: the seats that asked so far. When every connected player has,
@@ -947,6 +957,10 @@ export interface HostHub {
      *  AI-fill at match start): nextOpenSeat() reads this hub's roster, not
      *  Game's local seat state, to decide what's available to a new joiner. */
     setRosterEntry(seat: SeatId, entry: CanonicalSeatDef): void;
+    /** Lobby only: the room grows or shrinks (1v1 ↔ 2v2) without closing — `next` is the new
+     *  roster, `from[i]` the old seat whose connection now holds seat i (null: none). Every
+     *  connected seat must have a place in it. */
+    reseat(next: CanonicalSeatDef[], from: readonly (SeatId | null)[]): void;
     /** marks a seat as eligible for its ORIGINAL human player (name-matched)
      *  to reclaim from AI control later in the match — call once, right
      *  after handing a seat to AI (see Game.takeOverSeatWithAi). Never set
@@ -1342,19 +1356,24 @@ export class StarHub implements HostHub {
      *  reliably as an orderly one, instead of depending on however promptly
      *  the browser/OS happens to tear down the underlying connection. */
     private wireSeatConn(seat: SeatId, conn: DataConnection): void {
+        // the seat this connection holds NOW — a lobby that grows or shrinks (reseat) moves it
+        const at = (): SeatId => {
+            for (const [s, v] of this.bySeat) if (v.conn === conn) return s;
+            return seat;
+        };
         const viewer = this.bySeat.get(seat);
         viewer?.liveness?.stop(); // replacing a reclaimed connection's own prior watchdog
         const connTag = `${conn.peer}/${conn.connectionId ?? '?'}`;
-        this.onDebugEvent?.('star.seatConnWired', { seat, connTag });
+        this.onDebugEvent?.('star.seatConnWired', { seat: at(), connTag });
         conn.on('data', (d) => {
             const msg = d as NetMessage;
-            this.bySeat.get(seat)?.liveness?.markSeen();
+            this.bySeat.get(at())?.liveness?.markSeen();
             if (msg.type === 'ping') {
                 conn.send({ type: 'pong' });
                 return;
             }
             if (msg.type === 'pong') return;
-            this.onMessage?.(seat, msg);
+            this.onMessage?.(at(), msg);
         });
         // Guard against a STALE event from a superseded connection: the
         // previous connection for this seat (e.g. an abruptly-closed tab)
@@ -1366,25 +1385,25 @@ export class StarHub implements HostHub {
         // same seat (confirmed live: a successful reclaim's fresh
         // connection dropped 5ms after being accepted, from exactly this).
         conn.on('close', () => {
-            const isCurrent = this.bySeat.get(seat)?.conn === conn;
-            this.onDebugEvent?.('star.seatConnClose', { seat, connTag, isCurrent });
-            if (isCurrent) this.dropSeat(seat);
+            const isCurrent = this.bySeat.get(at())?.conn === conn;
+            this.onDebugEvent?.('star.seatConnClose', { seat: at(), connTag, isCurrent });
+            if (isCurrent) this.dropSeat(at());
         });
         conn.on('error', (err) => {
-            const isCurrent = this.bySeat.get(seat)?.conn === conn;
+            const isCurrent = this.bySeat.get(at())?.conn === conn;
             this.onDebugEvent?.('star.seatConnError', {
-                seat,
+                seat: at(),
                 connTag,
                 isCurrent,
                 type: (err as { type?: string }).type,
                 message: err instanceof Error ? err.message : String(err),
             });
-            if (isCurrent) this.dropSeat(seat);
+            if (isCurrent) this.dropSeat(at());
         });
         if (viewer) {
             viewer.liveness = watchLiveness(
                 () => conn.send({ type: 'ping' }),
-                () => this.dropSeat(seat),
+                () => this.dropSeat(at()),
             );
         }
     }
@@ -1392,6 +1411,17 @@ export class StarHub implements HostHub {
     /** call once a joining connection is accepted, before/with `starSetup` */
     setRosterEntry(seat: SeatId, entry: CanonicalSeatDef): void {
         this.roster = this.roster.map((s, i) => (i === seat ? entry : s));
+    }
+
+    reseat(next: CanonicalSeatDef[], from: readonly (SeatId | null)[]): void {
+        if (!this.inLobby) return;
+        const held = new Map(this.bySeat);
+        this.bySeat.clear();
+        from.forEach((old, seat) => {
+            const viewer = old === null ? undefined : held.get(old);
+            if (viewer) this.bySeat.set(seat, viewer);
+        });
+        this.roster = next;
     }
 
     /** a currently-dropped (conn: null, still within its grace window) seat
@@ -1876,7 +1906,7 @@ export async function hostStarRoom(
     onStatus: (status: string) => void,
     mode: '1v1' | '2v2' = '2v2',
     discovery: 'matchmaking' | 'lan' = 'matchmaking',
-): Promise<{ hub: StarHub; roomId: string; cleanup: () => void; stopDiscovery: () => void }> {
+): Promise<{ hub: StarHub; roomId: string; cleanup: () => void; stopDiscovery: () => void; setMode?: (mode: '1v1' | '2v2') => void }> {
     const name = getPlayerName();
     const roomId = peerRoomId(name);
 
@@ -1939,6 +1969,14 @@ export async function hostStarRoom(
     // call (see lobbyRegister's own doc comment) — reassigned from each
     // call's response so a server-side token refresh is always picked up.
     let token = (await lobbyRegister(hub.peerId, name, mode)) ?? undefined;
+    /** the room grew or shrank (1v1 ↔ 2v2): the list shows it at once */
+    const setMode = (next: '1v1' | '2v2'): void => {
+        if (next === mode) return;
+        mode = next;
+        void lobbyRegister(hub.peerId, name, mode, token).then((t) => {
+            if (t) token = t;
+        });
+    };
     const heartbeat = setInterval(() => {
         void lobbyRegister(hub.peerId, name, mode, token).then((t) => {
             if (t) token = t;
@@ -1970,6 +2008,7 @@ export async function hostStarRoom(
         // safe no-op for) both the cancel and match-start-handoff cases —
         // no separate final-teardown step needed, unlike LAN's stopHost().
         stopDiscovery: () => {},
+        setMode,
     };
 }
 
