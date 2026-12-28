@@ -5,6 +5,7 @@
  */
 import { DISPLAY } from '../game/displayNames';
 import { AI_DIFFICULTIES, AI_PERSONALITIES, DEFAULT_AI_DIFFICULTY, DEFAULT_AI_PERSONALITY, isAiDifficulty, isAiPersonality } from '../game/aiProfile';
+import { isRaceVariant } from '../game/cards';
 import type { TypeRegistry } from '../game/content/typeRegistry';
 import { HORDE_ALGORITHMS } from '../game/hordeAlgorithms';
 import { ROUND_CARD_ALGORITHMS } from '../game/roundCardAlgorithms';
@@ -65,7 +66,7 @@ export function rulesHtml(def: ScenarioDef, types: TypeRegistry): string {
         row(t('editor:ruleCommander', { defaultValue: 'Commander' }), sel('commander', [
             { value: 'none', label: t('editor:none', { defaultValue: 'none' }) },
             { value: 'pick', label: t('editor:pick', { defaultValue: 'player picks' }) },
-            ...types.commanders.filter((c) => c.id !== 'none').map((c) => ({ value: `fixed:${c.id}`, label: c.title })),
+            ...types.commanders.filter((c) => c.id !== 'none' && !isRaceVariant(c)).map((c) => ({ value: `fixed:${c.id}`, label: c.title })),
         ], commanderValue)) +
         (r.commander.mode === 'fixed'
             ? row(t('editor:ruleStarterArmy', { defaultValue: 'Its starting army' }), `<input type="checkbox" data-rule="starterArmy"${r.commander.starterArmy ? ' checked' : ''}>`)

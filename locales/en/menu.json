@@ -315,8 +315,13 @@
   "terrainIslandsDesc": "two islands, a narrow land bridge between them, the sea all round",
   "armies": {
     "standard": "Standard army",
-    "komtur": "Komtur army"
+    "komtur": "Komtur army",
+    "kingdom": "Kingdom",
+    "forge": "Mountain Forge",
+    "wild": "Wild Host"
   },
+  "races": "Races",
+  "racePick": "Change race",
   "rolePick": "Change role",
   "aiDifficulty": {
     "easy": "Easy",

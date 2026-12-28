@@ -55,5 +55,47 @@
     "title": "Flanky Shadow",
     "description": "Les premières apparitions sur les flancs prennent deux fois moins de temps.",
     "unitsLabel": "3× Nains · 2× Marteleurs"
+  },
+  "kingdom-archer": {
+    "title": "Commandant des archers",
+    "description": "Un archer de niveau 3 gratuit arrive au deuxième tour.",
+    "unitsLabel": "3× Épéistes · 2× Archers"
+  },
+  "kingdom-cost": {
+    "title": "Prince avide",
+    "description": "Toutes les unités subissent une réduction de 12 % de leur attaque et de leurs PV, mais une augmentation de 100 points de ravitaillement à chaque tour.",
+    "unitsLabel": "3× Épéistes · 2× Archers"
+  },
+  "kingdom-money": {
+    "title": "Money Queen",
+    "unitsLabel": "3× Épéistes · 1× Catapulte"
+  },
+  "forge-addi": {
+    "title": "Gardien des reliques",
+    "description": "Les runes de votre forge commencent au niveau 2.",
+    "unitsLabel": "3× Marteleurs · 2× Nains"
+  },
+  "forge-flanky": {
+    "title": "Flanky Shadow",
+    "description": "Les premières apparitions sur les flancs prennent deux fois moins de temps.",
+    "unitsLabel": "3× Nains · 2× Marteleurs"
+  },
+  "forge-giant": {
+    "title": "Countess Chonk",
+    "unitsLabel": "3× Nains · 2× Marteleurs"
+  },
+  "wild-air": {
+    "title": "Sorcier du Ciel",
+    "description": "Les unités aériennes gagnent +12% d'attaque et de PV.",
+    "unitsLabel": "3× Gobelins · 1× Cavaliers corbeaux"
+  },
+  "wild-elite": {
+    "title": "Prince d'élite",
+    "description": "Recrutement au niveau 2. +100 de ravitaillement au tour 1.",
+    "unitsLabel": "3× Gobelins · 1× Ogre"
+  },
+  "wild-speed": {
+    "title": "Speedy Widow",
+    "unitsLabel": "3× Gobelins · 1× Ogre"
   }
 }

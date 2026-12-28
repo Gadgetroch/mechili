@@ -718,7 +718,7 @@ class AudioBus {
     /** Human commander bark — stops any other commander VO so hover switches cleanly. */
     playCommanderPick(cardId: string): void {
         this.stopCommanderBarks();
-        const cueId = `commander_${cardId}`;
+        const cueId = `commander_${commanderVoice(cardId)}`;
         if (!CUES[cueId] || !this.voicesOn()) {
             this.playUi('card_pick');
             return;
@@ -736,7 +736,7 @@ class AudioBus {
     playCommanderRivalPick(cardId: string): void {
         this.stopCommanderBarks();
         if (!this.voicesOn()) return;
-        const cueId = `commander_${cardId}_rival`;
+        const cueId = `commander_${commanderVoice(cardId)}_rival`;
         if (!CUES[cueId]) return;
         void this.ensureCue(cueId).then((ok) => {
             if (ok) this.playUi(cueId);
@@ -749,7 +749,7 @@ class AudioBus {
      */
     playCommanderSelect(cardId: string): void {
         if (!this.voicesOn()) return;
-        const cueId = `commander_${cardId}`;
+        const cueId = `commander_${commanderVoice(cardId)}`;
         if (!CUES[cueId]) return;
         const now = this.nowMs();
         if (now - this.lastUnitSelectAt < UNIT_SELECT_COOLDOWN_MS) return;
@@ -767,7 +767,7 @@ class AudioBus {
      */
     playCommanderSelectRival(cardId: string): void {
         if (!this.voicesOn()) return;
-        const cueId = `commander_${cardId}_rival`;
+        const cueId = `commander_${commanderVoice(cardId)}_rival`;
         if (!CUES[cueId]) return;
         const now = this.nowMs();
         if (now - this.lastUnitSelectAt < UNIT_SELECT_COOLDOWN_MS) return;
@@ -785,7 +785,7 @@ class AudioBus {
      */
     playCommanderWin(cardId: string): void {
         if (!this.voicesOn()) return;
-        const cueId = `commander_${cardId}_win`;
+        const cueId = `commander_${commanderVoice(cardId)}_win`;
         if (!CUES[cueId]) return;
         this.stopCommanderBarks();
         void this.ensureCue(cueId).then((ok) => {
@@ -800,7 +800,7 @@ class AudioBus {
      */
     playCommanderVictory(cardId: string): void {
         if (!this.voicesOn()) return;
-        const cueId = `commander_${cardId}_victory`;
+        const cueId = `commander_${commanderVoice(cardId)}_victory`;
         const cue = CUES[cueId];
         if (!cue) return;
         if (!cue.paths.every((p) => isBaseAsset(p))) return;
@@ -815,7 +815,7 @@ class AudioBus {
      */
     playCommanderDefeat(cardId: string): void {
         if (!this.voicesOn()) return;
-        const cueId = `commander_${cardId}_defeat`;
+        const cueId = `commander_${commanderVoice(cardId)}_defeat`;
         const cue = CUES[cueId];
         if (!cue) return;
         if (!cue.paths.every((p) => isBaseAsset(p))) return;
@@ -2406,4 +2406,9 @@ export function playMatchMusic(opts?: {
 
 export function cueIds(): string[] {
     return Object.keys(CUES);
+}
+
+/** a race's commander (`kingdom-archer`) speaks with the voice of the one it is made from */
+function commanderVoice(cardId: string): string {
+    return cardId.slice(cardId.indexOf('-') + 1);
 }

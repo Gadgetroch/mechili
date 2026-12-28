@@ -1,0 +1,16 @@
+{
+    "id": "kingdom-archer",
+    "army": "kingdom",
+    "title": "Archer Commander",
+    "portrait": "spec-archer",
+    "speciality": "archer",
+    "unlock": "archer",
+    "units": ["swordsman", "swordsman", "swordsman", "archer", "archer"],
+    "unitsLabel": "3× Swordsmen · 2× Archers",
+    "startingHp": 4000,
+    "shop": ["swordsman", "archer", "ballista", "mortar", "ram", "siegeTower", "knight", "monk"],
+    "starterRunes": ["earth", "earth"],
+    "forgeSpells": ["fireSpill", "storm", "meteorShower"],
+    "effects": { "giftUnit": { "typeId": "archer", "level": 3, "round": 2 } },
+    "description": "A free level-3 Archer arrives in round 2.",
+}

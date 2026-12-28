@@ -1,0 +1,16 @@
+{
+    "id": "kingdom-cost",
+    "army": "kingdom",
+    "title": "Greedy Prince",
+    "portrait": "spec-cost",
+    "speciality": "costControl",
+    "unlock": "ballista",
+    "units": ["swordsman", "swordsman", "swordsman", "archer", "archer"],
+    "unitsLabel": "3× Swordsmen · 2× Archers",
+    "startingHp": 3470,
+    "shop": ["swordsman", "archer", "ballista", "mortar", "ram", "siegeTower", "knight", "monk"],
+    "starterRunes": ["wind", "wind"],
+    "forgeSpells": ["oilSpill", "poisonCloud", "dragonAttack"],
+    "effects": { "unitStatsBonus": -0.12, "incomePerRound": 100 },
+    "description": "All units −12% attack and HP, but +100 supply every round.",
+}

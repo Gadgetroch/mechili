@@ -1,0 +1,16 @@
+{
+    "id": "forge-giant",
+    "army": "forge",
+    "title": "Countess Chonk",
+    "portrait": "spec-giant",
+    "speciality": "giant",
+    "unlock": "prismCannon",
+    "units": ["dwarf", "dwarf", "dwarf", "hammerer", "hammerer"],
+    "unitsLabel": "3× Dwarves · 2× Hammerers",
+    "startingHp": 4270,
+    "shop": ["dwarf", "hammerer", "ballista", "mortar", "ram", "prismCannon"],
+    "starterRunes": ["water", "water"],
+    "forgeSpells": ["spawnDwarves", "bigMeteor", "hammerOfGods"],
+    "effects": { "unlockDiscount": { "from": 200, "amount": 200 } },
+    "description": "Shop unlocks of 200+ cost 200 less.",
+}

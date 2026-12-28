@@ -184,6 +184,11 @@ export interface StartCard {
     voice?: EntityVoice;
 }
 
+/** A race's version of a standard commander (`forge-giant`): lists of all commanders leave it out, the original is there. */
+export function isRaceVariant({ id, army }: StartCard): boolean {
+    return army !== undefined && id.startsWith(`${army}-`);
+}
+
 /**
  * Provider-agnostic spoken voice block (commanders now; units/spells later).
  * English lines live here as regen defaults; locales may override via i18n.

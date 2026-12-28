@@ -1,5 +1,5 @@
 import { buildingAbilities } from '../game/buildingAbilities';
-import type { StartCard } from '../game/cards';
+import { isRaceVariant, type StartCard } from '../game/cards';
 import { SCREENSHOT_NUMBERS, screenshotFiles } from '../marketingFiles';
 import { DISPLAY } from '../game/displayNames';
 import { DEFAULT_SETTINGS } from '../game/settings';
@@ -520,11 +520,11 @@ app.innerHTML = `
     <select class="mh-card-select" id="mh-specialists-select" aria-label="${esc(
         t('homepage:commanders.select', { commander: midTerm(DISPLAY.commander) }),
     )}">
-      ${BASE_TYPES.commanders.map((c) => `<option value="${esc(c.id)}">${esc(commanderTitle(c.id, c.title))}</option>`).join('')}
+      ${BASE_TYPES.commanders.filter((c) => !isRaceVariant(c)).map((c) => `<option value="${esc(c.id)}">${esc(commanderTitle(c.id, c.title))}</option>`).join('')}
     </select>
     <div class="mechili-cards">
       <div class="cards-row" id="mh-specialists-row">
-        ${BASE_TYPES.commanders.map(
+        ${BASE_TYPES.commanders.filter((c) => !isRaceVariant(c)).map(
             (c, i) =>
                 `<div class="card${i === 0 ? ' mh-active' : ''}" data-key="${esc(c.id)}">${startCardFace(c)}</div>`,
         ).join('')}

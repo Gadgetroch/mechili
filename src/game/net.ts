@@ -332,6 +332,8 @@ export interface CustomGameConfig {
     victory?: 'hp' | 'rounds';
     /** false = no fog of war; omit = fog */
     fog?: boolean;
+    /** each seat may play a race (its commanders, units and shop, see StartCard.army); omit = the standard army for all */
+    races?: boolean;
     /** id into CUSTOM_GAME_PACE_PRESETS */
     pace: string;
     /** id into HORDE_ALGORITHMS */

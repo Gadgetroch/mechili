@@ -66,6 +66,11 @@ export function withRememberedChips(
     });
 }
 
+/** the roster a match starts with: the armies picked count only in a room with Races on */
+export function rosterWithRaces(roster: readonly CanonicalSeatDef[], config: { races?: boolean } | null): CanonicalSeatDef[] {
+    return roster.map(({ army, ...entry }) => (config?.races && army ? { ...entry, army } : entry));
+}
+
 /** remembers the roster's chips (in a hosted room only the open / AI seats', the rest keeps what was stored) */
 export function rememberChips(lobby: ChipLobby, roster: readonly CanonicalSeatDef[], isOpen: (seat: number) => boolean): void {
     try {

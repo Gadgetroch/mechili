@@ -55,5 +55,47 @@
     "title": "Flanky Shadow",
     "description": "First-time flank spawns take half the time.",
     "unitsLabel": "3× Dwarves · 2× Hammerers"
+  },
+  "kingdom-archer": {
+    "title": "Archer Commander",
+    "description": "A free level-3 Archer arrives in round 2.",
+    "unitsLabel": "3× Swordsmen · 2× Archers"
+  },
+  "kingdom-cost": {
+    "title": "Greedy Prince",
+    "description": "All units −12% attack and HP, but +100 supply every round.",
+    "unitsLabel": "3× Swordsmen · 2× Archers"
+  },
+  "kingdom-money": {
+    "title": "Money Queen",
+    "unitsLabel": "3× Swordsmen · 1× Catapult"
+  },
+  "forge-addi": {
+    "title": "Relic Keeper",
+    "description": "Runes from your forge start at level 2.",
+    "unitsLabel": "3× Hammerers · 2× Dwarves"
+  },
+  "forge-flanky": {
+    "title": "Flanky Shadow",
+    "description": "First-time flank spawns take half the time.",
+    "unitsLabel": "3× Dwarves · 2× Hammerers"
+  },
+  "forge-giant": {
+    "title": "Countess Chonk",
+    "unitsLabel": "3× Dwarves · 2× Hammerers"
+  },
+  "wild-air": {
+    "title": "Sky Sorcerer",
+    "description": "Air units get +12% attack and HP.",
+    "unitsLabel": "3× Goblins · 1× Crow Riders"
+  },
+  "wild-elite": {
+    "title": "Elite Prince",
+    "description": "Recruiting at level 2. +100 supply in round 1.",
+    "unitsLabel": "3× Goblins · 1× Ogre"
+  },
+  "wild-speed": {
+    "title": "Speedy Widow",
+    "unitsLabel": "3× Goblins · 1× Ogre"
   }
 }
