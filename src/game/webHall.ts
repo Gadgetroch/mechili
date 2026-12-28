@@ -402,6 +402,7 @@ export class WebHall implements Hall {
             this.memberConns.delete(id);
             this.members.delete(id);
             this.profiles.delete(id);
+            this.roomsSoon();
             this.queueRoster();
             this.events.emit(null);
         };
@@ -445,6 +446,7 @@ export class WebHall implements Hall {
                     this.known.add(id);
                     if (id !== this.me) this.profiles.set(id, { name: cleanName(e.name), status: cleanStatus(e.status), v: cleanName(e.v), open: e.open === true });
                 }
+                if ([...this.members].some((m) => !ids.has(m))) this.roomsSoon();
                 this.members = ids;
                 this.rosterKnown = true;
                 for (const id of [...this.profiles.keys()]) if (!ids.has(id)) this.profiles.delete(id);
@@ -535,6 +537,21 @@ export class WebHall implements Hall {
     }
 
     /** rooms waiting for an opponent, from the web room list */
+    /** someone left the hall — likely for a room of their own: look at the rooms again soon
+     *  (twice: the room may take a moment to be listed) rather than at the next round */
+    private roomsSoon(): void {
+        if (this.roomsSoonTimers.length) return;
+        for (const ms of [1500, 5000]) {
+            this.roomsSoonTimers.push(
+                setTimeout(() => {
+                    this.roomsSoonTimers.shift();
+                    void this.pollRooms();
+                }, ms),
+            );
+        }
+    }
+    private roomsSoonTimers: ReturnType<typeof setTimeout>[] = [];
+
     private async pollRooms(): Promise<void> {
         if (!this.connected) return;
         let list: Awaited<ReturnType<typeof fetchLobbyRooms>>;

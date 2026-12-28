@@ -338,6 +338,7 @@ export class SteamHall implements Hall {
         const ids = Object.keys(data);
         if (!ids.length) return; // a read between lobbies: keep the last picture
         let changed = ids.length !== this.members.size || ids.some((id) => !this.members.has(id));
+        if ([...this.members].some((m) => m !== this.me && !ids.includes(m))) this.roomsSoon();
         this.members = new Set(ids);
         this.members.add(this.me);
         for (const id of [...this.profiles.keys()]) if (!this.members.has(id)) this.profiles.delete(id);
@@ -392,6 +393,21 @@ export class SteamHall implements Hall {
     }
 
     /** match rooms of this build, filtered by Steam (its 50 results are all ours) */
+    /** someone left the hall — likely for a room of their own: look at the rooms again soon
+     *  (twice: the room may take a moment to be listed) rather than at the next round */
+    private roomsSoon(): void {
+        if (this.roomsSoonTimers.length) return;
+        for (const ms of [1500, 5000]) {
+            this.roomsSoonTimers.push(
+                setTimeout(() => {
+                    this.roomsSoonTimers.shift();
+                    void this.pollRooms();
+                }, ms),
+            );
+        }
+    }
+    private roomsSoonTimers: ReturnType<typeof setTimeout>[] = [];
+
     private async pollRooms(): Promise<void> {
         const list = await lobby.getLobbies({ game: 'melodan', version: String(GAME_VERSION) });
         let playing = 0;

@@ -48,6 +48,10 @@ const TOWER_FIRES: [number, number, number][] = [
 ];
 /** the camp fire (a menu site's — always burning): x, y (painting px, the flames' foot), size */
 const CAMP_FIRE: [number, number, number] = [397, 849, 1.1];
+/** the watchtower's beacon (Settings' place — always burning): x, y (the flames' foot), size */
+/** (and how strongly: a small, calm fire — little flame, little smoke) */
+const BEACON: [number, number, number] = [591, 544, 0.1];
+const BEACON_STRENGTH = 0.28;
 /** banners in the wind (painting px x0 y0 x1 y1): hanging from a bar — the camp's three, the
  *  tournament's two (in that order: the shader lets each site's gust them) — and the camp's pennants */
 const FLAGS_HANGING: [number, number, number, number][] = [
@@ -323,8 +327,9 @@ export function createMenuScene(
     let lastOut = 0;
     const winData = new Float32Array(WINDOWS.length * 3);
     // (the tower fires, then the camp fire — always burning)
-    const fireData = new Float32Array((TOWER_FIRES.length + 1) * 4);
+    const fireData = new Float32Array((TOWER_FIRES.length + 2) * 4);
     fireData.set([CAMP_FIRE[0] / 1920, CAMP_FIRE[1] / 1072, 1, CAMP_FIRE[2]], TOWER_FIRES.length * 4);
+    fireData.set([BEACON[0] / 1920, BEACON[1] / 1072, BEACON_STRENGTH, BEACON[2]], (TOWER_FIRES.length + 1) * 4);
     /** the last lightning: x (painting uv), start (s), seed */
     let flash: [number, number, number] | null = null;
     /** the snowfall on the ridge in front (it covers all of it): start, last fed (s), seed */

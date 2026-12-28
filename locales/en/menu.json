@@ -261,9 +261,10 @@
   "hallAskOpen": "Up for multiplayer?",
   "hallAskYes": "Yes",
   "hallOpenNow": "Looking for players — a match starts by itself.",
-  "hallOpenStop": "Stop",
-  "hallOpenToggle": "Open for matches",
-  "hallOpenWaiting": "{{count}} waiting",
   "hallOpenOff": "Not open: click to be paired with others who want a match",
-  "hallWaitingIcon": "{{name}} wants a match — click to join"
+  "hallWaitingIcon": "{{name}} wants a match — click to join",
+  "rosterAddAi": "+ AI",
+  "rosterAddAiTip": "Put an AI on this seat",
+  "rosterRemoveAi": "Remove the AI",
+  "waitingSeats": "Fill every seat"
 }

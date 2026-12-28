@@ -66,7 +66,7 @@ uniform sampler2D uData;   // B: the castle (lit by the fires)
 uniform vec4 uAcid[6];     // as the fog pass: poisoned air
 uniform vec4 uGold[6];     // …and golden air (the same spreading, its own look)
 uniform vec2 uAirOn;       // is there any: x golden, y poisoned (skips the work when not)
-uniform vec4 uFire[7];     // fires on the towers (and last the camp fire): xy painting uv, z strength (0 … 1), w size
+uniform vec4 uFire[8];     // fires on the towers (then the camp fire, the watchtower's beacon): xy painting uv, z strength (0 … 1), w size
 uniform vec3 uWin[14];     // the castle's windows: xy painting uv, z how lit (0 … 1)
 uniform sampler2D uUnder;  // the painting as it was before the sites were painted in (the land under them, for the snow)
 uniform sampler2D uSites;  // the menu's sites (menu-sites.png): R camp, G tournament, B training yard
@@ -329,7 +329,7 @@ void main() {
         col += vec3(1.0, 0.55, 0.2) * halo * w.z * fl * 0.22;
     }
     // fires on the towers: flames (growing up from embers when lit), rising sparks, their light
-    for (int f = 0; f < 7; f++) {
+    for (int f = 0; f < 8; f++) {
         vec4 F = uFire[f];
         if (F.z <= 0.0) continue;
         float I = F.z;
@@ -399,7 +399,7 @@ uniform vec4 uAcid[6];     // poisoned air: xy painting uv, z age s (< 0: none),
 uniform vec4 uGold[6];     // golden air, the same
 uniform vec2 uAirOn;       // is there any: x golden, y poisoned
 uniform vec4 uPuff[12];    // fog made by a click: xy painting uv, z age s (< 0: none), w the depth there
-uniform vec4 uFire[7];     // fires on the towers (and last the camp fire): xy painting uv, z strength (0 … 1), w size
+uniform vec4 uFire[8];     // fires on the towers (then the camp fire, the watchtower's beacon): xy painting uv, z strength (0 … 1), w size
 uniform vec3 uLamp;        // the pointer's lantern: xy canvas uv, z strength
 uniform sampler2D uDepth;  // 0 far … 1 near
 uniform vec2 uCam;         // the parallax camera's offset (image uv per unit of depth)
@@ -579,7 +579,8 @@ void main() {
         float fl = dot(acc.rgb, vec3(0.3, 0.59, 0.11));
         acc.rgb = mix(acc.rgb, fl * vec3(0.78, 1.12, 0.42) + ACID_MIST * 0.08 * acc.a, poison * 0.75);
     }
-    // the fires' smoke: plumes leaning off with the wind, lit orange at their foot
+    // the fires' smoke: plumes leaning off with the wind, lit orange at their foot (not the
+    // watchtower's beacon, the last: it burns clean)
     for (int f = 0; f < 7; f++) {
         vec4 F = uFire[f];
         if (F.z <= 0.0) continue;

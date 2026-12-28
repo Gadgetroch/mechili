@@ -55,8 +55,6 @@ export class HallPanel {
     /** "Ignore": no notices for the rest of the session */
     private ignored = false;
     private lastCount: number | null = null;
-    /** the switch in the chat's head: open for matches */
-    private readonly openEl = el('button', 'hl-open-toggle');
     /** open players we already asked about (asked again only after they stopped being open) */
     private askedOpen = new Set<string>();
 
@@ -69,10 +67,7 @@ export class HallPanel {
         collapse.type = 'button';
         collapse.title = t('menu:close');
         collapse.addEventListener('click', () => this.bar.close());
-        // open for matches, or not — always at hand in the chat (a dismissed question is not lost)
-        this.openEl.type = 'button';
-        this.openEl.addEventListener('click', () => this.setOpen(!hall.isOpen));
-        head.append(el('div', 'hl-title', t('menu:hallChatTitle')), this.openEl, collapse);
+        head.append(el('div', 'hl-title', t('menu:hallChatTitle')), collapse);
         leading.append(head, this.log.el);
         this.bar = new ChatBar({
             onSend: (item: ChatItem) => {
@@ -84,7 +79,7 @@ export class HallPanel {
         });
         this.el.append(this.float.el, this.bar.el);
         // beside the collapsed bar's strip (as in a match's chat)
-        this.bar.el.append(this.createWaitingIcon());
+        this.bar.el.append(this.menuIcon);
         hall.subscribe((e) => this.onHall(e));
         this.render();
     }
@@ -136,7 +131,8 @@ export class HallPanel {
         this.renderToggle();
         if (hall.isOpen && !has) {
             for (const card of [...this.toastsEl.children] as HTMLElement[]) if (card.dataset.key?.startsWith('ask:')) card.remove();
-            this.notice(t('menu:hallOpenNow'), [{ label: t('menu:hallOpenStop'), run: () => this.setOpen(false) }], 'open', 0);
+            // (no button: the ⚔ beside the chat ends it)
+            this.notice(t('menu:hallOpenNow'), [], 'open', 0);
         } else if (!hall.isOpen && has) this.dropNotice('open');
         const openIds = new Set<string>();
         for (const m of hall.memberList()) {
@@ -203,71 +199,75 @@ export class HallPanel {
         this.renderToggle();
     }
 
-    /** the same switch for a single-player match's chat panel (hud setMatchChatExtra) — only
-     *  shown while the hall is there and the match is a single-player one */
-    createMatchToggle(): HTMLElement {
-        const b = el('button', 'hl-open-toggle hl-open-match');
-        b.type = 'button';
-        b.addEventListener('click', () => this.setOpen(!hall.isOpen));
-        this.matchToggles = this.matchToggles.filter((x) => x.isConnected);
-        this.matchToggles.push(b);
+    /**
+     * The ⚔ beside the chat (the menu's, a single-player match's): open for matches, on and off.
+     * - not open: dim; a click opens us (and pairs with whoever else is) — or, when a room waits
+     *   for an opponent, joins it
+     * - someone wants a match: glowing softly (after "Ignore": greyed and still — it still works)
+     * - open: lit; a click ends it
+     */
+    createWaitingIcon(): HTMLElement {
+        const b = this.makeIcon();
+        // (a match's go with its HUD — the menu's own is kept apart, in the page or not yet)
+        this.matchIcons = this.matchIcons.filter((x) => x.isConnected);
+        this.matchIcons.push(b);
         this.renderToggle();
         return b;
     }
-    private matchToggles: HTMLButtonElement[] = [];
-
-    /**
-     * Someone wants a match: a small ⚔ beside the chat (the menu's, a single-player match's),
-     * glowing softly; a click joins — the room waiting for an opponent, or (no room) open for
-     * matches, which pairs with whoever else is. After "Ignore" it stays, barely there and
-     * still, and still works.
-     */
-    createWaitingIcon(): HTMLElement {
-        const b = el('button', 'hl-waiting', '⚔');
+    private makeIcon(): HTMLButtonElement {
+        const b = el('button', 'hl-waiting', '…');
         b.type = 'button';
         b.hidden = true;
         b.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (hall.isOpen) {
+                this.setOpen(false);
+                return;
+            }
             const room = hall.openRooms()[0];
             if (room) this.actions.joinRoom(room);
             else this.setOpen(true);
         });
-        this.waitingIcons = this.waitingIcons.filter((x) => x.isConnected);
-        this.waitingIcons.push(b);
-        this.renderToggle();
         return b;
     }
-    private waitingIcons: HTMLButtonElement[] = [];
+    /** the ⚔s of single-player matches' chats (dropped once their HUD is gone) */
+    private matchIcons: HTMLButtonElement[] = [];
+    /** the menu's ⚔ (beside the hall bar) — kept for good */
+    private readonly menuIcon = this.makeIcon();
 
-    /** the switches: on / off, and how many others want a match right now */
+    /** the ⚔: open or not, and whether someone wants a match right now */
     private renderToggle(): void {
         const on = hall.isOpen;
         const waiting = hall.memberList().filter((m) => !m.me && m.open && m.sameBuild).length;
-        const text = `${on ? '●' : '○'} ${t('menu:hallOpenToggle')}${waiting ? ` · ${t('menu:hallOpenWaiting', { count: waiting })}` : ''}`;
-        const soloShown = hall.active && this.actions.inSoloMatch();
-        for (const b of [this.openEl, ...this.matchToggles]) {
-            b.classList.toggle('on', on);
-            b.setAttribute('aria-pressed', String(on));
-            b.textContent = text;
-            b.title = t(on ? 'menu:hallOpenNow' : 'menu:hallOpenOff');
-        }
-        for (const b of this.matchToggles) b.hidden = !soloShown;
         // who wants a match: rooms waiting for an opponent, and (while we are not open — then the
         // pairing takes them anyway) other open players
         const rooms = hall.active ? hall.openRooms().length : 0;
         const wanting = rooms + (on ? 0 : waiting);
-        const iconShown = hall.active && wanting > 0 && !this.actions.busyOnline();
+        const shown = hall.active && !this.actions.busyOnline();
+        // others only; while the hall is still finding out (entering, a new hub), the last
+        // known number stays — or, before there is one, a dash
+        const n = hall.othersOnline();
+        if (n !== null) this.lastCount = n;
+        const label = this.lastCount === null ? '…' : t('menu:hallStrip', { count: this.lastCount });
         const first = hall.openRooms()[0]?.host ?? hall.memberList().find((m) => !m.me && m.open && m.sameBuild)?.name ?? '';
-        for (const b of this.waitingIcons) {
-            b.hidden = !iconShown;
+        for (const b of [this.menuIcon, ...this.matchIcons]) {
+            b.hidden = !shown;
+            if (b.textContent !== label) b.textContent = label;
             // exactly as tall as the strip beside it, level with it
             const strip = b.parentElement?.querySelector<HTMLElement>('.c-strip');
-            if (iconShown && strip && strip.offsetHeight > 0) {
+            if (shown && strip && strip.offsetHeight > 0) {
                 b.style.top = `${strip.offsetTop}px`;
                 b.style.height = `${strip.offsetHeight}px`;
             }
+            b.classList.toggle('on', on);
+            b.classList.toggle('calling', !on && wanting > 0);
             b.classList.toggle('quiet', this.ignored);
-            b.title = t('menu:hallWaitingIcon', { name: first, count: wanting });
+            b.setAttribute('aria-pressed', String(on));
+            b.title = on
+                ? t('menu:hallOpenNow')
+                : wanting > 0
+                  ? t('menu:hallWaitingIcon', { name: first, count: wanting })
+                  : t('menu:hallOpenOff');
         }
     }
 
@@ -281,14 +281,8 @@ export class HallPanel {
     }
 
     private render(): void {
-        const strip = this.bar.el.querySelector('.c-strip');
-        // others only; while the hall is still finding out (entering, a new hub), the last
-        // known number stays — or, before there is one, just "Chat"
-        const n = hall.othersOnline();
-        if (n !== null) this.lastCount = n;
-        if (strip) {
-            strip.textContent = this.lastCount === null ? t('menu:hallChatTitle') : t('menu:hallStrip', { count: this.lastCount });
-        }
+        // (the bar's own strip says "Chat"; how many are online, the button beside it)
+        this.renderToggle();
         this.appendLines();
     }
 

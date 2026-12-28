@@ -255,9 +255,10 @@
   "hallAskOpen": "Lust auf Multiplayer?",
   "hallAskYes": "Ja",
   "hallOpenNow": "Suche Mitspieler — ein Match startet von selbst.",
-  "hallOpenStop": "Stopp",
-  "hallOpenToggle": "Offen für Spiele",
-  "hallOpenWaiting": "{{count}} warten",
   "hallOpenOff": "Nicht offen: Klicken, um mit anderen gepaart zu werden, die spielen wollen",
-  "hallWaitingIcon": "{{name}} will spielen – klicken zum Beitreten"
+  "hallWaitingIcon": "{{name}} will spielen – klicken zum Beitreten",
+  "rosterAddAi": "+ KI",
+  "rosterAddAiTip": "Eine KI auf diesen Platz setzen",
+  "rosterRemoveAi": "KI entfernen",
+  "waitingSeats": "Alle Plätze besetzen"
 }

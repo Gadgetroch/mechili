@@ -635,7 +635,7 @@ export function showGuestLobbySettings(config: CustomGameConfig, onReady: (ready
     lobbySettingsEl.classList.add('m-readonly');
     lobbyBasicEl.classList.add('m-readonly');
     applyLobbySettingsExpanded();
-    lobbyReadyRowEl.style.display = '';
+    lobbyReadyRowEl.style.display = GUESTS_ALWAYS_READY ? 'none' : '';
     fillRoomShapeOptions();
     cgSiegeEl.disabled = true;
     cgVictoryEl.disabled = true;
@@ -689,7 +689,15 @@ export function clearLobbySettings(): void {
  *  onChange passed to showHostLobbySettings, BEFORE refresh() re-renders
  *  and re-broadcasts, so guests see the reset in the same roster update
  *  that carries the new config. */
+/**
+ * For now a guest is always ready: no "I am ready" box, a settings change keeps them ready,
+ * and Start waits for nobody's tick (the ready machinery stays, off — set false to bring it
+ * back).
+ */
+export const GUESTS_ALWAYS_READY = true;
+
 export function resetReadyOnSettingsChange(hub: HostHub): void {
+    if (GUESTS_ALWAYS_READY) return;
     for (const [i, s] of hub.currentRoster().entries()) {
         if (i !== 0 && s.ready) hub.setRosterEntry(i, { ...s, ready: false });
     }
@@ -698,7 +706,7 @@ export function resetReadyOnSettingsChange(hub: HostHub): void {
 /** every joined, non-host human seat is ready — a still-open seat (no one
  *  connected, destined to become AI at Start) never blocks it. */
 export function allSeatsReady(roster: CanonicalSeatDef[]): boolean {
-    return roster.every((s, i) => i === 0 || s.name === OPEN_SEAT_NAME || s.ready === true);
+    return roster.every((s, i) => i === 0 || s.name === OPEN_SEAT_NAME || GUESTS_ALWAYS_READY || s.ready === true);
 }
 
 /** the roster table as last drawn — redrawn when the room's Siege setting arrives */
@@ -777,8 +785,11 @@ export function renderRosterTable(
     onKick?: (seat: SeatId) => void,
     /** host only: pull someone into a still-open seat (see inviteToHostedRoom) */
     onInvite?: () => void,
+    /** host of a Custom Game only: put an AI on an open seat (true) or take it off again (false) —
+     *  a seat is never filled with a bot unasked */
+    onSeatAi?: (seat: SeatId, ai: boolean) => void,
 ): void {
-    lastRosterRender = [roster, mySeat, waitForJoined, onKick, onInvite];
+    lastRosterRender = [roster, mySeat, waitForJoined, onKick, onInvite, onSeatAi];
     rosterTableEl.innerHTML = '';
     rosterTableEl.style.display = '';
     const cols = document.createElement('div');
@@ -890,7 +901,7 @@ export function renderRosterTable(
             // No army or AI-style chip, debug or not — like Single Player, a seat
             // shows only an AI's strength (the army stays standard, the style Random).
             // an AI seat (or an open one a bot will fill, where this client sets the bots): its strength
-            if (lobbyRoom.army && seat !== mySeat && (entry.controller === 'ai' || guaranteedAi || (!filled && !!lobbyRoom.army.pickAi))) {
+            if (lobbyRoom.army && seat !== mySeat && (entry.controller === 'ai' || guaranteedAi || (!filled && !!lobbyRoom.army.pickAi && !onSeatAi))) {
                 const editable = !!lobbyRoom.army.pickAi && lobbyRoom.army.canEdit(seat);
                 const chip = (cls: string, text: string, title: string, next: () => void) => {
                     const el = document.createElement(editable ? 'button' : 'span');
@@ -913,7 +924,7 @@ export function renderRosterTable(
             }
             // always: an empty line keeps a seat without chips as tall as one with them
             cell.appendChild(tags);
-            if (filled && seat !== 0 && roster[seat]!.ready) {
+            if (filled && seat !== 0 && (GUESTS_ALWAYS_READY || roster[seat]!.ready)) {
                 const ready = document.createElement('span');
                 ready.className = 'm-roster-ready';
                 ready.title = t('menu:rosterReady');
@@ -943,7 +954,31 @@ export function renderRosterTable(
                 });
                 cell.appendChild(invite);
             }
-            if (filled && seat !== 0 && onKick) {
+            // …or an AI, put there by hand
+            if (!filled && !guaranteedAi && onSeatAi) {
+                const addAi = document.createElement('button');
+                addAi.type = 'button';
+                addAi.className = 'm-roster-add-ai';
+                addAi.title = t('menu:rosterAddAiTip');
+                addAi.textContent = t('menu:rosterAddAi');
+                addAi.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    onSeatAi(seat, true);
+                });
+                cell.appendChild(addAi);
+            }
+            if (filled && seat !== 0 && entry.controller === 'ai' && onSeatAi) {
+                const off = document.createElement('button');
+                off.type = 'button';
+                off.className = 'm-roster-kick';
+                off.title = t('menu:rosterRemoveAi');
+                off.textContent = '×';
+                off.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    onSeatAi(seat, false);
+                });
+                cell.appendChild(off);
+            } else if (filled && seat !== 0 && onKick) {
                 const kick = document.createElement('button');
                 kick.type = 'button';
                 kick.className = 'm-roster-kick';

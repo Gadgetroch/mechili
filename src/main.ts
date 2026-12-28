@@ -2122,16 +2122,24 @@ function joinFromHall(join: HallJoin): void {
     else beginStarJoin(join.name, null);
 }
 
-/** open a 1v1 room for one hall member and tell them where it is */
+/**
+ * Open a 1v1 room for one hall member and tell them where it is: a Custom Game room, in the
+ * settings last hosted with — the host can still change them and starts it (the guest comes in
+ * ready), as with any Custom Game.
+ */
 function challengeFromHall(member: HallMember): void {
     if (pending || hosting) return;
     const steamRoom = hall.kind === 'steam';
+    const cfg: CustomGameConfig = roomConfig({ ...loadCustomGameConfig(), mode: '1v1' });
     void beginHost({
         transport: steamRoom ? 'steam' : 'matchmaking',
+        horde: false,
         waitForJoined: 2,
+        customConfig: cfg,
         buildRoster: initial1v1Roster,
         mode: '1v1',
-        offerAiStart: false,
+        // (the Custom Game's Start button: shown only with this)
+        offerAiStart: true,
         isPublic: true,
     }).then(async () => {
         const room = hosting;
@@ -2156,8 +2164,8 @@ const hallPanel = new HallPanel({
     menuShowing: () => menuChromeVisible && !started && currentMenuView !== 'session',
 });
 hallPanelRef = hallPanel;
-// a single-player match's chat panel gets the switch too
-if (hall.available) setMatchChatExtra(() => hallPanel.createMatchToggle(), () => hallPanel.createWaitingIcon());
+// a single-player match's chat gets the ⚔ (open for matches) beside it too
+if (hall.available) setMatchChatExtra(null, () => hallPanel.createWaitingIcon());
 menuChromeEl.appendChild(hallPanel.el);
 // on the wrapper, not the menu chrome: the notices also show over a single-player match
 wrapper.appendChild(hallPanel.toastsEl);
@@ -4108,11 +4116,12 @@ function wireHostedHub(
     // drop path while it does on Steam's, so a diff here is the only version
     // that reads the same on every transport. Seeded from the starting roster
     // so the first refresh announces nothing.
-    let lastPresent = hub
-        .currentRoster()
-        .map((seat, i) => (i > 0 && seat.name !== OPEN_SEAT_NAME ? seat.name : null));
+    // (people only: an AI the host seats by hand neither joins nor leaves)
+    const presentOf = (roster: CanonicalSeatDef[]) =>
+        roster.map((seat, i) => (i > 0 && seat.name !== OPEN_SEAT_NAME && seat.controller !== 'ai' ? seat.name : null));
+    let lastPresent = presentOf(hub.currentRoster());
     const announceRosterChanges = (roster: CanonicalSeatDef[]): void => {
-        const present = roster.map((seat, i) => (i > 0 && seat.name !== OPEN_SEAT_NAME ? seat.name : null));
+        const present = presentOf(roster);
         for (let i = 1; i < Math.max(present.length, lastPresent.length); i++) {
             const before = lastPresent[i] ?? null;
             const now = present[i] ?? null;
@@ -4164,6 +4173,27 @@ function wireHostedHub(
         return hash === null || allReady;
     };
 
+    /** the host seats an AI by hand (Custom Game) — or opens the seat again */
+    const seatAi = (seat: SeatId, ai: boolean): void => {
+        const roster = hub.currentRoster();
+        const entry = roster[seat];
+        if (!entry || seat === 0) return;
+        if (ai) {
+            if (entry.controller !== 'human' || entry.name !== OPEN_SEAT_NAME) return;
+            hub.setRosterEntry(seat, {
+                side: entry.side,
+                controller: 'ai',
+                name: starAiName(seat, roster),
+                loadout: randomLoadout(),
+                ...seatChipsOf(entry),
+            });
+        } else {
+            if (entry.controller !== 'ai') return;
+            hub.setRosterEntry(seat, { side: entry.side, controller: 'human', name: OPEN_SEAT_NAME, ...seatChipsOf(entry) });
+        }
+        rememberBots();
+        refresh();
+    };
     const refresh = () => {
         if (!hosting) return;
         // a seat a guest left (or a new open one) gets its remembered bot chips back
@@ -4222,6 +4252,7 @@ function wireHostedHub(
             waitForJoined,
             customConfig ? (seat) => hub.kickSeat(seat) : undefined,
             inviteToHostedRoom,
+            customConfig && offerAiStart ? seatAi : undefined,
         );
         // let every currently-connected guest see the same live roster
         // preview instead of just a static "waiting for the host" — see
@@ -4250,20 +4281,25 @@ function wireHostedHub(
         // already on screen in the roster table, so naming it here too said
         // nothing — what the player cannot otherwise see is whether pressing
         // this fills the empty seats with bots.
-        startStarBtn.disabled = (!!customConfig && !allReady) || !levelsReady;
+        // a Custom Game starts only with every seat taken — by a player, or an AI the host put
+        // there; nothing is filled with bots behind their back
+        const seatsOpen = !!customConfig && roster.some((s, i) => i > 0 && s.controller === 'human' && s.name === OPEN_SEAT_NAME);
+        startStarBtn.disabled = (!!customConfig && (!allReady || seatsOpen)) || !levelsReady;
         startStarBtn.textContent = !levelsReady
             ? t('menu:waitingScenario', { defaultValue: 'Waiting for scenario…' })
-            : startStarBtn.disabled
-            ? t('menu:waitingReady')
-            : joined < roster.length
-              ? t('menu:startWithAi')
-              : t('menu:start');
+            : seatsOpen
+              ? t('menu:waitingSeats')
+              : startStarBtn.disabled
+                ? t('menu:waitingReady')
+                : joined < roster.length && !customConfig
+                  ? t('menu:startWithAi')
+                  : t('menu:start');
         // Everyone who joined has readied up: light the button so the host can
         // see it is on them now without re-reading the roster. Needs someone to
         // actually be here (joined > 1) — a room the host is alone in trivially
         // satisfies "all ready", and glowing at them to start a solo match
         // against bots would be telling them the wrong thing.
-        startStarBtn.classList.toggle('is-go', !!customConfig && allReady && levelsReady && joined > 1);
+        startStarBtn.classList.toggle('is-go', !!customConfig && allReady && !seatsOpen && levelsReady);
         // auto-start once `waitForJoined` have joined — EXCEPT for a Custom
         // Game room (customConfig set), which always waits for the host's
         // own explicit Start click instead. Matchmaking/quick-match rooms
@@ -4720,6 +4756,9 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
      * player chose.
      */
     let pendingReady: boolean | null = null;
+    /** a guest is ready the moment it joins (it can still untick it) — said once, with the
+     *  room's first settings */
+    let readyOnJoin = true;
     // The room's scenario, as the host offers it: made active here (restored
     // from the scenario cache or downloaded first) and confirmed with
     // levelReady. A gated offer — rejoining a running match — is answered by
@@ -4804,6 +4843,12 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
                 pendingReady = ready;
                 session.send({ type: 'lobbyReady', ready });
             });
+            if (readyOnJoin) {
+                readyOnJoin = false;
+                pendingReady = true;
+                lobbyReadyCheckEl.checked = true;
+                session.send({ type: 'lobbyReady', ready: true });
+            }
             setLobbySiege(!!config.siege, config.siegeAttackerSide === 1 ? 1 : 0);
             return;
         }
