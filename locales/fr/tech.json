@@ -55,6 +55,9 @@
     "name": "Envol céleste",
     "description": "Fait décoller cette unité (voltigeur de combat)."
   },
+  "broodBurst": {
+    "name": "Éclosion"
+  },
   "spiderMother": {
     "name": "Mère des araignées"
   },
@@ -152,6 +155,10 @@
     "name": "Échelle",
     "description": "Chaque Pack pose une échelle contre un mur ennemi jusqu’au niveau 3. Les petites unités terrestres de ton camp l’escaladent."
   },
+  "burrow": {
+    "name": "Fouissement",
+    "description": "Avance en creusant sous terre — sous les murs aussi, mais pas sous l’eau — et y subit 50% de dégâts en moins. Remonte pour combattre."
+  },
   "healingPrayer": {
     "name": "Prière de soin",
     "description": "Toutes les 5 s en combat, soigne tous les alliés dans un rayon de 36 m de 500 PV."
@@ -183,5 +190,9 @@
   "grapeshot": {
     "name": "Mitraille",
     "description": "Lance 20 petites pierres au lieu d'un gros boulet : fort contre les troupes, faible contre les murs et les bâtiments."
+  },
+  "rollingWard": {
+    "name": "Dôme roulant",
+    "description": "Un dôme de protection l’accompagne. Les tirs et les sorts venus de l’extérieur sont absorbés par ses 1500 points jusqu’à ce qu’il cède ; il est remis à neuf à chaque bataille."
   }
 }
