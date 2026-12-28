@@ -30,7 +30,7 @@ import { CELL } from './map';
 import type { AiDifficulty, AiStyle } from './aiProfile';
 
 /** it thinks at least this long, even when every human is ready sooner (s) */
-export const THINK_MIN_SECONDS = 5;
+export const THINK_MIN_SECONDS = 20;
 /** while it thinks, it says how far it got this often in the chat (s) */
 export const THINK_NOTE_SECONDS = 10;
 /** it is done this long before the deploy clock runs out (s) */

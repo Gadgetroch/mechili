@@ -2800,8 +2800,8 @@ html[data-ui-fx='off'] :is(.mechili-shop-col, .mechili-cards .unlock-picker) .sh
     padding: 0;
     transform-origin: center center;
     transition:
-        transform 0.32s cubic-bezier(0.22, 1.15, 0.36, 1),
-        opacity 0.38s ease-in;
+        transform 0.16s cubic-bezier(0.22, 1.15, 0.36, 1),
+        opacity 0.19s ease-in;
     will-change: transform, opacity;
 }
 .mechili-victor-celebrate.leaving {

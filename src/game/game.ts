@@ -5874,11 +5874,13 @@ export class Game {
         return ais.flatMap(({ ai, seat }) => ai.debugLines?.(this.seats[seat]?.name ?? `seat ${seat}`) ?? []);
     }
 
-    /** the Learner's plan simulation (aiThinkMatch): made when a seat plays it, only in a base-game match whose AIs run here */
+    /** the Learner's plan simulation (aiThinkMatch): made when a seat plays it, in a match whose AIs run here.
+     *  On a level package too: its workers know the base game's unit types only (a level's own
+     *  types are left out of the dry runs) — it may learn something wrong there, but it plays. */
     private aiThinkMatch: AiThinkMatch | null = null;
 
     private aiThinkHost(seat: SeatId, difficulty: AiDifficulty): AiThinkHost | undefined {
-        if (difficulty !== 'learner' || activeLevelRef() || this.editorMode || this.watching || this.star?.role === 'guest') return undefined;
+        if (difficulty !== 'learner' || this.editorMode || this.watching || this.star?.role === 'guest') return undefined;
         this.aiThinkMatch ??= new AiThinkMatch({
             placement: this.placement,
             dispatcher: this.dispatcher,

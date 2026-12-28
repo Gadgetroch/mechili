@@ -1011,7 +1011,8 @@ export class BattleMap {
             return (Math.max(plateau, wide, steep) + low) * smooth01(edge / 12);
         }
         // 'wall': a hilly wall across the middle between the two sides, with
-        // three gaps whose slopes are easy to walk; the rest of the board nearly flat
+        // three gaps whose slopes are easy to walk; the rest of the board nearly flat.
+        // 'lakes': the same line dug down instead — small lakes, the gaps dry ground between them
         const wiggle = (this.reliefNoise(x / 50 + 3.1, 5.5) - this.reliefNoise(-x / 50 + 3.1, 5.5)) * 10; // odd in x: the wall stays fair
         const dz = Math.abs(z - wiggle);
         const even = (ox: number, oz: number, wave: number) =>
@@ -1026,6 +1027,24 @@ export class BattleMap {
         const bumps =
             smooth01((this.symNoise(x, z, 12, 64.2, 19.5) - 0.45) / 0.35) * 3.5 * (1 - smooth01((Math.abs(z) - 16) / 8));
         const low = smooth01((this.symNoise(x, z, 40, 2.2, 66.6) - 0.5) / 0.4);
+        if (this.shape === 'lakes') {
+            // the lake's bed 5.5 under the meadow (4.4 under the water table), its banks gentle all
+            // round — 18 wu from the shore line to the bed, toward the gaps as well: a steepest grade
+            // of about 0.46, under SLOPE_BLOCK_GRADE, so everyone walks down and up again; dry in the gaps
+            const LAKE_DEPTH = 5.5;
+            const BANK = 18;
+            // a narrow board (compact) leaves the two lakes either side of the middle gap tiny:
+            // there the middle gap goes, one larger lake in the middle instead
+            const gapAt = zoneWidth * 0.25;
+            const crossings = gapAt < 60 ? [-gapAt, gapAt] : [-gapAt, 0, gapAt];
+            let lakeGaps = 1;
+            for (const gx of crossings) {
+                lakeGaps = Math.min(lakeGaps, smooth01((Math.abs(x - gx) - 4) / BANK));
+            }
+            const lake = (1 - smooth01((dz - 3) / BANK)) * lakeGaps;
+            const h = (bumps * gaps + low) * (1 - lake) - LAKE_DEPTH * lake;
+            return h * smooth01((edge - rimW * 0.5) / 22);
+        }
         const h = Math.max(wall * (0.15 + 0.85 * gaps), bumps * gaps) + low;
         return h * smooth01((edge - rimW * 0.5) / 22);
     }

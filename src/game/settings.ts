@@ -940,7 +940,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         hpTiers: [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35],
     },
     // the first slot is everyone's
-    runeWorks: { slotCosts: [0, 300, 600], levelCostStep: 200 },
+    runeWorks: { slotCosts: [0, 300, 600], levelCostStep: 300 },
     leveling: {
         statBonusPerLevel: 1,
         xpThresholdFactor: 1,

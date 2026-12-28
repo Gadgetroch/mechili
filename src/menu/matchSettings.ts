@@ -139,9 +139,17 @@ export function normalizeCustomGameMode(mode: CustomGameMode | '1v1ai' | undefin
  * Siege on Rounds; '2v2ai' — 2v2) are read as those.
  */
 export function roomConfig<T extends CustomGameConfig>(cfg: T): T {
-    if (cfg.mode === 'year') return { ...cfg, mode: '1v1', siege: true, victory: 'rounds' };
-    if (cfg.mode === '2v2ai') return { ...cfg, mode: '2v2' };
-    return cfg;
+    // fixed for now (their selects are hidden): Mode Standard, Victory hit points, Posted units
+    // Passive, Walls Normal — or off, as the Classic preset has them
+    const fixed = {
+        siege: false,
+        victory: 'hp',
+        postedUnits: 'passive',
+        walls: cfg.walls === 'off' ? 'off' : 'normal',
+    } as const;
+    if (cfg.mode === 'year') return { ...cfg, mode: '1v1', ...fixed };
+    if (cfg.mode === '2v2ai') return { ...cfg, mode: '2v2', ...fixed };
+    return { ...cfg, ...fixed };
 }
 
 

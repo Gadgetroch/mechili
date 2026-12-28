@@ -5156,9 +5156,10 @@ export class Hud {
             root.classList.add('flying');
         });
 
-        const SPEAK_MS = 300;
-        const TOTAL_MS = 2400;
-        const FADE_MS = 380;
+        // (with the CSS fly / fade in .mechili-victor-celebrate — halved together)
+        const SPEAK_MS = 150;
+        const TOTAL_MS = 1200;
+        const FADE_MS = 190;
 
         this.victorCelebrateTimers.push(
             window.setTimeout(() => {
@@ -5168,7 +5169,7 @@ export class Hud {
                 onSpeak?.();
             }, SPEAK_MS),
         );
-        const leaveMs = Math.max(SPEAK_MS + 200, TOTAL_MS - FADE_MS);
+        const leaveMs = Math.max(SPEAK_MS + 100, TOTAL_MS - FADE_MS);
         this.victorLeavesAt = performance.now() + leaveMs;
         this.victorCelebrateTimers.push(
             window.setTimeout(() => {

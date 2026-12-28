@@ -1162,7 +1162,7 @@ export class AiOpponent implements Opponent, ThinkingAi {
         const bag = [...items[this.seat]!];
         if (bag.length === 0) return;
         // fill emptier packs first so items spread across the army — but a rune that gives an
-        // element (UnitType.breath: catapult, archer, ballista, bull, dragon) goes first to such a
+        // element (UnitType.breath: catapult, archer, bull, dragon) goes first to such a
         // pack that has none yet
         while (bag.length > 0) {
             const i = Math.floor(rng() * bag.length);

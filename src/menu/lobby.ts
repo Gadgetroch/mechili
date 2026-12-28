@@ -252,6 +252,7 @@ const TERRAIN_SHAPE_TEXT: Record<TerrainShape, { name: [string, string]; desc: [
     hills: { name: ['terrainHills', 'Rolling hills'], desc: ['terrainHillsDesc', 'many taller, steeper hills'] },
     highlands: { name: ['terrainHighlands', 'Highlands'], desc: ['terrainHighlandsDesc', 'each Stronghold on a high plateau with one ramp up'] },
     wall: { name: ['terrainWall', 'Wall'], desc: ['terrainWallDesc', 'a hilly wall with gaps across the middle, the rest flat'] },
+    lakes: { name: ['terrainLakes', 'Lakes'], desc: ['terrainLakesDesc', 'small lakes across the middle, dry ground between them'] },
     islands: { name: ['terrainIslands', 'Islands'], desc: ['terrainIslandsDesc', 'two islands, a narrow land bridge between them, the sea all round'] },
 };
 
@@ -451,8 +452,9 @@ function readLobbySettingsForm(): Pick<
 > {
     const hpOpt = commanderHpOptionById(cgCommanderHpEl.value);
     return {
-        siege: cgSiegeEl.value === 'siege',
-        victory: cgVictoryEl.value === 'rounds' ? 'rounds' : 'hp',
+        // fixed for now (selects hidden — see roomConfig)
+        siege: false,
+        victory: 'hp',
         fog: cgFogEl.value !== 'off',
         map: mapChoice.value,
         boardSize: mapChoice.boardSize,
@@ -465,8 +467,10 @@ function readLobbySettingsForm(): Pick<
         moneyFactor: moneyFactorOption(Number(cgMoneyEl.value)),
         startMoney: startMoneyOption(Number(cgStartMoneyEl.value)),
         buysPerRound: buysPerRoundOption(Number(cgBuysEl.value)),
-        walls: wallsModeOption(cgWallsEl.value),
-        postedUnits: postedUnitsModeOption(cgPostedEl.value),
+        // fixed for now (selects hidden — see roomConfig): walls Normal, or off by the Classic
+        // preset (it fills the hidden select); posted units Passive
+        walls: wallsModeOption(cgWallsEl.value) === 'off' ? 'off' : 'normal',
+        postedUnits: 'passive',
         seasons: seasonsModeOption(cgSeasonsEl.value),
         strongholdMode: strongholdModeOption(cgStrongholdEl.value),
     };

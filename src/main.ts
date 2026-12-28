@@ -1136,10 +1136,11 @@ menu.innerHTML = `
                 </div>
                 <!-- the rest, behind the toggle, under the basics -->
                 <div class="m-lobby-settings m-lobby-advanced">
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:roomMode"></span>
+                    <!-- Mode and Victory: fixed for now (Standard, hit points — see roomConfig), not shown -->
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:roomMode"></span>
                         <select class="cg-siege"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:victory"></span>
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:victory"></span>
                         <select class="cg-victory"></select>
                     </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:horde"></span>
@@ -1163,10 +1164,11 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:buysPerRound"></span>
                         <select class="cg-buys"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:walls"></span>
+                    <!-- Walls and Posted units: not shown — Normal (off by the Classic preset), Passive; see roomConfig -->
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:walls"></span>
                         <select class="cg-walls"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:postedUnits"></span>
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:postedUnits"></span>
                         <select class="cg-posted"></select>
                     </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:seasons"></span>

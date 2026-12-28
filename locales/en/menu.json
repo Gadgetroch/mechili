@@ -191,6 +191,8 @@
   "terrainHighlandsDesc": "each Stronghold on a high plateau with one ramp up",
   "terrainWall": "Wall",
   "terrainWallDesc": "a hilly wall with gaps across the middle, the rest flat",
+  "terrainLakes": "Lakes",
+  "terrainLakesDesc": "small lakes across the middle, dry ground between them",
   "terrainIslands": "Islands",
   "terrainIslandsDesc": "two islands, a narrow land bridge between them, the sea all round",
   "armies": {

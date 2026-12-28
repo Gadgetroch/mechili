@@ -3,6 +3,7 @@
  * 'standard' sparse low mounds · 'hills' many taller, steeper hills ·
  * 'highlands' each Stronghold on a small high plateau with one ramp up ·
  * 'wall' a hilly wall with gaps between the two sides, the rest nearly flat ·
+ * 'lakes' the same, but small lakes where the wall would stand (the gaps dry ground) ·
  * 'islands' each side on its own round-cornered island, a deep channel between
  * them with one land bridge in the middle, bays in the zones' corners (boats
  * deploy there), the sea all round out to the horizon (scenery).
@@ -10,8 +11,9 @@
  * meets the meadow at y 0 along the board's edge — except 'islands', whose
  * edge is sea floor all round ({@link ISLANDS}.bed).
  */
-export type TerrainShape = 'standard' | 'hills' | 'highlands' | 'wall' | 'islands';
-export const TERRAIN_SHAPES: readonly TerrainShape[] = ['standard', 'hills', 'highlands', 'wall', 'islands'];
+export type TerrainShape = 'standard' | 'hills' | 'highlands' | 'wall' | 'lakes' | 'islands';
+/** the shapes one can pick ('islands' is out for now: its code stays, an old pick falls back to standard) */
+export const TERRAIN_SHAPES: readonly TerrainShape[] = ['standard', 'hills', 'highlands', 'wall', 'lakes'];
 
 /**
  * The 'islands' shape, world units from the board's middle (|x| across, |z| toward each side).
