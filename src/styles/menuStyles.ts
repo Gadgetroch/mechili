@@ -3779,12 +3779,14 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     font-weight: 700;
     color: ${u.cream};
 }
-.mechili-about .ab-text a {
+.mechili-about .ab-text a,
+.mechili-about .ab-credits a {
     color: ${u.brassLight};
     text-decoration: none;
     border-bottom: 1px solid rgba(212, 184, 120, 0.4);
 }
-.mechili-about .ab-text a:hover { color: ${u.cream}; border-bottom-color: ${u.cream}; }
+.mechili-about .ab-text a:hover,
+.mechili-about .ab-credits a:hover { color: ${u.cream}; border-bottom-color: ${u.cream}; }
 /* framed (the fallback), the legal part takes the rest of the height: the page reads
    in the window, not a slot. Inline it just flows on — one scrollbar, the window's */
 .mechili-about .ab-legal.is-framed {

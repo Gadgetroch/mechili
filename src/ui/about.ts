@@ -25,8 +25,14 @@ const LEGAL_DOCS = {
 } as const;
 type LegalDoc = keyof typeof LEGAL_DOCS;
 
-/** the team and the community, by the names they go by — names only */
-const CREDITS: readonly string[] = ['mangoo', 'sardonicus83', 'TNT', 'hONK'];
+/** the team and the community, by the names they go by — a link where they gave one */
+const CREDITS: readonly { name: string; url?: string }[] = [
+    { name: 'mangoo' },
+    { name: 'sardonicus83' },
+    { name: 'TNT' },
+    { name: 'hONK' },
+    { name: 'Gadgetroch', url: 'https://github.com/Gadgetroch' },
+];
 
 /** the window's pages: the Komtur's story (src/lore/komturStory.ts), the studio's own, and the two legal ones */
 export type AboutPage = 'komtur' | 'studio' | LegalDoc;
@@ -57,7 +63,7 @@ export function openAbout(parent: HTMLElement, page: AboutPage = 'komtur'): void
         `<h2>© 2026 Feuerware</h2>` +
         `<p class="ab-text">${esc(t('settings:about.studio'))}</p>` +
         `<ul class="ab-credits">` +
-        CREDITS.map((name) => `<li>${esc(name)}</li>`).join('') +
+        CREDITS.map(({ name, url }) => `<li>${url ? `<a href="${esc(url)}" data-external>${esc(name)}</a>` : esc(name)}</li>`).join('') +
         `</ul>` +
         `</section>` +
         // buying it is how players support it — the store page (the homepage's Steam link).
