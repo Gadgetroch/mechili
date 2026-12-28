@@ -1,7 +1,7 @@
 /**
  * The shop's unit portraits, kept on the device: a match start painted all of them again,
- * always the same ones. Kept per build (version and content), so a new model or unit file
- * paints them anew; never on a dev server, where the painting code itself may change.
+ * always the same ones. Kept per build (version, content and code), so a new model or unit
+ * file paints them anew; never on a dev server, where the painting code itself may change.
  */
 import type { WebGLRenderer } from 'three';
 import { activeLevelRef } from '../game/level';
@@ -12,8 +12,10 @@ import type { UnitType } from '../game/units';
 import { renderAllUnitIcons as paint } from './unitIcons';
 
 const CACHE = 'melodan-portraits';
-const KEY = `./portraits-${GAME_VERSION}-${BASE_CONTENT_HASH}`;
-const canKeep = import.meta.env.PROD && 'caches' in globalThis;
+/** the built script's name carries a hash of the code: a change to the painting paints anew too */
+const CODE = new URL(import.meta.url).pathname.split('/').pop();
+const KEY = `./portraits-${GAME_VERSION}-${BASE_CONTENT_HASH}-${CODE}`;
+const canKeep = import.meta.env.PROD && 'caches' in globalThis && location.protocol !== 'file:';
 const known = new Map<string, string>();
 
 async function load(): Promise<void> {
