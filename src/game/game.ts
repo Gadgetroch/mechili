@@ -1894,7 +1894,17 @@ export class Game {
     private readonly runeIdleAcc = new WeakMap<object, number>();
     private readonly runeIdleAt = new Vector3();
     private readonly onPageHide = () => saveReloadCamera(this.rig.getPose());
-    private readonly onWindowResize = () => this.resize(this.wrapper.clientWidth, this.wrapper.clientHeight);
+    private readonly onWindowResize = () => {
+        // the resolution cap depends on the window's size (a bigger window: a lower ratio) —
+        // not while a film draws at its own size
+        if (!this.filmSized) {
+            const dpr = effectiveDpr();
+            if (this.renderer.getPixelRatio() !== dpr) this.renderer.setPixelRatio(dpr);
+        }
+        this.resize(this.wrapper.clientWidth, this.wrapper.clientHeight);
+    };
+    /** a film draws at its own size (setFilmSize) */
+    private filmSized = false;
     private readonly wrapper: HTMLElement;
     private readonly threeCanvas: HTMLCanvasElement;
     private readonly inputDisposers: (() => void)[] = [];
@@ -9155,6 +9165,7 @@ export class Game {
 
     /** draws at `size` pixels (the film's resolution), or back to the window's */
     setFilmSize(size: { width: number; height: number } | null): void {
+        this.filmSized = size !== null;
         if (size) {
             this.renderer.setPixelRatio(1);
             this.resize(size.width, size.height);

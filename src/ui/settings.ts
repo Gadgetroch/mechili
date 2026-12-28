@@ -6,6 +6,8 @@ import {
     CAMERA_SHAKE_LEVELS,
     CAMERA_SMOOTHING_LEVELS,
     detectGraphicsPreset,
+    effectiveDpr,
+    MAX_RESOLUTIONS,
     GRAPHICS_PRESET_IDS,
     PACK_PICKUPS,
     prefs,
@@ -133,11 +135,12 @@ export function openSettings(parent: HTMLElement): void {
         if (vsText) vsText.textContent = t('settings:gfx.vsync');
         const vsHint = overlay.querySelector<HTMLElement>('.s-vsync-hint');
         if (vsHint) vsHint.textContent = t('settings:gfx.vsyncHint');
-        for (const button of overlay.querySelectorAll<HTMLButtonElement>('.s-preset[data-preset]')) {
-            const id = button.dataset.preset!;
-            button.textContent = t(`settings:gfx.preset${id.charAt(0).toUpperCase()}${id.slice(1)}`);
+        for (const option of overlay.querySelectorAll<HTMLOptionElement>('.s-preset-select option')) {
+            const id = option.value;
+            option.textContent =
+                id === 'custom' ? t('settings:gfx.presetCustom') : t(`settings:gfx.preset${id.charAt(0).toUpperCase()}${id.slice(1)}`);
         }
-        overlay.querySelector('.s-custom-chip')!.textContent = t('settings:gfx.presetCustom');
+        overlay.querySelector('.s-preset-label')!.textContent = t('settings:gfx.presetLabel');
         overlay.querySelector('.s-advanced > summary')!.textContent = t('settings:gfx.advanced');
         const setLabel = (sel: string, key: string) => {
             const el = overlay.querySelector<HTMLElement>(sel);
@@ -200,10 +203,13 @@ export function openSettings(parent: HTMLElement): void {
             off: 'settings:gfx.presetOff',
         });
         fillOpts('.s-dpr', {
-            '1': 'settings:gfx.resNative',
-            '0.75': '75%',
-            '0.5': '50%',
-            '0.33': '33%',
+            native: 'settings:gfx.resNative',
+            '2160': 'settings:gfx.resMax4k',
+            '1440': 'settings:gfx.resMax1440',
+            '1080': 'settings:gfx.resMaxFullHd',
+            '900': 'settings:gfx.resMax900',
+            '720': 'settings:gfx.resMax720',
+            '540': 'settings:gfx.resMax540',
         });
         fillOpts('.s-uiscale', {
             '0.25': '25%',
@@ -294,14 +300,16 @@ export function openSettings(parent: HTMLElement): void {
         (isElectron()
             ? `<label class="s-row"><input type="checkbox" class="s-fullscreen" /> <span class="s-fullscreen-text"></span> <span class="s-hint s-fullscreen-hint"></span></label>`
             : '') +
-        `<div class="s-presets">` +
-        GRAPHICS_PRESET_IDS.map(
-            (id) => `<button type="button" class="s-preset" data-preset="${id}"></button>`,
-        ).join('') +
-        // Not a button: there is nothing to apply, it only reports that the
-        // individual options no longer match any preset.
-        `<span class="s-preset s-custom-chip"></span>` +
-        `</div>` +
+        // the resolution stands apart from the presets: how many pixels a machine manages
+        // depends on its screen and window, not on how pretty the picture is
+        `<label class="s-row"><span class="s-dpr-label"></span> <select class="s-dpr">` +
+        MAX_RESOLUTIONS.map((step) => `<option value="${step}"></option>`).join('') +
+        `</select></label>` +
+        `<label class="s-row"><span class="s-preset-label"></span> <select class="s-preset-select">` +
+        GRAPHICS_PRESET_IDS.map((id) => `<option value="${id}"></option>`).join('') +
+        // not a choice: it only reports that the options below match no preset
+        `<option value="custom" disabled></option>` +
+        `</select></label>` +
         // Collapsed by default — the presets are the intended control. Opens by
         // itself once values diverge, so a custom setup is never hidden.
         `<details class="s-advanced">` +
@@ -333,12 +341,6 @@ export function openSettings(parent: HTMLElement): void {
         `<option value="low"></option>` +
         `<option value="off"></option>` +
         `</select> <span class="s-hint s-blood-hint"></span></label>` +
-        `<label class="s-row"><span class="s-dpr-label"></span> <select class="s-dpr">` +
-        `<option value="1"></option>` +
-        `<option value="0.75">75%</option>` +
-        `<option value="0.5">50%</option>` +
-        `<option value="0.33">33%</option>` +
-        `</select> <span class="s-hint s-dpr-hint"></span></label>` +
         // Electron only: a browser has no page zoom we may drive, and the OS
         // already applies display scaling there.
         (isElectron()
@@ -436,15 +438,13 @@ export function openSettings(parent: HTMLElement): void {
     const fire = overlay.querySelector<HTMLSelectElement>('.s-fire')!;
     const blood = overlay.querySelector<HTMLSelectElement>('.s-blood')!;
     const dpr = overlay.querySelector<HTMLSelectElement>('.s-dpr')!;
-    const dprHint = overlay.querySelector<HTMLElement>('.s-dpr-hint')!;
     const uiScaleSel = overlay.querySelector<HTMLSelectElement>('.s-uiscale');
     const shadows = overlay.querySelector<HTMLSelectElement>('.s-shadows')!;
     const aa = overlay.querySelector<HTMLInputElement>('.s-aa')!;
     const bloom = overlay.querySelector<HTMLSelectElement>('.s-bloom')!;
     const ao = overlay.querySelector<HTMLSelectElement>('.s-ao')!;
     const uiFxSel = overlay.querySelector<HTMLSelectElement>('.s-uifx')!;
-    const presetButtons = [...overlay.querySelectorAll<HTMLButtonElement>('.s-preset[data-preset]')];
-    const customChip = overlay.querySelector<HTMLElement>('.s-custom-chip')!;
+    const presetSel = overlay.querySelector<HTMLSelectElement>('.s-preset-select')!;
     const advanced = overlay.querySelector<HTMLDetailsElement>('.s-advanced')!;
 
     const mpHintKeys: Record<Prefs['multiplayerTransport'], string> = {
@@ -477,7 +477,7 @@ export function openSettings(parent: HTMLElement): void {
         ground.value = p.groundEffects;
         fire.value = p.fireVfx;
         blood.value = p.bloodFx;
-        dpr.value = String(p.renderScale);
+        dpr.value = p.maxResolution;
         if (uiScaleSel) uiScaleSel.value = String(p.uiScale);
         updateDprHint();
         shadows.value = p.shadows;
@@ -486,13 +486,7 @@ export function openSettings(parent: HTMLElement): void {
         ao.value = p.ao;
         uiFxSel.value = p.uiEffects;
         const active = detectGraphicsPreset(p);
-        for (const button of presetButtons) {
-            button.classList.toggle(
-                'active',
-                button.dataset.preset === active,
-            );
-        }
-        customChip.classList.toggle('active', active === null);
+        presetSel.value = active ?? 'custom';
         // Only ever open it: closing on a preset click would yank the panel away
         // while the player is still working in it.
         if (active === null) advanced.open = true;
@@ -500,16 +494,16 @@ export function openSettings(parent: HTMLElement): void {
     };
 
     /**
-     * What the 3D canvas will actually render at: the renderer multiplies the
-     * canvas CSS size by effectiveDpr() = min(devicePixelRatio, cap). Shown
-     * because a multiplier means nothing without the window it applies to.
+     * What the 3D canvas renders at in this window, and how much of its own pixels that is —
+     * a cap means nothing without the window it applies to.
      */
     function updateDprHint(): void {
-        const fraction = Number(dpr.value) || 1;
-        const ratio = (window.devicePixelRatio || 1) * fraction;
+        const ratio = effectiveDpr();
+        const own = window.devicePixelRatio || 1;
         const w = Math.round(window.innerWidth * ratio);
         const h = Math.round(window.innerHeight * ratio);
-        dprHint.textContent = `${w} × ${h} px`;
+        // on hover only (the select stays flush right)
+        dpr.title = `${w} × ${h} px (${Math.round((ratio / own) * 100)}%)`;
     }
 
     // Resizing the window while this is open changes the answer. Self-cleaning:
@@ -631,7 +625,7 @@ export function openSettings(parent: HTMLElement): void {
         syncFromPrefs();
     });
     dpr.addEventListener('change', () => {
-        updatePrefs({ renderScale: Number(dpr.value) as Prefs['renderScale'] });
+        updatePrefs({ maxResolution: dpr.value as Prefs['maxResolution'] });
         syncFromPrefs();
     });
     uiScaleSel?.addEventListener('change', () => {
@@ -663,14 +657,12 @@ export function openSettings(parent: HTMLElement): void {
         syncFromPrefs();
     });
 
-    for (const button of presetButtons) {
-        button.addEventListener('click', () => {
-            const preset = button.dataset.preset as GraphicsPreset | undefined;
-            if (!preset) return;
-            applyGraphicsPreset(preset);
-            syncFromPrefs();
-        });
-    }
+    presetSel.addEventListener('change', () => {
+        const preset = presetSel.value as GraphicsPreset | 'custom';
+        if (preset === 'custom') return;
+        applyGraphicsPreset(preset);
+        syncFromPrefs();
+    });
 
     // Prefer the game wrapper over #match-ui-root (pointer-events:none shell).
     const host =

@@ -3527,65 +3527,6 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     text-transform: uppercase;
     color: ${u.bronzeLight};
 }
-.mechili-settings .s-presets {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-.mechili-settings .s-preset {
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: bold;
-    letter-spacing: 0.4px;
-    background: linear-gradient(180deg, #0c0a08 0%, ${u.slotBg} 55%, #181410 100%);
-    border: 1px solid ${u.slotBorder};
-    border-radius: 3px;
-    color: ${u.creamMuted};
-    cursor: pointer;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
-    /* the match UI's button feel: eased hover lift, quick press, a springy release */
-    transition-property: border-color, color, transform, box-shadow;
-    transition-duration: 0.18s;
-    transition-timing-function: cubic-bezier(0.3, 1.6, 0.5, 1);
-}
-.mechili-settings .s-preset:hover {
-    border-color: ${u.bronzeLight};
-    color: ${u.cream};
-    transform: translateY(-1px);
-}
-.mechili-settings button.s-preset:active {
-    transform: translateY(0) scale(0.97);
-    transition-duration: 0.06s;
-    transition-timing-function: ease-out;
-}
-.mechili-settings .s-preset.active {
-    border-color: ${u.bronze};
-    color: ${u.bronzeLight};
-    box-shadow:
-        inset 0 2px 4px rgba(0, 0, 0, 0.55),
-        0 0 0 1px rgba(184, 146, 74, 0.25);
-}
-.mechili-settings .s-preset:focus-visible {
-    outline: none;
-    border-color: ${u.bronzeLight};
-    box-shadow: 0 0 0 3px rgba(184, 146, 74, 0.35);
-}
-/* Reports "your options differ from every preset" — not clickable, so it does
-   not pretend to be something you can apply. */
-.mechili-settings .s-custom-chip {
-    cursor: default;
-    opacity: 0.45;
-}
-.mechili-settings .s-custom-chip:hover {
-    border-color: ${u.slotBorder};
-    color: ${u.creamMuted};
-    transform: none;
-}
-.mechili-settings .s-custom-chip.active {
-    opacity: 1;
-    border-color: ${u.bronze};
-    color: ${u.bronzeLight};
-}
 .mechili-settings .s-advanced {
     margin-top: 10px;
     border-top: 1px solid rgba(184, 146, 74, 0.18);

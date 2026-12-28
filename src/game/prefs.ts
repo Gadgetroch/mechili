@@ -36,6 +36,21 @@ export type VignetteQuality = 'off' | 'high' | 'ultra';
 /** Selective bloom on bright emissives / fire (post-process; visual only). */
 export type BloomQuality = 'off' | 'high' | 'ultra';
 /** Screen-space AO — grounds units/buildings on the board (visual only). */
+/**
+ * The picture's resolution at most, as the height of a 16:9 picture with as many pixels
+ * ('native': the screen's own, no cap). See effectiveDpr.
+ */
+export type MaxResolution = 'native' | '2160' | '1440' | '1080' | '900' | '720' | '540';
+/** from the most pixels down */
+export const MAX_RESOLUTIONS: readonly MaxResolution[] = ['native', '2160', '1440', '1080', '900', '720', '540'];
+
+/** how many pixels a step allows (16:9 at that height) */
+export function maxResolutionPixels(step: MaxResolution): number {
+    if (step === 'native') return Infinity;
+    const h = Number(step);
+    return Math.round((h * 16) / 9) * h;
+}
+
 export type AoQuality = 'off' | 'high' | 'ultra';
 /**
  * The interface's own animations and particles (coins, sparks, burning cards — uiFx.ts).
@@ -139,17 +154,12 @@ export interface Prefs {
     /** Holes in buildings and how they fall apart (see BuildingDamageQuality). */
     buildingDamage: BuildingDamageQuality;
     /**
-     * Cap on `devicePixelRatio` for the WebGL canvas.
-     * 2 = current default (retina), 1.5 = medium, 1 = 1:1 CSS pixels.
+     * The 3D picture's resolution at most (see {@link MaxResolution}): a window that has fewer
+     * pixels draws at its own; a bigger one (a 4K monitor, full screen) is drawn at this many
+     * pixels and scaled up. Not part of the presets — how many pixels a machine manages depends
+     * on its screen, not on how pretty the picture is.
      */
-    /**
-     * 3D/Pixi render resolution as a fraction of the display's own pixels:
-     * effectiveDpr = devicePixelRatio × renderScale. A fraction rather than a
-     * devicePixelRatio cap so it means the same thing on every monitor, and so
-     * the UI-size zoom cannot change it (zoom moves devicePixelRatio and the CSS
-     * viewport in opposite directions, which cancels out here but not for a cap).
-     */
-    renderScale: 1 | 0.75 | 0.5 | 0.33;
+    maxResolution: MaxResolution;
     /** In-match debug overlay (FPS, timings, sync state). Was ?debug only. */
     debugOverlay: boolean;
     /** HTML UI zoom multiplier on top of the automatic high-DPI factor (Electron only). */
@@ -249,7 +259,6 @@ export type GraphicsPresetValues = Pick<
     | 'bloodFx'
     | 'stuckProjectiles'
     | 'buildingDamage'
-    | 'renderScale'
     | 'shadows'
     | 'renderDeadUnits'
     | 'antialias'
@@ -272,7 +281,6 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetValues> = {
         bloodFx: 'off',
         stuckProjectiles: 'off',
         buildingDamage: 'off',
-        renderScale: 0.5,
         shadows: 'off',
         renderDeadUnits: false,
         antialias: false,
@@ -288,7 +296,6 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetValues> = {
         bloodFx: 'low',
         stuckProjectiles: 'off',
         buildingDamage: 'off',
-        renderScale: 0.75,
         shadows: 'low',
         renderDeadUnits: false,
         antialias: false,
@@ -304,7 +311,6 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetValues> = {
         bloodFx: 'medium',
         stuckProjectiles: 'low',
         buildingDamage: 'off',
-        renderScale: 1,
         shadows: 'medium',
         renderDeadUnits: true,
         antialias: true,
@@ -321,7 +327,6 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetValues> = {
         bloodFx: 'high',
         stuckProjectiles: 'medium',
         buildingDamage: 'high',
-        renderScale: 1,
         shadows: 'high',
         renderDeadUnits: true,
         antialias: true,
@@ -338,7 +343,6 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetValues> = {
         bloodFx: 'ultra',
         stuckProjectiles: 'high',
         buildingDamage: 'ultra',
-        renderScale: 1,
         shadows: 'ultra',
         renderDeadUnits: true,
         antialias: true,
@@ -360,7 +364,6 @@ export function detectGraphicsPreset(p: Prefs = prefs()): GraphicsPreset | null 
             p.bloodFx === v.bloodFx &&
             p.stuckProjectiles === v.stuckProjectiles &&
             p.buildingDamage === v.buildingDamage &&
-            p.renderScale === v.renderScale &&
             p.shadows === v.shadows &&
             p.renderDeadUnits === v.renderDeadUnits &&
             p.antialias === v.antialias &&
@@ -384,6 +387,25 @@ export function stuckProjectileCap(
     if (quality === 'medium') return 512;
     if (quality === 'low') return 32;
     return 0;
+}
+
+/**
+ * The render resolution a device starts on, by the preset its hardware probe chose — only at a
+ * first launch (and Reset): the presets themselves leave the resolution alone. How many pixels a
+ * machine can draw depends on its screen and window, not on how pretty the picture is (Ultra at
+ * 50 % on a 4K monitor is a fair choice).
+ */
+export const PRESET_MAX_RESOLUTION: Record<GraphicsPreset, MaxResolution> = {
+    minimal: '720',
+    low: '900',
+    medium: '1080',
+    high: '1080',
+    ultra: 'native',
+};
+
+/** the probe's preset and its starting resolution (first launch, Reset) */
+function probedGraphics(preset: GraphicsPreset): Partial<Prefs> {
+    return { ...GRAPHICS_PRESETS[preset], maxResolution: PRESET_MAX_RESOLUTION[preset] };
 }
 
 export function applyGraphicsPreset(preset: GraphicsPreset): void {
@@ -424,6 +446,7 @@ const DEFAULTS: Prefs = {
     packPickupMixed: true,
     voiceLanguage: 'en',
     ...GRAPHICS_PRESETS.medium,
+    maxResolution: '1080',
     controlScheme: 'auto',
     language: detectDeviceLanguage(),
     uiScale: 1,
@@ -535,15 +558,7 @@ function normalizePrefs(p: Prefs & { unitShadows?: unknown }): Prefs {
     ) {
         p.fireVfx = DEFAULTS.fireVfx;
     }
-    // dprCap capped devicePixelRatio; renderScale is a fraction of it. The map is
-    // approximate by nature — a cap of 1 meant native on a 1x monitor but half on
-    // a retina one — so aim for "looks about the same on a HiDPI display".
-    const legacyCap = (p as Prefs & { dprCap?: number }).dprCap;
-    if (p.renderScale === undefined && typeof legacyCap === 'number') {
-        p.renderScale = legacyCap >= 2 ? 1 : legacyCap >= 1.5 ? 0.75 : legacyCap >= 0.75 ? 0.5 : 0.33;
-    }
-    delete (p as Prefs & { dprCap?: number }).dprCap;
-    if (![1, 0.75, 0.5, 0.33].includes(p.renderScale)) p.renderScale = DEFAULTS.renderScale;
+    if (!MAX_RESOLUTIONS.includes(p.maxResolution)) p.maxResolution = DEFAULTS.maxResolution;
     if (![0.25, 0.5, 0.75, 1, 1.25, 1.5, 2].includes(p.uiScale)) p.uiScale = DEFAULTS.uiScale;
     if (typeof p.debugOverlay !== 'boolean') p.debugOverlay = DEFAULTS.debugOverlay;
     if (typeof p.transportChosen !== 'boolean') p.transportChosen = DEFAULTS.transportChosen;
@@ -738,7 +753,6 @@ function legacyPresetOf(p: Prefs): GraphicsPreset | null {
             p.fireVfx === v.fireVfx &&
             p.bloodFx === v.bloodFx &&
             p.stuckProjectiles === v.stuckProjectiles &&
-            p.renderScale === v.renderScale &&
             p.shadows === v.shadows &&
             p.renderDeadUnits === v.renderDeadUnits
         ) {
@@ -832,7 +846,7 @@ const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     uiEffects: asWord(UI_EFFECTS_LEVELS),
     transportChosen: asBool,
     mobileTuned: asBool,
-    renderScale: asNearest([1, 0.75, 0.5, 0.33]),
+    maxResolution: asWord(MAX_RESOLUTIONS),
     uiScale: asNearest([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]),
     scenery: asWord(['ultra', 'high', 'medium', 'low', 'off']),
     groundEffects: asWord(QUALITY_4),
@@ -876,6 +890,17 @@ export function prefs(): Prefs {
                 // muteChat), so running them the other way round would discard
                 // exactly the data they exist to carry forward.
                 const candidate: Record<string, unknown> = { ...stored };
+                // the former resolution settings (a cap on devicePixelRatio, then a fraction of
+                // the screen): as many pixels as they gave on this screen
+                if (candidate.maxResolution === undefined) {
+                    const former = candidate as { dprCap?: unknown; renderScale?: unknown };
+                    const scale = Number(former.renderScale);
+                    const cap = Number(former.dprCap);
+                    if (Number.isFinite(scale) && scale > 0) candidate.maxResolution = maxResolutionLike(scale);
+                    else if (Number.isFinite(cap) && cap > 0) {
+                        candidate.maxResolution = maxResolutionLike(cap >= 2 ? 1 : cap >= 1.5 ? 0.75 : cap >= 0.75 ? 0.5 : 0.33);
+                    }
+                }
                 candidate.scenery = migrateScenery(stored.scenery);
                 candidate.groundEffects = migrateGroundEffects(stored.groundEffects);
                 candidate.fireVfx = migrateFireVfx(stored.fireVfx);
@@ -939,7 +964,7 @@ export function prefs(): Prefs {
         if (touchFirstDevice() && !cached.mobileTuned) {
             // Modern phones land on Low (former Medium); older on Minimal.
             const probe = probeMobile();
-            Object.assign(cached, GRAPHICS_PRESETS[probe.preset]);
+            Object.assign(cached, probedGraphics(probe.preset));
             cached.mobileTuned = true;
             lastHardwareProbe = probe;
         } else if (!hadStoredPrefs) {
@@ -949,7 +974,7 @@ export function prefs(): Prefs {
             // saved, this stops running. It also means Reset re-probes, which
             // is what someone asking for defaults back would expect.
             const probe = probeHardware();
-            Object.assign(cached, GRAPHICS_PRESETS[probe.preset]);
+            Object.assign(cached, probedGraphics(probe.preset));
             lastHardwareProbe = probe;
         }
         normalizePrefs(cached);
@@ -1039,12 +1064,12 @@ export function resetSettingsStorage(): void {
     storedHadLanguage = false;
     if (touchFirstDevice()) {
         const probe = probeMobile();
-        Object.assign(cached, GRAPHICS_PRESETS[probe.preset]);
+        Object.assign(cached, probedGraphics(probe.preset));
         cached.mobileTuned = true;
         lastHardwareProbe = probe;
     } else {
         const probe = probeHardware();
-        Object.assign(cached, GRAPHICS_PRESETS[probe.preset]);
+        Object.assign(cached, probedGraphics(probe.preset));
         lastHardwareProbe = probe;
     }
     normalizePrefs(cached);
@@ -1104,12 +1129,28 @@ export function offerAllCommanders(): boolean {
 }
 
 /**
- * Effective WebGL pixel ratio. renderScale is a fraction of the display's own
- * ratio, so the backing store works out to physicalPixels × renderScale
- * regardless of window size or UI zoom.
+ * Effective WebGL pixel ratio: the display's own, lowered as far as the window's pixels exceed
+ * the maxResolution budget (a 4K monitor in full screen at "Full HD": half; a small window on it:
+ * its own). By pixel count, so a wide or tall window gets the same number of pixels.
  */
-export function effectiveDpr(): number {
-    return (window.devicePixelRatio || 1) * prefs().renderScale;
+export function effectiveDpr(width = window.innerWidth, height = window.innerHeight): number {
+    const dpr = window.devicePixelRatio || 1;
+    const budget = maxResolutionPixels(prefs().maxResolution);
+    const pixels = Math.max(1, width * height) * dpr * dpr;
+    return pixels <= budget ? dpr : dpr * Math.sqrt(budget / pixels);
+}
+
+/** a former renderScale (a fraction of the screen) as the step nearest below its pixels on this screen */
+function maxResolutionLike(scale: number): MaxResolution {
+    if (scale >= 1) return 'native';
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const w = typeof screen !== 'undefined' ? screen.width : 1920;
+    const h = typeof screen !== 'undefined' ? screen.height : 1080;
+    const pixels = w * h * dpr * dpr * scale * scale;
+    for (const step of MAX_RESOLUTIONS) {
+        if (step !== 'native' && maxResolutionPixels(step) <= pixels * 1.05) return step;
+    }
+    return '540';
 }
 
 

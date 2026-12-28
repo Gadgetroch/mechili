@@ -159,7 +159,7 @@ const BASELINE: Partial<Prefs> = {
     bloodFx: 'off',
     stuckProjectiles: 'off',
     buildingDamage: 'off',
-    renderScale: 1,
+    maxResolution: 'native',
     shadows: 'off',
     renderDeadUnits: false,
     antialias: false,
@@ -180,8 +180,8 @@ interface IsolateStep {
 
 const ISOLATE_STEPS: IsolateStep[] = [
     // ── render scale ────────────────────────────────────────────────
-    { label: 'renderScale 0.75',       patch: { renderScale: 0.75 } },
-    { label: 'renderScale 0.5',        patch: { renderScale: 0.5 } },
+    { label: 'max 1440p',              patch: { maxResolution: '1440' } },
+    { label: 'max 1080p',              patch: { maxResolution: '1080' } },
 
     // ── scenery ─────────────────────────────────────────────────────
     { label: 'scenery low',            patch: { scenery: 'low' } },

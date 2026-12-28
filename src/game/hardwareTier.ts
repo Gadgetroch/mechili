@@ -70,7 +70,8 @@ export function isStrongDiscreteGpu(renderer: string | null | undefined): boolea
     const rtx = gpu.match(/\brtx\s*a?\s*(\d{3,5})\b/) ?? gpu.match(/\brtxa(\d{4})\b/);
     if (rtx) {
         const n = Number(rtx[1]);
-        if (Number.isFinite(n) && n >= 3000) return true;
+        // (the xx50 entry parts — 3050, 4050, often in thin laptops — are not)
+        if (Number.isFinite(n) && n >= 3000 && n % 100 !== 50) return true;
     }
 
     // "rx 6800", "rx 7900", "rx 9060" (future-ish same pattern)
@@ -80,6 +81,27 @@ export function isStrongDiscreteGpu(renderer: string | null | undefined): boolea
         if (Number.isFinite(n) && n >= 6000) return true;
     }
 
+    return false;
+}
+
+/**
+ * An older or weaker graphics part (roughly before 2019, or an entry part): Medium rather than
+ * High. GeForce GTX up to the 10 series and the GT parts, Radeon RX 400/500, R7/R9, HD and the
+ * integrated Radeon (Vega) graphics. A GTX 16, an RTX 20 or an RX 5000 is not.
+ */
+export function isOlderGpu(renderer: string | null | undefined): boolean {
+    const gpu = (renderer ?? '').toLowerCase();
+    if (!gpu) return false;
+    const gtx = gpu.match(/\bgtx\s*(\d{3,4})\b/);
+    if (gtx) return Number(gtx[1]) < 1600;
+    if (/\bgt\s*\d{3,4}\b/.test(gpu)) return true;
+    // "rx 580", "rx 470" (three digits; the RX 5000 and newer have four)
+    if (/\brx\s*\d{3}\b/.test(gpu)) return true;
+    if (/\br[579]\s*\d{3}\b|\bradeon\s*hd\b|\bhd\s*[5-8]\d{3}\b|\bvega\b|\bradeon\(tm\) graphics\b|\bradeon graphics\b/.test(gpu)) {
+        return true;
+    }
+    // workstation parts of those generations (Quadro K/M/P)
+    if (/\bquadro\s*[kmp]\d/.test(gpu)) return true;
     return false;
 }
 
@@ -146,10 +168,13 @@ export function probeHardware(): HardwareProbe {
     if (memoryGb !== null && memoryGb <= 4) return pick('low', `${memoryGb} GB RAM`);
 
     if (isStrongDiscreteGpu(renderer)) {
-        return pick('high', 'strong discrete GPU (RTX 30+/RX 6000+)');
+        return pick('ultra', 'strong discrete GPU (RTX 30+/RX 6000+)');
+    }
+    if (isOlderGpu(renderer)) {
+        return pick('medium', 'older GPU (GTX ≤10, RX 400/500, Vega, …)');
     }
 
-    // Desktop default: full world detail, no expensive post.
-    // Ultra stays something a player chooses, never something a guess turns on.
-    return pick('medium', 'default desktop (no strong GPU match)');
+    // Desktop default (Apple M chips, RTX 20, GTX 16, RX 5000, Arc, an unknown name): High —
+    // with the Full HD cap that the start pairs it with (prefs PRESET_MAX_RESOLUTION)
+    return pick('high', 'default desktop (no strong or older GPU match)');
 }
