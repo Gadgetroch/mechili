@@ -1979,6 +1979,8 @@ function hostCustomGame(mode: CustomGameMode): void {
 }
 
 let started = false;
+/** the running match is a correspondence match (see GuestSession.hostless) */
+let wasHostless = false;
 /** the running match is online (a star seat, or watching one) — the hall stays out of it */
 let matchOnline = false;
 /** set while the Practice lobby is on screen */
@@ -2529,7 +2531,9 @@ function finishReturnToMenu(): void {
     stopSinglePlayerPersist?.();
     stopSinglePlayerPersist = null;
     updateSteamPresence('menu');
-    clearMatchResumeData();
+    // a correspondence match never touched the other match waiting to be resumed
+    if (!wasHostless) clearMatchResumeData();
+    wasHostless = false;
     activeGame?.destroy();
     activeGame = null;
     // The match is over, so the room it was advertising is really gone now —
@@ -2873,7 +2877,8 @@ function startGame(
     menuSites.setWanted(false);
     playMatchMusic();
 
-    if (star?.role === 'guest' && !resume?.local && !star.session.hostless) {
+    wasHostless = star?.role === 'guest' && star.session.hostless === true;
+    if (star?.role === 'guest' && !resume?.local && !wasHostless) {
         // Only a GUEST ever saves one — if the HOST's own tab reloads, its
         // StarHub (and the whole match) is gone with it, nothing to resume
         // into. joinStarRoom always dials the room code fresh, so all that
@@ -2908,7 +2913,7 @@ function startGame(
                 stopStarResumeHeartbeat = null;
             };
         }
-    } else if (!replay && !spectate && !editorMatch) {
+    } else if (!replay && !spectate && !editorMatch && !wasHostless) {
         // watching a replay/spectating a live match touches neither marker —
         // it isn't a new match of ours, and clearing either here would wipe
         // out the player's real, unrelated saved game just because they
@@ -5698,7 +5703,8 @@ function isMenuBlockingOverlayOpen(): boolean {
     return (
         !!wrapper.querySelector('.mechili-settings, .mechili-name-edit, .mechili-resume, .mechili-fatal') ||
         loadoutPanel.isOpen() ||
-        resumeOverlay !== null
+        resumeOverlay !== null ||
+        document.querySelector('.async-back') !== null
     );
 }
 

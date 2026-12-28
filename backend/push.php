@@ -9,7 +9,7 @@ const PUSH_HOSTS = '/(^|\.)(fcm\.googleapis\.com|jmt17\.google\.com|push\.servic
 const PUSH_TTL = 28 * 24 * 3600;
 const PUSH_TIMEOUT = 3;
 const PUSH_GONE = [404, 410];
-const PUSH_PAUSES = [0, 2, 10];
+const PUSH_PAUSES = [0, 3];
 // who sends: the push services ask for an address
 const PUSH_CONTACT = 'https://play.melodan.com';
 const POINT_HEADER = '3059301306072a8648ce3d020106082a8648ce3d030107034200';

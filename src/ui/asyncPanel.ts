@@ -6,6 +6,7 @@ import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './tu
 const STYLE = `
 .async-back { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: rgb(8 10 14 / .72); font: 16px/1.4 system-ui, sans-serif; color: #f1e9d8; }
 .async-box { box-sizing: border-box; width: min(92vw, 460px); max-height: 86vh; overflow: auto; padding: 20px; border: 1px solid #8a744a; border-radius: 10px; background: #1d2027; }
+.async-box:focus { outline: none; }
 .async-box h2 { margin: 0 0 12px; font-size: 20px; }
 .async-box p { margin: 0 0 12px; }
 .async-box button, .async-box input { box-sizing: border-box; width: 100%; min-height: 48px; margin: 0 0 10px; padding: 8px 12px; border: 1px solid #8a744a; border-radius: 8px; background: #2a2f3a; color: inherit; font: inherit; text-align: left; }
@@ -45,11 +46,24 @@ export function openBox(title: string): { box: HTMLElement; close: () => void } 
     const box = document.createElement('div');
     box.className = 'async-box';
     box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', title);
+    box.tabIndex = -1;
     box.append(Object.assign(document.createElement('h2'), { textContent: title }));
     back.append(box);
     for (const kind of ['keydown', 'pointerdown', 'wheel']) back.addEventListener(kind, (e) => e.stopPropagation());
     document.body.append(back);
+    box.focus();
+    // on the window: the button that had the focus may be gone by then
+    const closeOnEscape = (e: KeyboardEvent): void => {
+        if (back.isConnected && e.key !== 'Escape') return;
+        window.removeEventListener('keydown', closeOnEscape, true);
+        if (!back.isConnected) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        back.remove();
+    };
+    window.addEventListener('keydown', closeOnEscape, true);
     return { box, close: () => back.remove() };
 }
 

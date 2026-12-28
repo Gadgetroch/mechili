@@ -6,7 +6,7 @@
 import { Game } from './game';
 import type { Action, LoggedAction } from './actions';
 import type { GuestSession, NetMessage } from './net';
-import { findBuild, leaveOldBuild } from './builds';
+import { BUILD_ID, findBuild, leaveOldBuild } from './builds';
 import { contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
 import type { ChatItem } from './emotes';
 import { getPlayerName } from './player';
@@ -57,6 +57,7 @@ interface SyncAnswer extends MatchSummary {
     mine?: Stored[];
     chat?: ChatLine[];
     contentHash?: string;
+    build?: string;
     seed?: number;
     settings?: CatchUp['settings'];
     roster?: CatchUp['roster'];
@@ -65,6 +66,9 @@ interface SyncAnswer extends MatchSummary {
 const WEEK_SECONDS = 7 * 24 * 3600;
 const POLL_MS = 5_000;
 const UNDO = 'asyncUndo';
+/** nobody is looking, or the match has ended */
+const IDLE_POLL_MS = 60_000;
+const isDesktop = location.protocol === 'file:';
 
 export class AsyncError extends Error {}
 
@@ -82,7 +86,7 @@ export async function call<T>(action: string, body: object = {}): Promise<T> {
 
 /** The page's address with a match in it; the desktop app has no address of its own to share. */
 export function matchLink({ id, token }: MatchKey, shared = false): string {
-    const page = shared && location.protocol === 'file:' ? 'https://play.melodan.com/' : `${location.href.split(/[?#]/)[0]}`;
+    const page = shared && isDesktop ? 'https://play.melodan.com/' : `${location.href.split(/[?#]/)[0]}`;
     return `${page}?async=${id}.${token}`;
 }
 
@@ -101,13 +105,15 @@ export async function createAsyncMatch(who: { open?: boolean; rematch?: string }
     settings.buildTimeSeconds = WEEK_SECONDS;
     settings.specialistTimeSeconds = WEEK_SECONDS;
     settings.cardTimeSeconds = WEEK_SECONDS;
-    return call('create', { version: GAME_VERSION, contentHash: contentHashFor(settings.level), seed, settings, seat: mySeatEntry(), ...who });
+    return call('create', { version: GAME_VERSION, contentHash: contentHashFor(settings.level), build: BUILD_ID, seed, settings, seat: mySeatEntry(), ...who });
 }
 
 /** Nobody has to be there: takes the oldest match waiting for anyone, else opens one that waits. */
 export async function playAnyone(): Promise<MatchKey> {
+    // a website keeps its older builds online, the desktop app has only this one
+    const only = isDesktop ? { build: BUILD_ID } : {};
     try {
-        return await call<MatchKey>('find', { version: GAME_VERSION, contentHash: contentHashFor(undefined), seat: mySeatEntry() });
+        return await call<MatchKey>('find', { version: GAME_VERSION, contentHash: contentHashFor(undefined), seat: mySeatEntry(), ...only });
     } catch (e) {
         if (e instanceof AsyncError && e.message === 'none') return createAsyncMatch({ open: true });
         throw e;
@@ -147,6 +153,7 @@ export class AsyncSession implements GuestSession {
     private acked = 0;
     private seat = 0;
     private base!: Pick<CatchUp, 'version' | 'contentHash' | 'seed' | 'settings' | 'roster'>;
+    private build = '';
     private summary!: MatchSummary;
     /** last round whose opponent moves were shown to the game */
     private shownRound = -1;
@@ -175,6 +182,7 @@ export class AsyncSession implements GuestSession {
         session.acked = full.count;
         session.theirs = full.theirs;
         session.summary = full;
+        session.build = full.build ?? '';
         session.base = {
             version: full.version,
             contentHash: full.contentHash,
@@ -188,7 +196,9 @@ export class AsyncSession implements GuestSession {
         }
         session.receiveChat(full.chat);
         session.restoreUnsent();
-        window.addEventListener('beforeunload', session.warnUnsent);
+        // the desktop app would refuse to close without a word; what is unsent is kept on the device anyway
+        if (!isDesktop) window.addEventListener('beforeunload', session.warnUnsent);
+        document.addEventListener('visibilitychange', session.lookAgain);
         session.schedule();
         return session;
     }
@@ -201,13 +211,13 @@ export class AsyncSession implements GuestSession {
         return this.summary.version;
     }
 
-    get contentHash(): string {
-        return this.base.contentHash ?? '';
+    get buildId(): string {
+        return this.build;
     }
 
     /** a battle is only the same on the build the match was started with */
     get playable(): boolean {
-        return !this.over && this.version === GAME_VERSION && this.base.contentHash === contentHashFor(this.base.settings.level);
+        return !this.over && this.build === BUILD_ID && this.base.contentHash === contentHashFor(this.base.settings.level);
     }
 
     private stopBeforeLastBattle(): void {
@@ -257,8 +267,13 @@ export class AsyncSession implements GuestSession {
 
     private schedule(delay = POLL_MS): void {
         clearTimeout(this.timer);
-        if (!this.closed) this.timer = setTimeout(() => void this.sync(), delay);
+        const isIdle = !this.hasUnsent && (document.hidden || this.over);
+        if (!this.closed) this.timer = setTimeout(() => void this.sync(), isIdle ? IDLE_POLL_MS : delay);
     }
+
+    private readonly lookAgain = (): void => {
+        if (!document.hidden) this.schedule(0);
+    };
 
     private async sync(): Promise<void> {
         if (this.syncing || this.rewatching) return;
@@ -466,6 +481,7 @@ export class AsyncSession implements GuestSession {
         this.closed = true;
         clearTimeout(this.timer);
         window.removeEventListener('beforeunload', this.warnUnsent);
+        document.removeEventListener('visibilitychange', this.lookAgain);
         setBadge(null);
         setTurnButton(null);
     }
@@ -620,14 +636,14 @@ async function openLinked(key: MatchKey, play: Play): Promise<boolean> {
         const session = await AsyncSession.open(key, new URLSearchParams(location.search).has('rewatch'));
         if (session.playable) {
             hookGame();
-            hookBattles(() => key.id);
+            hookBattles((game) => (game['star']?.role === 'guest' && game['star'].session instanceof AsyncSession ? key.id : null));
             openedId = key.id;
             void listAsyncMatches().then((all) => forgetBattles(all.map(({ id }) => id))).catch(() => undefined);
             play(session, session.catchUp());
             return true;
         }
         session.close();
-        const build = session.over ? null : await findBuild(session.version, session.contentHash);
+        const build = session.over ? null : await findBuild(session.version, session.buildId);
         if (build) {
             location.replace(build + location.search);
             return true;

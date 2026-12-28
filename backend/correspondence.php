@@ -11,28 +11,42 @@
  * Storage, below players/ (denied to browsers, left alone by the deploy):
  *   correspondence/matches/{id}.json    correspondence/of/{player}.json     match ids of a player
  *   correspondence/alerts/{player}.json browsers to notify, with their texts
- *   correspondence/devices/{hash}.json  correspondence/codes/{hash}.json    correspondence/open.json
+ *   correspondence/devices/{hash}.json  the player a linked device belongs to
+ *   correspondence/waiting.json         matches without a second player yet
+ *   correspondence/codes.json           codes still valid        correspondence/quota.json   today's use per address
  *
  * POST ?action=… with a JSON body that always holds `key`; answers { ok, … } or { ok: false, error }.
- *   create     { version, contentHash, seed, settings, seat, open?, rematch? } → { id, token, invite? }
- *   find       { version, contentHash, seat } → { id, token } the oldest open match, or error `none`
+ *   create     { version, contentHash, build, seed, settings, seat, open?, rematch? } → { id, token, invite? }
+ *   find       { version, contentHash, seat, build? } → { id, token } the oldest open match, or error `none`;
+ *              with `build`, only one started with exactly that build
  *   join       { id, token, seat }            enters a seat, or refreshes its name and picture
  *   sync       { id, token, from, messages, have, heard, chat, full? }
  *   reopen     { id, token }                  takes back the end of a turn the opponent has not answered
  *   list       → { matches }                  linkCode → { code }       linkDevice { code }
  *   pushKey    → { key }                      alertOn { endpoint, keys, texts }     alertOff { endpoint }
+ *
+ * Needs PHP 8.1 with mbstring, and for the notifications openssl and allow_url_fopen.
  */
 
 require __DIR__ . '/push.php';
 
-const MAX_BODY = 600000;
-const MAX_FILE = 8000000;
+const MAX_BODY = 300000;
+const MAX_FILE = 2000000;
+// settings, or the loadout of a seat, as text
+const MAX_PART = 20000;
 const MAX_MATCHES = 5000;
 const MAX_RUNNING = 20;
 const MAX_LISTED = 60;
-const KEEP_SECONDS = 90 * 24 * 3600;
+const DAY = 24 * 3600;
+const KEEP_SECONDS = 90 * DAY;
+// a match nobody entered
+const WAIT_SECONDS = 14 * DAY;
+// a player, linked device or notified browser that has not come back
+const AWAY_SECONDS = 180 * DAY;
 const CODE_SECONDS = 600;
 const CREATE_COOLDOWN = 5;
+// per internet address
+const PER_DAY = ['match' => 40, 'link' => 20];
 // matches started against one player who has not played in them yet
 const MAX_UNANSWERED = 3;
 // browsers of one player that are notified
@@ -48,7 +62,7 @@ function store(string $below = ''): string {
 }
 
 function prepareStore(): void {
-    foreach (['', '/matches', '/of', '/devices', '/codes', '/alerts'] as $below) if (!is_dir(store($below))) @mkdir(store($below), 0750, true);
+    foreach (['', '/matches', '/of', '/devices', '/alerts'] as $below) if (!is_dir(store($below))) @mkdir(store($below), 0750, true);
     $deny = store('/.htaccess');
     if (!is_file($deny)) @file_put_contents($deny, "Require all denied\n");
 }
@@ -87,10 +101,15 @@ function readShared(string $path): mixed {
     return json_decode((string) $text);
 }
 
-/** The file is already locked; false if the disk did not take everything. */
+/** The file is already locked; false if the disk did not take everything: what was there is put back. */
 function overwrite($handle, string $text): bool {
     rewind($handle);
-    return fwrite($handle, $text) === strlen($text) && ftruncate($handle, strlen($text)) && fflush($handle);
+    $before = stream_get_contents($handle);
+    foreach ([$text, $before] as $i => $content) {
+        rewind($handle);
+        if (fwrite($handle, $content) === strlen($content) && ftruncate($handle, strlen($content)) && fflush($handle)) return $i === 0;
+    }
+    return false;
 }
 
 /** Changes a small list file under its lock; `$change` gets the list by reference and its result is returned. */
@@ -114,7 +133,7 @@ function openMatch(mixed $id): array {
     $handle = @fopen(matchFile($id), 'r+');
     if (!$handle) refuse('unknown');
     flock($handle, LOCK_EX);
-    return [$handle, json_decode(stream_get_contents($handle))];
+    return [$handle, json_decode(stream_get_contents($handle)) ?? refuse('storage')];
 }
 
 function saveMatch($handle, object $match): void {
@@ -136,6 +155,7 @@ function deviceOf(object $body): string {
 /** The player behind a device: itself, unless it was linked to another one. */
 function playerOf(object $body): string {
     $device = deviceOf($body);
+    keepFresh("/devices/$device.json");
     return readShared(store("/devices/$device.json"))->player ?? $device;
 }
 
@@ -145,27 +165,88 @@ function matchesOf(string $player): array {
 
 function noteMatch(string $player, string $id): void {
     changeList(store("/of/$player.json"), static function (array &$ids) use ($id): void {
-        $ids = array_slice(array_values(array_unique([$id, ...$ids])), 0, MAX_LISTED);
+        $ids = array_values(array_unique([$id, ...$ids]));
+    });
+}
+
+/** May this player start or enter one more match? Makes room in their list too: only matches that ended leave it. No lock may be held. */
+function hasRoom(string $player): bool {
+    $ids = matchesOf($player);
+    $ended = array_values(array_filter($ids, static fn($id) => !($match = readShared(matchFile($id))) || isOver($match)));
+    $surplus = count($ids) - MAX_LISTED + 1;
+    if ($surplus > 0 && $ended) {
+        $leaving = array_slice($ended, -$surplus);
+        changeList(store("/of/$player.json"), static function (array &$known) use ($leaving): void {
+            $known = array_values(array_diff($known, $leaving));
+        });
+    }
+    return count($ids) - count($ended) < MAX_RUNNING;
+}
+
+/** Marks a file as still in use, once a day. */
+function keepFresh(string $below): void {
+    $at = @filemtime(store($below));
+    if ($at !== false && $at < time() - DAY) @touch(store($below));
+}
+
+/** Counts one use of today for this internet address; an IPv6 home is its /64. */
+function spend(string $what): void {
+    $address = @inet_pton($_SERVER['REMOTE_ADDR'] ?? '') ?: '?';
+    $from = hash('sha256', strlen($address) === 16 ? substr($address, 0, 8) : $address);
+    $error = changeList(store('/quota.json'), static function (array &$quota) use ($what, $from): ?string {
+        $today = gmdate('Y-m-d');
+        if (($quota['day'] ?? '') !== $today) $quota = ['day' => $today, 'used' => []];
+        $used = $quota['used'][$from] ?? [];
+        if ($what === 'match' && time() - ($used['at'] ?? 0) < CREATE_COOLDOWN) return 'wait';
+        if (($used[$what] ?? 0) >= PER_DAY[$what]) return 'full';
+        $quota['used'][$from] = [$what => ($used[$what] ?? 0) + 1] + ($what === 'match' ? ['at' => time()] : []) + $used;
+        return null;
+    });
+    if ($error !== null) refuse($error);
+}
+
+/** Once a day: what nobody uses any more goes. */
+function tidy(): void {
+    $done = store('/tidied');
+    if (@filemtime($done) > time() - DAY) return;
+    @touch($done);
+    foreach (['matches' => KEEP_SECONDS, 'of' => AWAY_SECONDS, 'devices' => AWAY_SECONDS, 'alerts' => AWAY_SECONDS] as $folder => $kept) {
+        foreach (glob(store("/$folder/*.json")) ?: [] as $file) if (@filemtime($file) < time() - $kept) @unlink($file);
+    }
+    changeList(store('/waiting.json'), static function (array &$waiting): void {
+        $waiting = array_values(array_filter($waiting, static function (array $one): bool {
+            if ($one['at'] > time() - WAIT_SECONDS) return true;
+            $handle = @fopen(matchFile($one['id']), 'r+');
+            $match = $handle && flock($handle, LOCK_EX) ? json_decode(stream_get_contents($handle)) : null;
+            if ($match && $match->owners[1] === null) @unlink(matchFile($one['id']));
+            return false;
+        }));
     });
 }
 
 /** A code to read on one device and type on the other: 60 random bits, ten minutes, once. */
 function linkCode(string $player): never {
-    foreach (glob(store('/codes/*.json')) ?: [] as $file) if (filemtime($file) < time() - CODE_SECONDS) @unlink($file);
+    spend('link');
     $letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     $code = '';
     for ($i = 0; $i < 12; $i++) $code .= $letters[random_int(0, 31)];
-    if (@file_put_contents(store('/codes/' . hash('sha256', $code) . '.json'), json_encode(['player' => $player])) === false) refuse('storage');
+    changeList(store('/codes.json'), static function (array &$codes) use ($player, $code): void {
+        $codes = array_filter($codes, static fn($one) => $one['at'] > time() - CODE_SECONDS && $one['player'] !== $player);
+        $codes[hash('sha256', $code)] = ['player' => $player, 'at' => time()];
+    });
     reply(['ok' => true, 'code' => implode('-', str_split($code, 4))]);
 }
 
 /** This device becomes one more device of the code's player, and brings its own matches along. */
 function linkDevice(object $body, string $before): never {
     $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', is_string($body->code ?? null) ? $body->code : '') ?? '');
-    $file = store('/codes/' . hash('sha256', $code) . '.json');
-    $player = readShared($file)->player ?? null;
-    // whoever removes the file has the code: two requests at once cannot both use it
-    if (!$player || filemtime($file) < time() - CODE_SECONDS || !@unlink($file)) refuse('bad-code');
+    // taken out under the lock: two requests at once cannot both use it
+    $player = changeList(store('/codes.json'), static function (array &$codes) use ($code): ?string {
+        $found = $codes[hash('sha256', $code)] ?? null;
+        unset($codes[hash('sha256', $code)]);
+        return $found && $found['at'] > time() - CODE_SECONDS ? $found['player'] : null;
+    });
+    if ($player === null) refuse('bad-code');
     if ($player === $before) reply(['ok' => true]);
     foreach (matchesOf($before) as $id) {
         $handle = @fopen(matchFile($id), 'r+');
@@ -233,6 +314,8 @@ function cleanTexts(mixed $texts): object {
 function alertOn(object $body, string $player): never {
     $device = cleanDevice($body) ?? refuse('bad-request');
     $device->texts = cleanTexts($body->texts ?? null);
+    // before a first match, a new player costs nothing to invent
+    if (!matchesOf($player) && !alertedOf($player)) spend('link');
     setAlerted($player, $device);
     reply(['ok' => true]);
 }
@@ -270,13 +353,13 @@ function alertSeat(string $id, object $match, int $seat): void {
 
 /** Last round finished by a seat; -1: commander not chosen yet. */
 function endedRound(array $log): int {
-    $ended = -1;
-    foreach ($log as $message) {
-        if ($message->type !== 'action') continue;
-        $kind = $message->action->kind ?? '';
-        if ($kind === 'endDeployment' || ($kind === 'chooseCard' && $message->round === 0)) $ended = max($ended, $message->round);
-    }
-    return $ended;
+    return array_reduce($log, static fn(int $ended, object $message): int => max($ended, endOf($message)), -1);
+}
+
+/** The round this message finishes, -1 if none. */
+function endOf(object $message): int {
+    $kind = $message->type === 'action' ? $message->action->kind ?? '' : '';
+    return $kind === 'endDeployment' || ($kind === 'chooseCard' && $message->round === 0) ? $message->round : -1;
 }
 
 function isOver(object $match): bool {
@@ -307,26 +390,22 @@ function summary(object $match, int $seat): array {
     ];
 }
 
+/** Data of the game, kept as it is; its size is all the server knows about it. */
+function smallPart(mixed $part): mixed {
+    if (strlen((string) json_encode($part, JSON_STYLE)) > MAX_PART) refuse('too-big');
+    return $part;
+}
+
 function cleanSeat(mixed $entry, string $side): object {
     if (!is_object($entry) || !is_string($entry->name ?? null) || trim($entry->name) === '') refuse('bad-seat');
     $clean = (object) ['side' => $side, 'controller' => 'human', 'name' => mb_strcut(trim(strip_tags($entry->name)), 0, 40)];
-    if (isset($entry->loadout)) $clean->loadout = $entry->loadout;
+    if (isset($entry->loadout)) $clean->loadout = smallPart($entry->loadout);
     $avatar = $entry->avatar ?? null;
     if (is_string($avatar) && strlen($avatar) < 200000 && preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#D', $avatar) === 1) $clean->avatar = $avatar;
     return $clean;
 }
 
 // --- starting and entering ---------------------------------------------------
-
-function mayCreate(): bool {
-    $from = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '?');
-    return changeList(store('/created.json'), static function (array &$last) use ($from): bool {
-        $last = array_filter($last, static fn($at) => $at > time() - CREATE_COOLDOWN);
-        if (isset($last[$from])) return false;
-        $last[$from] = time();
-        return true;
-    });
-}
 
 /** Matches between these two that the second one has not played in yet. */
 function countUnanswered(string $player, string $rival): int {
@@ -345,30 +424,32 @@ function rematchSeat(object $body, string $player): ?array {
     $past = readShared(matchFile($body->rematch)) ?? refuse('unknown');
     $seat = array_search($player, $past->owners, true);
     if ($seat === false || $past->owners[1 - $seat] === null) refuse('unknown');
-    if (countUnanswered($player, $past->owners[1 - $seat]) >= MAX_UNANSWERED) refuse('unanswered');
+    if (countUnanswered($player, $past->owners[1 - $seat]) >= MAX_UNANSWERED || !hasRoom($past->owners[1 - $seat])) refuse('unanswered');
     $entry = $past->roster[1 - $seat];
     $entry->side = 'b';
     return [$past->owners[1 - $seat], $entry];
+}
+
+function buildName(mixed $name): string {
+    return is_string($name) && preg_match('/^[a-f0-9+]{1,200}$/D', $name) === 1 ? $name : refuse('bad-request');
 }
 
 function createMatch(object $body, string $player): never {
     if (!is_object($body->settings ?? null) || !is_int($body->seed ?? null) || !is_int($body->version ?? null)) refuse('bad-request');
     $seat = cleanSeat($body->seat ?? null, 'a');
     [$rival, $rivalSeat] = rematchSeat($body, $player) ?? [null, null];
-    $running = 0;
-    foreach (matchesOf($player) as $known) if (($match = readShared(matchFile($known))) && !isOver($match)) $running++;
-    if ($running >= MAX_RUNNING) refuse('too-many');
-    if (!mayCreate()) refuse('wait');
-    $files = glob(store('/matches/*.json')) ?: [];
-    foreach ($files as $file) if (filemtime($file) < time() - KEEP_SECONDS) @unlink($file);
-    if (count($files) >= MAX_MATCHES) refuse('full');
+    if (!hasRoom($player)) refuse('too-many');
+    spend('match');
+    tidy();
+    if (count(glob(store('/matches/*.json')) ?: []) >= MAX_MATCHES) refuse('full');
     $id = bin2hex(random_bytes(8));
     $open = $rival === null && !empty($body->open);
     $match = (object) [
         'version' => $body->version,
-        'contentHash' => (string) ($body->contentHash ?? ''),
+        'contentHash' => buildName($body->contentHash ?? null),
+        'build' => buildName($body->build ?? null),
         'seed' => $body->seed,
-        'settings' => $body->settings,
+        'settings' => smallPart($body->settings),
         'roster' => [$seat, $rivalSeat ?? (object) ['side' => 'b', 'controller' => 'human', 'name' => '…']],
         'open' => $open,
         'owners' => [$player, $rival],
@@ -380,9 +461,9 @@ function createMatch(object $body, string $player): never {
     if (@file_put_contents(matchFile($id), json_encode($match, JSON_STYLE), LOCK_EX) === false) refuse('storage');
     noteMatch($player, $id);
     if ($rival !== null) noteMatch($rival, $id);
-    if ($open) {
-        changeList(store('/open.json'), static function (array &$waiting) use ($id, $match): void {
-            $waiting[] = ['id' => $id, 'version' => $match->version, 'contentHash' => $match->contentHash];
+    if ($rival === null) {
+        changeList(store('/waiting.json'), static function (array &$waiting) use ($id, $match): void {
+            $waiting[] = ['id' => $id, 'at' => time(), 'open' => $match->open, 'version' => $match->version, 'contentHash' => $match->contentHash, 'build' => $match->build];
         });
     }
     replyThen(
@@ -400,12 +481,13 @@ function enter($handle, object $match, string $id, string $player, object $entry
     noteMatch($player, $id);
 }
 
-/** Nobody has to be there: takes the oldest match that waits for anyone, on the same build. */
+/** Nobody has to be there: takes the oldest match that waits for anyone, on the same version and content. */
 function findMatch(object $body, string $player): never {
     $entry = cleanSeat($body->seat ?? null, 'b');
-    $found = changeList(store('/open.json'), static function (array &$waiting) use ($body, $player, $entry): ?array {
-        foreach ($waiting as $i => ['id' => $id, 'version' => $version, 'contentHash' => $hash]) {
-            if ($version !== ($body->version ?? null) || $hash !== ($body->contentHash ?? null)) continue;
+    if (!hasRoom($player)) refuse('too-many');
+    $found = changeList(store('/waiting.json'), static function (array &$waiting) use ($body, $player, $entry): ?array {
+        foreach ($waiting as $i => ['id' => $id, 'open' => $open, 'version' => $version, 'contentHash' => $hash, 'build' => $build]) {
+            if (!$open || $version !== ($body->version ?? null) || $hash !== ($body->contentHash ?? null) || $build !== ($body->build ?? $build)) continue;
             $handle = @fopen(matchFile($id), 'r+');
             $match = $handle && flock($handle, LOCK_EX) ? json_decode(stream_get_contents($handle)) : null;
             if ($match && $match->open && $match->owners[0] === $player) continue;
@@ -430,6 +512,7 @@ function renameSeat(object $known, object $fresh): bool {
 }
 
 function joinMatch(object $body, string $player): never {
+    if (!in_array($body->id ?? null, matchesOf($player), true) && !hasRoom($player)) refuse('too-many');
     [$handle, $match] = openMatch($body->id ?? null);
     $seat = seatNamed($match, $body->token ?? null);
     $fresh = cleanSeat($body->seat ?? null, $seat === 0 ? 'a' : 'b');
@@ -451,12 +534,28 @@ function joinMatch(object $body, string $player): never {
 function append(object $match, int $seat, int $from, array $messages): bool {
     $known = count($match->log[$seat]);
     if ($from < 0 || $from > $known) refuse('stale');
+    $mine = endedRound($match->log[$seat]);
+    $theirs = endedRound($match->log[1 - $seat]);
     foreach ($messages as $i => $message) {
         if (!in_array($message->type ?? null, KINDS, true) || !is_int($message->round ?? null)) refuse('bad-request');
-        if ($from + $i >= $known) $match->log[$seat][] = $message;
-        elseif ($match->log[$seat][$from + $i] != $message) refuse('stale');
+        if ($from + $i < $known) {
+            if ($match->log[$seat][$from + $i] != $message) refuse('stale');
+            continue;
+        }
+        if (!isInTurn($message, $mine, $theirs)) refuse('bad-request');
+        $match->log[$seat][] = $message;
+        $mine = max($mine, endOf($message));
     }
     return count($match->log[$seat]) > $known;
+}
+
+/** A player only ever plays the round after the last one both have finished: nobody gets ahead, or changes a round already seen. */
+function isInTurn(object $message, int $mine, int $theirs): bool {
+    return match ($message->type) {
+        'action', 'undo' => $mine <= $theirs && $message->round === $mine + 1,
+        'battleEnd' => $message->round >= 1 && $message->round <= min($mine, $theirs),
+        default => $message->round === 0,
+    };
 }
 
 /** A game chat message, or null: short text or a picture picked from its list. */
@@ -496,7 +595,7 @@ function syncMatch(object $body, string $player): never {
     $answer['chat'] = array_values(array_filter($match->chat, static fn($line) => $line->seq > $heard));
     if (!empty($body->full)) {
         $answer['mine'] = $match->log[$seat];
-        foreach (['contentHash', 'seed', 'settings', 'roster'] as $field) $answer[$field] = $match->$field;
+        foreach (['contentHash', 'build', 'seed', 'settings', 'roster'] as $field) $answer[$field] = $match->$field;
     }
     fclose($handle);
     replyThen($answer, static fn() => $waited && isAwaited($match, 1 - $seat) && alertSeat($body->id, $match, 1 - $seat));
@@ -521,6 +620,7 @@ function rivalId(object $match, int $seat): ?string {
 
 function listMatches(string $player): never {
     $found = [];
+    foreach (['of', 'alerts'] as $folder) keepFresh("/$folder/$player.json");
     foreach (matchesOf($player) as $id) {
         $match = readShared(matchFile($id));
         $seat = $match ? array_search($player, $match->owners, true) : false;

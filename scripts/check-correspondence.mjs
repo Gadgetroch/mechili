@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -36,9 +36,9 @@ const player = (name) => {
     const key = randomBytes(32).toString('hex');
     return { key, name, ask: (action, body = {}) => post(action, { key, ...body }) };
 };
-const build = { version: 1, contentHash: 'h' };
+const build = { version: 1, contentHash: 'c0', build: 'b0' };
 const start = async (who, more = {}) => {
-    rmSync(join(box, 'created.json'), { force: true }); // the pause between two matches has its own check
+    rmSync(join(box, 'quota.json'), { force: true }); // the limits per address have their own check
     return who.ask('create', { ...build, seed: 5, settings: { a: [], b: {} }, seat: { name: who.name }, ...more });
 };
 const enter = (who, id, token, more = {}) => who.ask('join', { id, token, seat: { name: who.name, ...more } });
@@ -93,6 +93,26 @@ const checks = {
         await bobs({ from: 3, messages: [quit] });
         assert.equal((await alices({})).over, true);
     },
+    async 'nobody gets ahead of the other to see their moves'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const { id, token, invite } = await start(bob);
+        const bobs = (from, ...messages) => bob.ask('sync', { id, token, from, messages });
+        const alices = (from, ...messages) => alice.ask('sync', { id, token: invite, from, messages });
+        await enter(alice, id, invite);
+        await bobs(0, pick);
+        assert.equal((await bobs(1, buy)).error, 'bad-request', 'round 1 waits for both commanders');
+        await alices(0, pick);
+        await alices(1, buy, finish(1));
+        for (const round of [99999, 2, 0, -1]) assert.equal((await bobs(1, finish(round))).error, 'bad-request', `a made-up end of round ${round}`);
+        assert.equal((await bobs(1, finish(1), finish(2), finish(3))).error, 'bad-request', 'nor two rounds ahead');
+        assert.equal((await bobs(1, { type: 'battleEnd', round: 1 })).error, 'bad-request', 'nor a battle that was not fought');
+        const { theirs, count } = await bob.ask('sync', { id, token });
+        assert.deepEqual([theirs, count], [[pick], 1], 'nothing seen, nothing kept');
+        await bobs(1, finish(1));
+        assert.equal((await bobs(2, { ...buy, round: 1 })).error, 'bad-request', 'a round already seen stays as it was');
+        assert.equal((await bobs(2, { type: 'battleEnd', round: 1 }, { ...buy, round: 2 }, finish(2))).count, 5);
+        assert.equal((await bobs(5, { ...buy, round: 3 })).error, 'bad-request', 'round 3 waits for Alice');
+    },
     async 'nobody plays in the place of somebody else'() {
         const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Bob')];
         const { id, token, invite } = await start(bob);
@@ -128,12 +148,13 @@ const checks = {
     },
     async 'an open match waits for anyone, taken once'() {
         const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Carol')];
-        const seek = (who, more = {}) => who.ask('find', { ...build, seat: { name: who.name }, ...more });
+        const seek = (who, more = {}) => who.ask('find', { ...build, build: undefined, seat: { name: who.name }, ...more });
         assert.equal((await seek(alice)).error, 'none');
         const { id, token } = await start(bob, { open: true });
         await bob.ask('sync', { id, token, from: 0, messages: [pick] });
         assert.equal((await seek(bob)).error, 'none', 'not against oneself');
-        assert.equal((await seek(alice, { version: 2 })).error, 'none', 'only the same build');
+        assert.equal((await seek(alice, { version: 2 })).error, 'none', 'only the same version');
+        assert.equal((await seek(alice, { build: 'b1' })).error, 'none', 'the desktop app has only its own build');
         const both = await Promise.all([seek(alice), seek(carol)]);
         assert.deepEqual(both.map((one) => one.id ?? one.error).sort(), [id, 'none'].sort());
         const [match] = (await bob.ask('list')).matches;
@@ -215,6 +236,35 @@ const checks = {
         await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
         assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'the battle is on');
         assert.equal((await alice.ask('reopen', { id, token: invite })).error, 'too-late');
+    },
+    async 'nobody fills the server, and what is unused goes'() {
+        const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Carol')];
+        const big = 'x'.repeat(30_000);
+        assert.equal((await start(bob, { settings: { big } })).error, 'too-big');
+        assert.equal((await start(bob, { seat: { name: 'Bob', loadout: [big] } })).error, 'too-big');
+        assert.equal((await start(bob, { build: '../x' })).error, 'bad-request');
+        rmSync(join(box, 'quota.json'), { force: true });
+        const codes = [];
+        for (let i = 0; i < 21; i++) codes.push(await bob.ask('linkCode'));
+        assert.deepEqual([codes[19].ok, codes[20].error], [true, 'full']);
+        assert.equal((await alice.ask('linkDevice', { code: codes[18].code })).error, 'bad-code', 'only the last code shown works');
+        assert.equal((await carol.ask('alertOn', browser('carol').subscription)).error, 'full', 'nor by inventing players');
+        const made = [];
+        for (let i = 0; i < 20; i++) made.push(await start(bob));
+        assert.equal((await start(bob)).error, 'too-many');
+        const [alices, open] = [await start(alice), await start(carol, { open: true })];
+        assert.equal((await enter(bob, alices.id, alices.invite)).error, 'too-many', 'entering counts too');
+        assert.equal((await bob.ask('find', { ...build, seat: { name: 'Bob' } })).error, 'too-many');
+        assert.equal((await enter(bob, made[0].id, made[0].token)).ok, true, 'the matches they have stay open');
+        const waiting = JSON.parse(readFileSync(join(box, 'waiting.json'), 'utf8'));
+        writeFileSync(join(box, 'waiting.json'), JSON.stringify(waiting.map((one) => (one.id === open.id ? { ...one, at: 0 } : one))));
+        const old = new Date(Date.now() - 100 * 24 * 3600_000);
+        utimesSync(join(box, 'matches', `${made[1].id}.json`), old, old);
+        rmSync(join(box, 'tidied'), { force: true });
+        await start(alice);
+        const left = (await bob.ask('list')).matches.map((m) => m.id);
+        assert.ok(left.includes(made[0].id) && !left.includes(made[1].id), 'ninety days without a move');
+        assert.deepEqual((await carol.ask('list')).matches, [], 'nobody came');
     },
     async 'names, chat and limits'() {
         const [bob, alice] = [player('Bob'), player('Alice')];

@@ -20,6 +20,9 @@ to prevent exactly that.
 | `src/game/cards.ts` / `items.ts` / `tech.ts` | specialist cards, round cards, pack runes (`items.ts`), per-type talents (`tech.ts`) |
 | `src/game/ai.ts` | the built-in opponent — dispatches actions like any player |
 | `src/game/net.ts` | PeerJS sessions, matchmaking endpoints, wire protocol, resume markers |
+| `src/game/asyncMatch.ts` | correspondence matches: a `GuestSession` that answers in the host's place (see below) |
+| `src/game/playerKey.ts` / `builds.ts` / `battleMemory.ts` / `turnLog.ts` | for those matches: device secret, older builds still online, kept battle outcomes, a turn in words |
+| `src/ui/asyncPanel.ts` / `turnWindow.ts` / `turnCount.ts` / `turnAlerts.ts` | their windows, the count in the tab's title, notifications |
 | `src/game/colors.ts` | canonical side colors (host blue, guest red, on both screens) |
 | `src/ui/hud.ts` | the whole in-match UI (DOM overlay), incl. combat chat |
 | `src/theme.ts` | every color and all CSS |
@@ -112,6 +115,25 @@ clients:
 
 `GAME_VERSION` gates all of this: bump it on ANY change to game logic,
 hydration behavior, or the wire format.
+
+## Correspondence matches
+
+Two players, never online at the same time (`?async=<id>.<token>`). There is no
+host: `AsyncSession` in `asyncMatch.ts` looks like a guest's link to the game and
+plays the referee locally. The game itself does not know the difference, except
+for `GuestSession.hostless`: no resume marker, since nobody can be called back.
+
+- `backend/correspondence.php` only stores moves, and hides a round until both
+  sides have finished it. A side only ever plays the round after the last one both
+  finished (`isInTurn`), so nobody can get ahead to look. It never runs the simulation: each browser replays the
+  same log, so every determinism rule above applies unchanged.
+- A seat belongs to a device secret (`playerKey.ts`), never to a name. The server
+  keeps only its SHA-256.
+- A match keeps the build it was started with: `BUILD_ID` covers the content and
+  the code in `src/`, so it changes even when `GAME_VERSION` does not. After an
+  update the match is finished in its own build, `play-<version>-<build>.html`,
+  which the deploy leaves online with its assets (`builds.ts`).
+- `npm run check:correspondence` tests the backend on a local PHP server.
 
 ## Match telemetry
 
