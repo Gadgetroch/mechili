@@ -245,9 +245,9 @@ export class UnitInstanceRenderer {
             _color.setRGB(1, 1, 1);
         }
 
-        // a tower's fall weakens a whole army for seconds: it has to stay readable, so the colour
-        // is a red cast over the unit's own skin (the glow below pulses), not a near-black dye
-        if (tint === 'debuff') _color.setRGB(1.15, 0.72, 0.78);
+        // a tower's fall weakens a whole army for seconds: every unit keeps its own colours, only
+        // duller — the red glow below pulses and tells it
+        if (tint === 'debuff') _color.setRGB(0.84, 0.815, 0.81);
 
         // Level hue and battle FX share one per-instance colour, so the FX
         // multiplies the veterancy tint rather than erasing it.
@@ -273,8 +273,8 @@ export class UnitInstanceRenderer {
             const k = 0.12 + 0.5 * (0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE));
             _glow.setHex(ESCORT_COLOR).multiplyScalar(k);
         } else if (tint === 'debuff') {
-            const k = 0.03 + 0.07 * (0.5 + 0.5 * Math.sin(timeSeconds * 7));
-            _glow.setRGB(1.0 * k, 0.12 * k, 0.3 * k);
+            const k = 0.005 + 0.045 * (0.5 + 0.5 * Math.sin(timeSeconds * 5));
+            _glow.setRGB(1.0 * k, 0.08 * k, 0.1 * k);
         } else {
             _glow.setRGB(0, 0, 0);
         }
@@ -623,11 +623,14 @@ function attachInstanceGlow(mesh: InstancedMesh, material: MeshStandardMaterial,
             'varying vec3 vInstanceGlow;\n' +
             shader.fragmentShader.replace(
                 '#include <emissivemap_fragment>',
-                '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vInstanceGlow;',
+                // mostly along the outline: flat over the whole body it would paint over cloth, steel and skin
+                `#include <emissivemap_fragment>
+	float glowRim = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+	totalEmissiveRadiance += vInstanceGlow * ( 0.3 + 2.2 * glowRim * glowRim );`,
             );
     };
     material.customProgramCacheKey = function () {
-        return (prevKey ? prevKey.call(this) : '') + '|iglow';
+        return (prevKey ? prevKey.call(this) : '') + '|iglow2';
     };
     material.needsUpdate = true;
 }

@@ -53,8 +53,8 @@ const RAMP_GLSL = /* glsl */ `
         vec3 c2 = vec3(1.0, 0.68, 0.12);
         // from here on the ground fire's reds (map.ts FIRE_PATCHES_GLSL), so a stream turns into it
         vec3 c3 = vec3(1.0, 0.32, 0.025);
-        vec3 c4 = vec3(0.94, 0.13, 0.005);
-        vec3 c5 = vec3(0.42, 0.03, 0.002);
+        vec3 c4 = vec3(0.86, 0.19, 0.02);
+        vec3 c5 = vec3(0.26, 0.055, 0.015);
         vec3 c6 = vec3(0.07, 0.05, 0.04);
         if (h < 0.15) return mix(c0, c1, h / 0.15);
         if (h < 0.33) return mix(c1, c2, (h - 0.15) / 0.18);
@@ -209,6 +209,9 @@ class PuffLayer {
                     uniform float uLight;
                     void main() {
                         float t = sprite(vColor.z);
+                        // a cooling puff is eaten away from its thin parts: ragged tongues, not a soft red ball
+                        float eaten = 0.42 * smoothstep(0.3, 0.8, vColor.x);
+                        t = smoothstep(eaten, eaten + mix(1.0, 0.4, smoothstep(0.3, 0.7, vColor.x)), t);
                         if (t < 0.01) discard;
                         // hotter in the middle of the puff, cooler at its rim
                         float h = clamp(vColor.x + (1.0 - t) * ${EDGE_COOL.toFixed(3)}, 0.0, 1.0);
