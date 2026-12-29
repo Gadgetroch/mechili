@@ -680,6 +680,8 @@ export class Hud {
     /** hover tip for forge spells on specialist / round cards */
     private readonly cardSpellTips = new CardSpellTips();
     private unregisterHoverClear: (() => void) | null = null;
+    /** the chat's listeners outside this HUD: left there, they keep the whole match in memory */
+    private detachChat: (() => void) | null = null;
     /** item ids currently in the selected Stronghold forge (for slot hover preview) */
     private lastForgeOvenIds: string[] = [];
     /** the oven holds a complete recipe — see syncForgeSlotHoverPreview */
@@ -2103,8 +2105,7 @@ export class Hud {
         };
         document.addEventListener('pointerdown', onDocPointer);
 
-        // "show combat chat" hides the whole thing, live; the listener
-        // detaches itself once this HUD is torn down
+        // "show combat chat" hides the whole thing, live
         const applyVisibility = () => {
             const show = prefs().combatChat;
             bar.el.style.display = show ? '' : 'none';
@@ -2113,13 +2114,12 @@ export class Hud {
             this.phoneBar.classList.toggle('has-chat', show);
         };
         applyVisibility();
-        const off = onPrefsChange(() => {
-            if (!bar.el.isConnected) {
-                off();
-                return;
-            }
-            applyVisibility();
-        });
+        const offPrefs = onPrefsChange(applyVisibility);
+        this.detachChat = () => {
+            offPrefs();
+            bar.dispose();
+            document.removeEventListener('pointerdown', onDocPointer);
+        };
     }
 
     /** shows a chat item: bubble at the sender's fighter card + floating line */
@@ -6624,6 +6624,8 @@ export class Hud {
         window.removeEventListener('resize', this.onShopResize);
         this.unregisterHoverClear?.();
         this.unregisterHoverClear = null;
+        this.detachChat?.();
+        this.detachChat = null;
         this.clearTutorialHighlight();
         this.hideMatchOverlays();
         this.clearInvDragListeners();
