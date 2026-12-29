@@ -267,6 +267,12 @@
     "presetCustom": "Niestandardowe",
     "presetOff": "Wyłączony",
     "advanced": "Ustawienia zaawansowane",
+    "group": {
+      "picture": "Obraz",
+      "world": "Świat",
+      "battle": "Bitwa",
+      "interface": "Interfejs"
+    },
     "scenery": "Sceneria",
     "sceneryHint": "szczegóły świata i pogoda",
     "groundEffects": "Efekty przyziemne",

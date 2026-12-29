@@ -267,6 +267,12 @@
     "presetCustom": "Προσαρμοσμένο",
     "presetOff": "Ανενεργό",
     "advanced": "Προχωρημένες ρυθμίσεις",
+    "group": {
+      "picture": "Εικόνα",
+      "world": "Κόσμος",
+      "battle": "Μάχη",
+      "interface": "Διεπαφή"
+    },
     "scenery": "Σκηνικό",
     "sceneryHint": "λεπτομέρεια κόσμου & καιρός",
     "groundEffects": "Εφέ εδάφους",
