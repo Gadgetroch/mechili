@@ -284,7 +284,7 @@
     "buildingDamage": "Bygningsskader",
     "buildingDamageHint": "huller og sammenstyrtning",
     "resolution": "Maks. opløsning",
-    "resNative": "Native",
+    "resNative": "Oprindelig",
     "uiSize": "Brugergrænsefladestørrelse",
     "uiNormal": "100% (normal)",
     "uiHint": "Kun menuer og HUD",

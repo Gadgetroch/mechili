@@ -1,6 +1,6 @@
 {
   "legs": {
-    "name": "Fleet Feet",
+    "name": "Fürge lábak",
     "description": "+35% mozgási sebesség."
   },
   "barrel": {
@@ -48,7 +48,7 @@
     "description": "Megháromszorozza a loccsanás sugarát (loccsanást biztosít az effektus nélküli egységeknek is)."
   },
   "skyBind": {
-    "name": "Sky Bind",
+    "name": "Égi kötés",
     "description": "Légi és szárazföldi egységeket is támadhat."
   },
   "skyLift": {

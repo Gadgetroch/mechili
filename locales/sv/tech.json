@@ -1,6 +1,6 @@
 {
   "legs": {
-    "name": "Fleet Feet",
+    "name": "Lätta fötter",
     "description": "+35% rörelsehastighet."
   },
   "barrel": {
@@ -48,11 +48,11 @@
     "description": "Tredubblar stänkradien (ger stänk till enheter utan den)."
   },
   "skyBind": {
-    "name": "Sky Bind",
+    "name": "Himmelsband",
     "description": "Kan attackera mark- och luftförband."
   },
   "skyLift": {
-    "name": "Sky Lift",
+    "name": "Himmelslyft",
     "description": "Lyfter denna enhet upp i luften (stridsflygplan)."
   },
   "spiderMother": {

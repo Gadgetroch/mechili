@@ -1,6 +1,6 @@
 {
   "legs": {
-    "name": "Fleet Feet",
+    "name": "Kevyet jalat",
     "description": "+35% liikenopeutta."
   },
   "barrel": {
@@ -48,7 +48,7 @@
     "description": "Kolminkertaistaa roiskussäteen (antaa roiskumisvoiman yksiköille, joilla sitä ei ole)."
   },
   "skyBind": {
-    "name": "Sky Bind",
+    "name": "Taivasside",
     "description": "Voi hyökätä maa- ja ilmayksiköitä vastaan."
   },
   "skyLift": {

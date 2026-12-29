@@ -1,6 +1,6 @@
 {
   "legs": {
-    "name": "Flåteføtter",
+    "name": "Lette føtter",
     "description": "+35% bevegelseshastighet."
   },
   "barrel": {
@@ -48,11 +48,11 @@
     "description": "Tredobler splash-radiusen (gir splash til enheter uten den)."
   },
   "skyBind": {
-    "name": "Sky Bind",
+    "name": "Himmelbånd",
     "description": "Kan angripe bakke- og luftenheter."
   },
   "skyLift": {
-    "name": "Sky Lift",
+    "name": "Himmelløft",
     "description": "Løfter denne enheten opp i luften (kampflyger)."
   },
   "spiderMother": {

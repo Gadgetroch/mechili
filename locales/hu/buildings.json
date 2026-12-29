@@ -12,7 +12,7 @@
     "description": "Állandó, seregszintű sebzésnövelés. Első szint +{{attackPct}}%; a szinteket sorrendben vásárold meg (ára {{costs}})."
   },
   "hp_boost": {
-    "name": "HP Boost",
+    "name": "HP-növelés",
     "description": "Állandó, seregszintű HP-növelés. Első szint +{{hpPct}}%; a szinteket sorrendben vásárold meg (ára {{costs}})."
   },
   "range_boost": {

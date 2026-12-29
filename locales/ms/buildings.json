@@ -12,7 +12,7 @@
     "description": "Peningkatan kerosakan kekal seluruh tentera. Peringkat pertama +{{attackPct}}%; beli peringkat mengikut susunan (kos {{costs}})."
   },
   "hp_boost": {
-    "name": "HP Boost",
+    "name": "Penggalak HP",
     "description": "Peningkatan HP kekal seluruh tentera. Peringkat pertama +{{hpPct}}%; beli peringkat mengikut susunan (kos {{costs}})."
   },
   "range_boost": {

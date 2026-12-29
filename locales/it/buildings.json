@@ -12,7 +12,7 @@
     "description": "Aumento permanente dei danni per tutto l'esercito. Primo livello +{{attackPct}}%; acquista i livelli in ordine (costo {{costs}})."
   },
   "hp_boost": {
-    "name": "HP Boost",
+    "name": "Potenziamento HP",
     "description": "Aumento permanente dei Punti Vita per tutto l'esercito. Primo livello +{{hpPct}}%; acquista i livelli in ordine (costo {{costs}})."
   },
   "range_boost": {

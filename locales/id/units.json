@@ -3,10 +3,10 @@
     "name": "Garrison Archer"
   },
   "hordeWebweaver": {
-    "name": "Webweaver"
+    "name": "Penenun Jaring"
   },
   "hordeBrutSpawn": {
-    "name": "Black Brood"
+    "name": "Induk Hitam"
   },
   "hordeSpinne": {
     "name": "Laba-laba Hitam"
@@ -63,13 +63,13 @@
     "name": "Tenda"
   },
   "hordeZombie": {
-    "name": "Black Brood"
+    "name": "Induk Hitam"
   },
   "goblin": {
     "name": "Goblin"
   },
   "swordsman": {
-    "name": "Swordsman"
+    "name": "Pendekar Pedang"
   },
   "hammerer": {
     "name": "Pemukul Palu"

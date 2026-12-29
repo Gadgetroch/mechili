@@ -12,7 +12,7 @@
     "description": "Creștere permanentă a daunelor la nivelul întregii armate. Primul nivel +{{attackPct}}%; cumpără niveluri în ordine (costă {{costs}})."
   },
   "hp_boost": {
-    "name": "HP Boost",
+    "name": "Spor de HP",
     "description": "Creștere permanentă a HP-ului la nivelul întregii armate. Primul nivel +{{hpPct}}%; cumpără nivelurile în ordine (costă {{costs}})."
   },
   "range_boost": {
