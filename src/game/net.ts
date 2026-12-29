@@ -295,6 +295,11 @@ export function statsUrl(): string {
     return new URL('stats.php', matchUrl()).href;
 }
 
+/** matches played without being online together — correspondence.php next to matchmaking.php */
+export function correspondenceUrl(): string {
+    return new URL('correspondence.php', matchUrl()).href;
+}
+
 /** open-track profiles / soft MMR — player.php next to matchmaking.php */
 export function playerUrl(): string {
     return new URL('player.php', matchUrl()).href;
@@ -1675,6 +1680,10 @@ export class StarHub implements HostHub {
 
 /** What `Game` needs from a star guest connection during actual play. */
 export interface GuestSession {
+    /** a correspondence match: there is no live host to call back after a reload */
+    readonly hostless?: boolean;
+    /** the AI seats this client plays, there being no live host to do it */
+    readonly aiSeats?: readonly SeatId[];
     onClose: (() => void) | null;
     attach(handler: (msg: NetMessage) => void): void;
     send(msg: NetMessage): void;

@@ -8,3 +8,5 @@ declare const __GIT_BRANCH__: string;
 declare const __STEAM_APP_ID__: number;
 /** Injected by Vite: SHA-256 of every asset the game loads (plan §17.6) */
 declare const __CONTENT_HASH__: string;
+/** Injected by Vite: SHA-256 of that content plus the code in src/ */
+declare const __BUILD_ID__: string;

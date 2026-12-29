@@ -1,0 +1,433 @@
+// Checks backend/correspondence.php on a local PHP server: npm run check:correspondence (needs php).
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const box = mkdtempSync(join(tmpdir(), 'correspondence-'));
+const port = 8700 + (process.pid % 200);
+// no notification leaves this machine: PHP's https is replaced by a file of what would have been sent
+const sentFile = join(box, 'sent.txt');
+writeFileSync(join(box, 'fake-push.php'), `<?php
+class FakePush implements ArrayAccess {
+    public $context;
+    private string $status = 'HTTP/1.1 201 Created';
+    function stream_open($url, $mode, $options, &$opened) {
+        if (str_contains($url, '/gone')) $this->status = 'HTTP/1.1 410 Gone';
+        file_put_contents(getenv('SENT_FILE'), json_encode(['url' => $url, 'body' => base64_encode(stream_context_get_options($this->context)['http']['content'])]) . "\\n", FILE_APPEND | LOCK_EX);
+        return true;
+    }
+    function stream_read($count) { return ''; }
+    function stream_eof() { return true; }
+    function stream_stat() { return []; }
+    function offsetExists(mixed $at): bool { return $at === 0; }
+    function offsetGet(mixed $at): mixed { return $this->status; }
+    function offsetSet(mixed $at, mixed $value): void {}
+    function offsetUnset(mixed $at): void {}
+}
+stream_wrapper_unregister('https');
+stream_wrapper_register('https', 'FakePush');
+`);
+const php = spawn('php', ['-d', `auto_prepend_file=${join(box, 'fake-push.php')}`, '-S', `127.0.0.1:${port}`, '-t', join(import.meta.dirname, '../backend')], { stdio: 'ignore', env: { ...process.env, CORRESPONDENCE_DIR: box, SENT_FILE: sentFile, PHP_CLI_SERVER_WORKERS: '4' } });
+const post = async (action, body) => (await fetch(`http://127.0.0.1:${port}/correspondence.php?action=${action}`, { method: 'POST', body: JSON.stringify(body) })).json();
+const player = (name) => {
+    const key = randomBytes(32).toString('hex');
+    const ask = async (action, body = {}) => {
+        if (action === 'sync') return sync(key, body);
+        const answer = await post(action, { key, ...body });
+        for (const { token, seat } of (action === 'list' && answer.matches) || []) seatOf.set(token, seat);
+        return answer;
+    };
+    return { key, name, ask };
+};
+/** the seat of each token handed out */
+const seatOf = new Map();
+/** 1v1 in short: `from` and `messages` are this seat's, `have` counts the other's; the answer gives `mine` and `theirs` */
+const sync = async (key, { from, messages, have = 0, ...body }) => {
+    const seat = seatOf.get(body.token) ?? 0;
+    const answer = await post('sync', { key, sent: messages ? { [seat]: { from, messages } } : {}, have: seat === 0 ? [0, have] : [have, 0], rev: [0, 0], ...body });
+    return answer.ok ? { ...answer, mine: answer.news[seat], count: answer.news[seat].length, theirs: answer.news[1 - seat] } : answer;
+};
+const duel = (kind) => [{ side: 'a', kind: 'me' }, { side: 'b', kind }];
+const build = { version: 1, contentHash: 'c0', build: 'b0' };
+const start = async (who, more = {}) => {
+    rmSync(join(box, 'quota.json'), { force: true }); // the limits per address have their own check
+    const made = await who.ask('create', { ...build, seed: 5, settings: { a: [], b: {} }, seats: duel('friend'), seat: { name: who.name }, ...more });
+    if (!made.ok) return made;
+    for (const { seat, token } of made.invites) seatOf.set(token, seat);
+    return { ...made, invite: made.invites[0]?.token };
+};
+const enter = (who, id, token, more = {}) => who.ask('join', { id, token, seat: { name: who.name, ...more } });
+/** a browser that asked for notifications, and what reached it (RFC 8291, decrypted as the browser does) */
+const browser = (name) => {
+    const mine = createECDH('prime256v1');
+    const p256dh = mine.generateKeys();
+    const auth = randomBytes(16);
+    const endpoint = `https://fcm.googleapis.com/fcm/send/${name}`;
+    const open = (sealed) => {
+        const [salt, theirs] = [sealed.subarray(0, 16), sealed.subarray(21, 86)];
+        const secret = hkdfSync('sha256', mine.computeSecret(theirs), auth, Buffer.concat([Buffer.from('WebPush: info\0'), p256dh, theirs]), 32);
+        const part = (label, size) => Buffer.from(hkdfSync('sha256', Buffer.from(secret), salt, `Content-Encoding: ${label}\0`, size));
+        const box = createDecipheriv('aes-128-gcm', part('aes128gcm', 16), part('nonce', 12));
+        box.setAuthTag(sealed.subarray(-16));
+        const text = Buffer.concat([box.update(sealed.subarray(86, -16)), box.final()]);
+        return JSON.parse(text.subarray(0, text.lastIndexOf(2)).toString());
+    };
+    return {
+        subscription: { endpoint, keys: { p256dh: p256dh.toString('base64url'), auth: auth.toString('base64url') }, texts: { title: 'Your turn', commander: 'Commander, {{name}}', round: 'Round {{round}}, {{name}}' } },
+        async received(count) {
+            const all = () => (existsSync(sentFile) ? readFileSync(sentFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []).filter((one) => one.url === endpoint);
+            for (let i = 0; i < 20 && all().length < count; i++) await new Promise((done) => setTimeout(done, 50));
+            return all().map((one) => open(Buffer.from(one.body, 'base64')));
+        },
+    };
+};
+const four = (...kinds) => kinds.map((kind, at) => ({ side: at < 2 ? 'a' : 'b', kind, ...(kind === 'ai' ? { name: 'Foe', aiDifficulty: 'hard' } : {}) }));
+const pick = { type: 'action', round: 0, action: { kind: 'chooseCard' } };
+const buy = { type: 'action', round: 1, action: { kind: 'buy', anchor: { x: 1.5 } } };
+const finish = (round) => ({ type: 'action', round, action: { kind: 'endDeployment' } });
+const quit = { type: 'quit', round: 0 };
+
+const checks = {
+    async 'a match is played, moves hidden until both have finished'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const { id, token, invite } = await start(bob);
+        const bobs = (more) => bob.ask('sync', { id, token, ...more });
+        const alices = (more) => alice.ask('sync', { id, token: invite, ...more });
+        assert.equal((await enter(alice, id, invite)).ok, true);
+        assert.deepEqual((await bobs({ full: true })).settings, { a: [], b: {} });
+        assert.equal((await bobs({ from: 0, messages: [pick] })).myTurn, false);
+        assert.deepEqual((await alices({})).theirs, []);
+        assert.equal((await alices({ from: 0, messages: [pick] })).theirs.length, 1);
+        assert.equal((await bobs({ from: 1, messages: [buy, finish(1)] })).count, 3);
+        assert.equal((await bobs({ from: 1, messages: [buy, finish(1)] })).count, 3, 'a repeated send counts once');
+        assert.equal((await bobs({ from: 1, messages: [finish(1)] })).error, 'stale');
+        assert.equal((await bobs({ from: 9, messages: [finish(1)] })).error, 'stale');
+        assert.equal((await bobs({ from: 3, messages: [{ type: 'x', round: 1 }] })).error, 'bad-request');
+        assert.equal((await alices({})).theirs.length, 1);
+        const seen = await alices({ have: 1, from: 1, messages: [finish(1)] });
+        assert.deepEqual([seen.theirs.length, seen.round], [2, 2]);
+        await bobs({ from: 3, messages: [quit] });
+        assert.equal((await alices({})).over, true);
+    },
+    async 'nobody gets ahead of the other to see their moves'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const { id, token, invite } = await start(bob);
+        const bobs = (from, ...messages) => bob.ask('sync', { id, token, from, messages });
+        const alices = (from, ...messages) => alice.ask('sync', { id, token: invite, from, messages });
+        await enter(alice, id, invite);
+        await bobs(0, pick);
+        assert.equal((await bobs(1, buy)).error, 'bad-request', 'round 1 waits for both commanders');
+        await alices(0, pick);
+        await alices(1, buy, finish(1));
+        for (const round of [99999, 2, 0, -1]) assert.equal((await bobs(1, finish(round))).error, 'bad-request', `a made-up end of round ${round}`);
+        assert.equal((await bobs(1, finish(1), finish(2), finish(3))).error, 'bad-request', 'nor two rounds ahead');
+        assert.equal((await bobs(1, { type: 'battleEnd', round: 1 })).error, 'bad-request', 'nor a battle that was not fought');
+        const { theirs, count } = await bob.ask('sync', { id, token });
+        assert.deepEqual([theirs, count], [[pick], 1], 'nothing seen, nothing kept');
+        await bobs(1, finish(1));
+        assert.equal((await bobs(2, { ...buy, round: 1 })).error, 'bad-request', 'a round already seen stays as it was');
+        assert.equal((await bobs(2, { type: 'battleEnd', round: 1 }, { ...buy, round: 2 }, finish(2))).count, 5);
+        assert.equal((await bobs(5, { ...buy, round: 3 })).error, 'bad-request', 'round 3 waits for Alice');
+    },
+    async 'nobody plays in the place of somebody else'() {
+        const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Bob')];
+        const { id, token, invite } = await start(bob);
+        assert.equal((await thief.ask('sync', { id, token, full: true })).error, 'not-yours', 'same name, copied address');
+        assert.equal((await enter(thief, id, token)).error, 'not-yours');
+        assert.equal((await enter(bob, id, invite)).error, 'own-invite');
+        assert.equal((await enter(alice, id, invite)).ok, true);
+        assert.equal((await enter(thief, id, invite)).error, 'not-yours', 'an invitation works once');
+        assert.equal((await thief.ask('sync', { id, token: invite, from: 0, messages: [quit] })).error, 'not-yours');
+        assert.deepEqual((await thief.ask('list')).matches, []);
+        assert.equal((await post('list', {})).error, 'bad-key');
+        assert.equal((await post('list', { key: 'x'.repeat(64) })).error, 'bad-key');
+        assert.equal((await bob.ask('sync', { id: '../../player', token })).error, 'unknown');
+        const [match] = (await bob.ask('list')).matches;
+        assert.deepEqual([match.opponent, match.invites], ['Alice', []]);
+        const answers = JSON.stringify([await bob.ask('sync', { id, token, full: true }), await bob.ask('list')]);
+        const kept = readdirSync(box, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => one.name + readFileSync(join(one.parentPath, one.name), 'utf8')).join();
+        for (const { key } of [bob, alice, thief]) assert.ok(!kept.includes(key), 'a secret is never stored');
+        assert.ok(!answers.includes('owners') && !answers.includes(invite), 'nor is the other seat handed out');
+    },
+    async 'a second device, with a code that works once'() {
+        const [bob, phone, thief] = [player('Bob'), player('Phone'), player('Thief')];
+        const { id, token } = await start(bob);
+        const own = await start(phone);
+        const { code } = await bob.ask('linkCode');
+        assert.match(code, /^([A-Z2-9]{4}-){2}[A-Z2-9]{4}$/);
+        assert.equal((await phone.ask('linkDevice', { code: 'AAAA-AAAA-AAAA' })).error, 'bad-code');
+        assert.equal((await phone.ask('linkDevice', { code: code.toLowerCase() })).ok, true);
+        assert.equal((await thief.ask('linkDevice', { code })).error, 'bad-code');
+        assert.equal((await phone.ask('sync', { id, token })).ok, true);
+        assert.deepEqual((await bob.ask('list')).matches.map((m) => m.id).sort(), [id, own.id].sort(), 'the phone brought its own match');
+        assert.equal((await bob.ask('sync', { id: own.id, token: own.token })).ok, true);
+    },
+    async 'an open match waits for anyone, taken once'() {
+        const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Carol')];
+        const seek = (who, more = {}) => who.ask('find', { ...build, build: undefined, seat: { name: who.name }, ...more });
+        assert.equal((await seek(alice)).error, 'none');
+        const { id, token } = await start(bob, { seats: duel('anyone') });
+        await bob.ask('sync', { id, token, from: 0, messages: [pick] });
+        assert.equal((await seek(bob)).error, 'none', 'not against oneself');
+        assert.equal((await seek(alice, { version: 2 })).error, 'none', 'only the same version');
+        assert.equal((await seek(alice, { build: 'b1' })).error, 'none', 'the desktop app has only its own build');
+        const both = await Promise.all([seek(alice), seek(carol)]);
+        assert.deepEqual(both.map((one) => one.id ?? one.error).sort(), [id, 'none'].sort());
+        const [match] = (await bob.ask('list')).matches;
+        assert.deepEqual([match.joined, match.seats[1].open], [true, false]);
+        const left = await start(bob, { seats: duel('anyone') });
+        await bob.ask('sync', { id: left.id, token: left.token, from: 0, messages: [quit] });
+        assert.equal((await seek(alice)).error, 'none', 'given up: no longer offered');
+    },
+    async 'a rematch appears at the other player'() {
+        const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Thief')];
+        const { id, token, invite } = await start(bob);
+        assert.equal((await start(bob, { rematch: id })).error, 'unknown', 'nobody there yet');
+        await enter(alice, id, invite, { loadout: ['old'] });
+        await bob.ask('sync', { id, token, from: 0, messages: [quit] });
+        assert.equal((await start(thief, { rematch: id })).error, 'unknown');
+        const again = await start(alice, { rematch: id });
+        const found = (await bob.ask('list')).matches.find((m) => m.id === again.id);
+        assert.equal(found.opponent, 'Alice');
+        assert.equal((await enter(bob, again.id, found.token, { loadout: ['new'] })).ok, true);
+        assert.deepEqual((await bob.ask('sync', { ...found, full: true })).roster[1].loadout, ['new']);
+        assert.equal((await enter(thief, again.id, found.token)).error, 'not-yours');
+    },
+    async "it's your turn: the right player, once, in their own words"() {
+        const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Thief')];
+        const [bobs, alices, gone] = [browser('bob'), browser('alice'), browser('gone')];
+        assert.match((await bob.ask('pushKey')).key, /^[\w-]{87}$/);
+        for (const device of [bobs, gone]) assert.equal((await bob.ask('alertOn', device.subscription)).ok, true);
+        assert.equal((await alice.ask('alertOn', alices.subscription)).ok, true);
+        assert.equal((await thief.ask('alertOn', { ...bobs.subscription, endpoint: 'https://example.com/x' })).error, 'bad-request', 'browser services only');
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        assert.deepEqual(await bobs.received(1), [], 'it was already his turn');
+        await bob.ask('sync', { id, token, from: 0, messages: [pick, buy, finish(1)] });
+        await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
+        const [told, ...more] = await bobs.received(1);
+        assert.deepEqual([told, more], [{ match: id, title: 'Your turn', body: 'Round 2, Alice', link: `./?async=${id}.${token}` }, []]);
+        assert.deepEqual((await alices.received(1)).map((one) => one.body), ['Round 1, Bob'], 'nor is she told of her own turns');
+        assert.equal((await gone.received(1)).length, 1);
+        await new Promise((done) => setTimeout(done, 100));
+        const kept = readdirSync(join(box, 'alerts')).map((name) => readFileSync(join(box, 'alerts', name), 'utf8')).join();
+        assert.ok(!kept.includes('/gone'), 'a browser that is gone is forgotten');
+        await alice.ask('sync', { id, token: invite, from: 2, messages: [quit] });
+        const again = await start(alice, { rematch: id });
+        const [, rematch] = await bobs.received(2);
+        assert.deepEqual([rematch?.match, rematch?.body], [again.id, 'Commander, Alice']);
+        await bob.ask('alertOff', bobs.subscription);
+        await start(alice, { rematch: id });
+        assert.equal((await bobs.received(3)).length, 2, 'turned off');
+    },
+    async 'somebody met before: the same one in every match, and never flooded'() {
+        const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Alice')];
+        const [first, other] = [await start(bob), await start(bob)];
+        await enter(alice, first.id, first.invite);
+        await enter(carol, other.id, other.invite);
+        const more = await start(bob, { rematch: first.id });
+        const rivals = Object.fromEntries((await bob.ask('list')).matches.map((m) => [m.id, m.rival]));
+        assert.ok(rivals[first.id] === rivals[more.id] && rivals[first.id] !== rivals[other.id], 'two players of the same name stay two');
+        assert.notEqual((await alice.ask('list')).matches[0].rival, rivals[first.id], 'it means nothing to anybody else');
+        await start(bob, { rematch: first.id });
+        assert.equal((await start(bob, { rematch: first.id })).error, 'unanswered');
+        const waiting = (await alice.ask('list')).matches.find((m) => m.id === more.id);
+        await alice.ask('sync', { id: more.id, token: waiting.token, from: 0, messages: [pick] });
+        assert.equal((await start(bob, { rematch: first.id })).ok, true, 'one was answered');
+    },
+    async 'a turn is taken back only while nothing of it was seen'() {
+        const [bob, alice, thief] = [player('Bob'), player('Alice'), player('Thief')];
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        await bob.ask('sync', { id, token, from: 0, messages: [pick] });
+        assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'a commander is final');
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        await bob.ask('sync', { id, token, from: 1, messages: [buy, finish(1)] });
+        assert.equal((await thief.ask('reopen', { id, token })).error, 'not-yours');
+        assert.equal((await bob.ask('reopen', { id, token })).ok, true);
+        assert.deepEqual((await bob.ask('sync', { id, token, full: true })).mine, [pick, buy], 'the purchase stays');
+        assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'nothing left to take back');
+        await bob.ask('sync', { id, token, from: 2, messages: [finish(1)] });
+        await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
+        assert.equal((await bob.ask('reopen', { id, token })).error, 'too-late', 'the battle is on');
+        assert.equal((await alice.ask('reopen', { id, token: invite })).error, 'too-late');
+    },
+    async 'nobody fills the server, and what is unused goes'() {
+        const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Carol')];
+        const big = 'x'.repeat(30_000);
+        assert.equal((await start(bob, { settings: { big } })).error, 'too-big');
+        assert.equal((await start(bob, { seat: { name: 'Bob', loadout: [big] } })).error, 'too-big');
+        assert.equal((await start(bob, { build: '../x' })).error, 'bad-request');
+        rmSync(join(box, 'quota.json'), { force: true });
+        const codes = [];
+        for (let i = 0; i < 21; i++) codes.push(await bob.ask('linkCode'));
+        assert.deepEqual([codes[19].ok, codes[20].error], [true, 'full']);
+        assert.equal((await alice.ask('linkDevice', { code: codes[18].code })).error, 'bad-code', 'only the last code shown works');
+        assert.equal((await carol.ask('alertOn', browser('carol').subscription)).error, 'full', 'nor by inventing players');
+        const made = [];
+        for (let i = 0; i < 20; i++) made.push(await start(bob));
+        assert.equal((await start(bob)).error, 'too-many');
+        const [alices, open] = [await start(alice), await start(carol, { seats: duel('anyone') })];
+        assert.equal((await enter(bob, alices.id, alices.invite)).error, 'too-many', 'entering counts too');
+        assert.equal((await bob.ask('find', { ...build, seat: { name: 'Bob' } })).error, 'too-many');
+        assert.equal((await enter(bob, made[0].id, made[0].token)).ok, true, 'the matches they have stay open');
+        const waiting = JSON.parse(readFileSync(join(box, 'waiting.json'), 'utf8'));
+        writeFileSync(join(box, 'waiting.json'), JSON.stringify(waiting.map((one) => (one.id === open.id ? { ...one, at: 0 } : one))));
+        const old = new Date(Date.now() - 100 * 24 * 3600_000);
+        utimesSync(join(box, 'matches', `${made[1].id}.json`), old, old);
+        rmSync(join(box, 'tidied'), { force: true });
+        await start(alice);
+        const left = (await bob.ask('list')).matches.map((m) => m.id);
+        assert.ok(left.includes(made[0].id) && !left.includes(made[1].id), 'ninety days without a move');
+        assert.deepEqual((await carol.ask('list')).matches, [], 'nobody came');
+    },
+    async 'two against two: allies share their plans, the other side sees nothing'() {
+        const [bob, alice, carol, dave] = ['Bob', 'Alice', 'Carol', 'Dave'].map(player);
+        const { id, token, invites } = await start(bob, { seats: four('me', 'friend', 'friend', 'friend') });
+        assert.deepEqual(invites.map(({ seat, side }) => [seat, side]), [[1, 'a'], [2, 'b'], [3, 'b']]);
+        const at = [token, ...invites.map((one) => one.token)];
+        const team = [bob, alice, carol, dave];
+        for (const seat of [1, 2, 3]) assert.equal((await enter(team[seat], id, at[seat])).ok, true);
+        const plays = (seat, from, ...messages) => post('sync', { key: team[seat].key, id, token: at[seat], sent: { [seat]: { from, messages } } });
+        const seen = async (seat) => (await plays(seat, 0)).news.map((log) => log.length);
+        await plays(0, 0, pick);
+        assert.deepEqual([await seen(1), await seen(2)], [[1, 0, 0, 0], [0, 0, 0, 0]]);
+        assert.equal((await plays(2, 0, buy)).error, 'bad-request');
+        for (const seat of [1, 2, 3]) await plays(seat, 0, pick);
+        await plays(0, 1, buy, finish(1));
+        await plays(2, 1, buy, finish(1));
+        await plays(3, 1, finish(1));
+        assert.deepEqual([await seen(1), await seen(2)], [[3, 1, 1, 1], [1, 1, 3, 2]], 'one of the four is missing');
+        const [{ myTurn, opponent, seats, round }] = (await alice.ask('list')).matches;
+        assert.deepEqual([myTurn, opponent, round, seats.map((one) => one.waited)], [true, 'Carol & Dave', 1, [false, true, false, false]]);
+        assert.equal((await post('sync', { key: alice.key, id, token: at[1], sent: { 0: { from: 3, messages: [quit] } } })).error, 'stale', 'only her own seat');
+        await bob.ask('reopen', { id, token });
+        const { news, rev } = await plays(1, 1, finish(1));
+        assert.deepEqual([news[0].length, rev], [2, [1, 0, 0, 0]], 'his ally learns that he took his turn back');
+        await plays(0, 2, finish(1));
+        assert.deepEqual([await seen(1), await seen(2)], [[3, 2, 3, 2], [3, 2, 3, 2]]);
+        const again = await start(bob, { rematch: id, seats: four('me', 'friend', 'friend', 'friend') });
+        assert.deepEqual((await dave.ask('list')).matches.map((one) => one.id).sort(), [id, again.id].sort(), 'a rematch finds all of them');
+    },
+    async 'the AI seats are played by one player, and take over from one who gives up'() {
+        const [bob, alice, carol] = ['Bob', 'Alice', 'Carol'].map(player);
+        const { id, token, invites } = await start(bob, { seats: four('me', 'friend', 'friend', 'ai') });
+        const [alices, carols] = invites.map((one) => one.token);
+        await enter(alice, id, alices);
+        await enter(carol, id, carols);
+        const sends = (who, own, sent) => post('sync', { key: who.key, id, token: own, sent });
+        const moves = (from, ...messages) => ({ from, messages });
+        assert.deepEqual((await sends(alice, alices, { 3: moves(0, pick) })).error, 'stale', 'the AI is not hers');
+        const first = await sends(bob, token, { 0: moves(0, pick) });
+        assert.deepEqual([first.writes, first.roster[3].controller, first.roster[3].aiDifficulty], [[0], 'ai', 'hard']);
+        assert.equal((await sends(carol, carols, { 3: moves(0, quit) })).error, 'bad-request', 'nor does it ever give up');
+        await sends(alice, alices, { 1: moves(0, pick) });
+        assert.deepEqual((await sends(carol, carols, { 2: moves(0, pick), 3: moves(0, pick) })).writes, [2, 3]);
+        await sends(alice, alices, { 1: moves(1, finish(1)) });
+        await sends(bob, token, { 0: moves(1, buy, quit) });
+        assert.deepEqual((await sends(carol, carols, {})).news[0], [pick], 'Carol does not learn what he did this round');
+        const left = await sends(alice, alices, {});
+        assert.deepEqual([left.writes, left.lost, left.myTurn, left.roster[0].controller], [[1, 0], null, true, 'ai'], 'an ally plays it, not the other side');
+        const { news } = await sends(alice, alices, { 0: moves(3, finish(1)) });
+        assert.deepEqual(news.map((log) => log.length), [4, 2, 1, 1]);
+        assert.deepEqual((await sends(carol, carols, { 2: moves(1, finish(1)), 3: moves(1, finish(1)) })).news[0], [pick, buy, quit, finish(1)], 'and gets all of it in order');
+        const [his] = (await bob.ask('list')).matches;
+        assert.deepEqual([his.over, his.lost], [true, null], 'over for Bob alone');
+        assert.equal((await sends(carol, carols, {})).over, false);
+        await sends(alice, alices, { 1: moves(2, quit) });
+        const { over, lost } = await sends(carol, carols, {});
+        assert.deepEqual([over, lost], [true, 'a'], 'nobody is left on that side');
+    },
+    async 'a match with its own rules: offered to anyone, or filled with the AI'() {
+        const [bob, alice, carol] = ['Bob', 'Alice', 'Carol'].map(player);
+        const config = { mode: '2v2' };
+        const { id, token } = await start(bob, { config, seats: four('me', 'anyone', 'anyone', 'ai') });
+        assert.equal((await alice.ask('find', { ...build, seat: { name: 'Alice' } })).error, 'none', '"Play now" stays the standard match');
+        assert.deepEqual((await bob.ask('open', build)).matches, [], 'not to himself');
+        assert.deepEqual((await alice.ask('open', { ...build, version: 2 })).matches, []);
+        const [offered] = (await alice.ask('open', build)).matches.filter((one) => one.id === id);
+        assert.deepEqual(offered, { id, names: ['Bob'], seats: 4, free: 2, config });
+        assert.equal((await alice.ask('find', { ...build, id, seat: { name: 'Alice' } })).id, id);
+        const bots = [0, 1, 2].map((n) => ({ name: `Bot ${n}`, loadout: ['x'] }));
+        const [hers] = (await alice.ask('list')).matches;
+        assert.equal((await alice.ask('fill', { id, token: hers.token, bots })).error, 'too-late', 'the one who made it decides');
+        assert.equal((await bob.ask('fill', { id, token, bots })).ok, true);
+        const { roster, writes } = await post('sync', { key: bob.key, id, token, full: true });
+        assert.deepEqual([roster.map((one) => one.name), writes], [['Bob', 'Alice', 'Bot 2', 'Foe'], [0, 2, 3]], 'nobody on their side: he plays both');
+        assert.equal((await carol.ask('find', { ...build, id, seat: { name: 'Carol' } })).error, 'none');
+        for (const seats of [undefined, [], duel('me'), four('me', 'x', 'ai', 'ai'), four('me', 'ai', 'ai', 'ai').map((one) => ({ ...one, side: 'a' }))]) {
+            assert.equal((await start(bob, { seats })).error, 'bad-request');
+        }
+        const objects = [{ side: 'a', kind: {} }, { side: {}, kind: 'ai' }];
+        assert.equal((await start(bob, { seats: objects })).error, 'bad-request');
+        const odd = { key: bob.key, id, token, sent: [], have: { a: 1 }, rev: 'x' };
+        assert.equal((await post('sync', odd)).ok, true);
+        assert.equal((await start(bob, { seats: duel('ai').map((one) => ({ ...one, name: 'Foe' })) })).invites.length, 0, 'alone against the AI');
+    },
+    async 'giving up early or never coming back stops nobody'() {
+        const [bob, alice, carol] = ['Bob', 'Alice', 'Carol'].map(player);
+        const { id, token } = await start(bob, { config: {}, seats: four('me', 'friend', 'anyone', 'anyone') });
+        const { token: hers } = await alice.ask('find', { ...build, id, seat: { name: 'Alice' } });
+        const sends = (who, own, sent) => post('sync', { key: who.key, id, token: own, sent });
+        await sends(alice, hers, { 2: { from: 0, messages: [quit] } });
+        const { lost, over } = await sends(bob, token, {});
+        assert.deepEqual([lost, over], [null, false], 'her ally may still come');
+        const { token: his } = await carol.ask('find', { ...build, id, seat: { name: 'Carol' } });
+        assert.deepEqual((await sends(carol, his, {})).writes, [3, 2]);
+        await bob.ask('fill', { id, token, bots: [0, 1].map(() => ({ name: 'Bot' })) });
+        await sends(bob, token, { 0: { from: 0, messages: [pick] }, 1: { from: 0, messages: [pick] } });
+        assert.equal((await bob.ask('goOn', { id, token })).error, 'too-late', 'she still has time');
+        const file = join(box, 'matches', `${id}.json`);
+        writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), roundAt: 0 }));
+        assert.deepEqual((await bob.ask('list')).matches[0].seats.map((one) => one.late), [false, false, false, true]);
+        assert.equal((await carol.ask('goOn', { id, token: his })).error, 'too-late', 'not the one everybody waits for');
+        assert.equal((await bob.ask('goOn', { id, token })).ok, true);
+        assert.deepEqual([(await sends(bob, token, {})).lost, (await sends(carol, his, {})).over], ['b', true]);
+    },
+    async 'a move the others could not read is refused'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        const says = (message) => bob.ask('sync', { id, token, from: 0, messages: [message] });
+        const long = { type: 'action', round: 0, action: { kind: 'chooseCard', cardId: 'x'.repeat(9000) } };
+        for (const message of [{ type: 'action', round: 0 }, { type: 'action', round: 0, action: { kind: {} } }, { type: {}, round: 0 }, 'x', null, long]) {
+            assert.equal((await says(message)).error, 'bad-request');
+        }
+    },
+    async 'names, chat and limits'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        await alice.ask('join', { id, token: invite, seat: { name: 'Alicia', loadout: ['cheat'] } });
+        const { opponent, roster } = await bob.ask('sync', { id, token, full: true });
+        assert.deepEqual([opponent, roster[1].loadout], ['Alicia', ['cheat']], 'not started yet: the loadout may change');
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        await alice.ask('join', { id, token: invite, seat: { name: 'Player4821', loadout: ['late'] } });
+        assert.deepEqual((await bob.ask('sync', { id, token, full: true })).roster[1], { side: 'b', controller: 'human', name: 'Alicia', loadout: ['cheat'] });
+        const say = (key, text) => bob.ask('sync', { id, token, chat: [{ key, item: { kind: 'text', text } }] });
+        assert.equal((await say('00000000000000aa', ' Hi\u0007you ')).chat[0].item.text, 'Hi you');
+        assert.equal((await say('00000000000000aa', 'Hi')).chat.length, 1);
+        assert.equal((await say('bad', 'Hi')).chat.length, 1);
+        assert.equal((await alice.ask('sync', { id, token: invite })).chat.length, 1);
+        await start(bob);
+        assert.equal((await bob.ask('create', { ...build, seed: 5, settings: {}, seats: duel('friend'), seat: { name: 'Bob' } })).error, 'wait');
+        const answer = await fetch(`http://127.0.0.1:${port}/correspondence.php?action=sync`, { method: 'POST', body: ' '.repeat(700_000) });
+        assert.equal((await answer.json()).error, 'too-big');
+    },
+};
+
+let failed = 0;
+try {
+    for (let i = 0; i < 50 && !(await post('list', {}).catch(() => null)); i++) await new Promise((done) => setTimeout(done, 100));
+    for (const [label, run] of Object.entries(checks)) {
+        await run().then(() => console.log(`ok   ${label}`), (error) => { failed++; console.error(`FAIL ${label}\n${error.stack}`); });
+    }
+} finally {
+    php.kill();
+    rmSync(box, { recursive: true, force: true });
+}
+process.exitCode = failed ? 1 : 0;
