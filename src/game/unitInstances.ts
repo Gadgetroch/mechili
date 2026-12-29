@@ -37,6 +37,7 @@ import {
     type InstancePart,
 } from './unitModels';
 import { attachBuildingSnow } from './buildingSnow';
+import { drawFarTriangles, poolGeometry } from './farTriangles';
 import {
     attachInstancedSkin,
     flagInstancedSkinUpload,
@@ -603,7 +604,8 @@ function makeLitMaterial(part: InstancePart, typeId: string, team: BattleTeam): 
 
 function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam, look?: Look): InstancedMesh {
     const mat = look?.lit ?? makeLitMaterial(part, typeId, team);
-    const mesh = new InstancedMesh(part.geometry.clone(), mat, POOL_CAPACITY);
+    const mesh = new InstancedMesh(poolGeometry(part.geometry), mat, POOL_CAPACITY);
+    drawFarTriangles(mesh, part.skin?.rootPerModel ?? 1);
     if (usesWingFlapModel(typeId)) setupCrowWingInstanceAttributes(mesh, POOL_CAPACITY);
     if (part.skin) {
         setupInstancedSkinAttributes(mesh, POOL_CAPACITY);

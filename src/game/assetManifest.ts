@@ -3585,6 +3585,7 @@ const RAW = import.meta.glob(
         '../../assets/models/units/crow-rider.glb',
         '../../assets/models/units/dragon.glb',
         '../../assets/models/units/dwarf.glb',
+        '../../assets/models/units/far-triangles.bin',
         '../../assets/models/units/farmer.glb',
         '../../assets/models/units/gate.glb',
         '../../assets/models/units/goblin.glb',
