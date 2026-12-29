@@ -4832,7 +4832,12 @@ export class Hud {
     }
 
     /** Game's live speed steps — drives the button tooltip's key hint. */
-    setSpeedSteps(steps: readonly number[]): void {
+    setSpeedSteps(steps: readonly number[], replay = false): void {
+        if (replay) {
+            // a replay's digits are its cameras
+            this.speedEl.title = t('hud:speedTitleKeys', { keys: `${t('hud:pause')}: space, − / +: , .` });
+            return;
+        }
         const keys = speedKeyHint(steps).toLowerCase();
         this.speedEl.title =
             steps[0] === 0

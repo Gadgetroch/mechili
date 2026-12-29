@@ -13,7 +13,7 @@ import {
     markIntroRosterReady,
     prefetchIntroRosterMmrs,
 } from './ui/introRoster';
-import { Game, type GameReplayOptions, type GameSpectateOptions, type MatchLoadWait } from './game/game';
+import { Game, type GameReplayOptions, type GameSpectateOptions, type ReplayCameras, type MatchLoadWait } from './game/game';
 import { handOffCamera } from './game/reloadCamera';
 import { audio, LOGO_LINE_COUNT, playMatchMusic, playMenuMusic } from './game/audio';
 import { mergeCarries, type BattleCarry } from './game/battleCarry';
@@ -134,7 +134,7 @@ import { loadedLandscape, loadLandscape } from './game/landscape';
 import { discardPrewarmedRenderer, prewarmGpu } from './game/gpuWarmup';
 import { initInputCapabilities, noteGamepadActivity } from './game/inputCapabilities';
 import { applySteamLanguageDefault, debugEnabled, effectiveDpr, GRAPHICS_PRESETS, onPrefsChange, overridePrefs, prefs, updatePrefs } from './game/prefs';
-import { cameraPathFor, cameraPathPlayer, setCameraPathUse } from './game/cameraPath';
+import { cameraPathFor, cameraPathPlayer, previewCameraPlayer, setCameraPathUse } from './game/cameraPath';
 import { decodeTerrainText, draftTerrainText, setDraftTerrain } from './game/scenario/scenarioTerrain';
 import { openSettings } from './ui/settings';
 import { openAbout } from './ui/about';
@@ -3389,6 +3389,7 @@ let filmBusy = false;
 
 function openReplayView(record: MatchTelemetry, key: string, round: number, seat = recordingSeat(record)): void {
     testBattleReplay = false;
+    replayCameras = { auto: false, kept: new Map() };
     currentReplayRecord = record;
     currentReplayKey = key;
     replaySeat = seat;
@@ -3430,6 +3431,9 @@ function openReplayView(record: MatchTelemetry, key: string, round: number, seat
     setReplayUrlRound(replayRound);
     followReplayRound();
 }
+
+/** the open replay's camera keys (kept over its rebuilds, gone with it) */
+let replayCameras: ReplayCameras = { auto: false, kept: new Map() };
 
 /** the seat a replay is watched from (Game's replay.seat) — starts as the one that recorded it */
 let replaySeat = 0;
@@ -3493,6 +3497,9 @@ function buildReplayGame(opts: { round: number | 'end'; practice?: boolean }): v
     const game = activeGame as Game | null;
     if (game && !opts.practice) {
         game.cameraPathReplay = currentReplayKey;
+        game.replayCameras = replayCameras;
+        game.onReplayCameraKept = (key) =>
+            void import('./game/replayFilm').then((film) => film.showFilmNote(wrapper, `This view is on key ${key} now, until the replay is closed`));
         game.onCameraPathStored = refreshReplayCameraPath;
     }
 }
@@ -3606,6 +3613,10 @@ let lastFilmPreview: {
     video: Blob;
     seconds: number;
     sound: import('./game/replayFilm').FilmSoundParts | null;
+    /** the cameras it was taken with: its films fly the same */
+    shots: import('./game/replayFilm').FilmShot[];
+    grid: import('./game/replayFilm').PreviewGrid | null;
+    took: number;
 } | null = null;
 
 async function openReplayFilm(
@@ -3639,6 +3650,8 @@ async function shootReplayFilm(
     const preset = film.FILM_SPECS[kind].preset;
     const restorePrefs = preset ? overridePrefs(GRAPHICS_PRESETS[preset]) : () => undefined;
     let result: Awaited<ReturnType<typeof film.filmBattle>>;
+    /** the preview from every camera (the camera setting "Multi") */
+    const multi = kind === 'preview' && prefs().multiCameraPreview;
     try {
         if (preset) {
             await withReplayLoader(roundLoadingText(round), () => {
@@ -3649,9 +3662,15 @@ async function shootReplayFilm(
         replayControlsPanel?.setPracticing(true);
         const game = activeGame as Game | null;
         // the viewer's own camera move of this round, when kept and switched on (over the auto camera)
-        if (game) game.filmCameraPath = cameraPathPlayer({ replay: currentReplayKey, seat: replaySeat, round });
+        // — a film from a preview flies the preview's camera, whichever that was: its frame was picked on that shot
+        const shot = kind !== 'preview' && lastFilmPreview?.record === currentReplayRecord && lastFilmPreview.round === round ? lastFilmPreview : null;
+        if (game) {
+            game.filmShots =
+                shot?.shots.map((s) => ('zoom' in s ? { poseAt: () => s } : (previewCameraPlayer(s) ?? { poseAt: () => camera }))) ?? null;
+            game.filmCameraPath = multi ? null : cameraPathPlayer({ replay: currentReplayKey, seat: replaySeat, round });
+        }
         result = game
-            ? await film.filmBattle(game, threeCanvas, wrapper, round, kind, state?.range ?? null, state?.area ?? null, state?.mix)
+            ? await film.filmBattle(game, threeCanvas, wrapper, round, kind, state?.range ?? null, state?.cuts ?? null, state?.mix, multi)
             : { ok: false, reason: 'no replay' };
     } finally {
         restorePrefs();
@@ -3661,10 +3680,10 @@ async function shootReplayFilm(
         keepCamera();
     });
     const reopen = (preview: NonNullable<typeof lastFilmPreview>, as: typeof state) =>
-        film.showPreviewPlayer(wrapper, preview.video, round, preview.seconds, preview.sound, (chosen) => void openReplayFilm(chosen.format, chosen), as);
+        film.showPreviewPlayer(wrapper, preview.video, round, preview.seconds, preview.sound, (chosen) => void openReplayFilm(chosen.format, chosen), as, preview.grid, preview.took);
     if (result.ok && result.video) {
         // the preview plays on the spot; "Film in 4K" takes the real one from the same shot
-        lastFilmPreview = { record: currentReplayRecord, round, video: result.video, seconds: result.seconds, sound: result.sound };
+        lastFilmPreview = { record: currentReplayRecord, round, video: result.video, seconds: result.seconds, sound: result.sound, shots: result.shots, grid: result.grid, took: result.took };
         reopen(lastFilmPreview, null);
         return;
     }

@@ -190,6 +190,11 @@ export class CameraRig {
     /** the side's home orientation (a network guest views the shared board rotated 180°) */
     private baseHeading = 0;
 
+    /** the heading from behind this side's own lines */
+    get homeHeading(): number {
+        return this.baseHeading;
+    }
+
     setBaseHeading(heading: number): void {
         this.baseHeading = heading;
         this.desired.heading = heading;

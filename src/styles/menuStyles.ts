@@ -2344,14 +2344,12 @@ html.m-site-pointing { cursor: pointer; }
     border-radius: 2px;
     cursor: nwse-resize;
 }
-.mechili-film-preview .fp-area-hint { font-size: 12px; color: ${u.textMuted}; }
-.mechili-film-preview .fp-area-hint[hidden] { display: none; }
 .mechili-film-preview .fp-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .mechili-film-preview .fp-gap { flex: 1; }
 .mechili-film-preview .fp-bar {
     position: relative;
     height: 22px;
-    margin: 2px 9px;
+    margin: 2px 9px 20px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid ${u.border};
     border-radius: 3px;
@@ -2370,6 +2368,49 @@ html.m-site-pointing { cursor: pointer; }
     border-radius: 3px;
     cursor: ew-resize;
 }
+/* a multi preview: its cameras to cut to, and the cuts on the bar */
+.mechili-film-preview .fp-took { font-size: 12px; color: ${u.textMuted}; }
+.mechili-film-preview .fp-cams { display: flex; justify-content: center; gap: 6px; }
+.mechili-film-preview .fp-cams button {
+    flex: 0 1 160px;
+    min-width: 0;
+    padding: 2px;
+    border: 2px solid ${u.border};
+    border-radius: 4px;
+    background: ${u.panelBg};
+    color: ${u.textMuted};
+    font-size: 11px;
+    cursor: pointer;
+}
+.mechili-film-preview .fp-cams button.is-on { color: ${u.brassLight}; border-color: ${u.brassLight}; }
+.mechili-film-preview .fp-cams canvas { display: block; width: 100%; }
+.mechili-film-preview .fp-cut {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    padding: 0 6px;
+    border-left: 2px solid ${u.brassLight};
+    color: ${u.text};
+    font-size: 12px;
+    line-height: 20px;
+    cursor: ew-resize;
+    user-select: none;
+    touch-action: none;
+}
+/* the moving frame's markers, in a lane under the bar */
+.mechili-film-preview .fp-key {
+    position: absolute;
+    top: 27px;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    background: ${u.textMuted};
+    border-radius: 2px;
+    transform: rotate(45deg);
+    cursor: ew-resize;
+    touch-action: none;
+}
+.mechili-film-preview .fp-key.is-on { background: ${u.brassLight}; }
 .mechili-film-preview .fp-info { font-size: 12px; color: ${u.textMuted}; }
 .mechili-film-preview .fp-actions button {
     padding: 7px 14px;

@@ -28,6 +28,7 @@ import {
     QUALITY_MEDIUM,
 } from 'mediabunny';
 import { audio } from './audio';
+import type { RigState } from '../engine/cameraRig';
 import type { Phase } from '../ui/hud';
 import type { GraphicsPreset } from './prefs';
 
@@ -40,12 +41,37 @@ export interface FilmGame {
     endFilm(): void;
     readonly filmState: { phase: Phase; matchOver: boolean; ready: boolean };
     skipReplayDeployment(): void;
+    readonly filmCameraSamples: readonly number[];
+    /** a preview from every camera: the fixed ones' poses, and the draw of each after an undrawn frame */
+    filmMulti: boolean;
+    readonly replayCameraPoses: RigState[];
+    drawFilmViews(views: readonly (RigState | null)[], drawn: (index: number) => void): void;
+    /** a film from a preview: which of its cameras is on */
+    filmShot: number;
 }
 
 /** a film is downloaded (`file`); a preview is handed back to be played on the spot (`video`) */
 export type FilmResult =
-    | { ok: true; file: string | null; video: Blob | null; seconds: number; sound: FilmSoundParts | null }
+    | { ok: true; file: string | null; video: Blob | null; seconds: number; sound: FilmSoundParts | null; shots: FilmShot[]; grid: PreviewGrid | null; took: number }
     | { ok: false; reason: string };
+
+/** a camera a preview was taken with: standing still, or its move (Game.filmCameraSamples) */
+export type FilmShot = RigState | readonly number[];
+
+/** a preview from every camera: their pictures side by side in one video */
+export interface PreviewGrid {
+    cols: number;
+    rows: number;
+    /** each picture's shape */
+    aspect: number;
+}
+
+/** the cameras of a multi preview, as on the replay's keys 1–5 */
+const CAMERA_NAMES = ['Own side', 'Flank right', 'Flank left', 'Field', 'Auto'];
+/** the one a multi preview opens on */
+const AUTO_CAMERA = 4;
+/** each camera's picture in a multi preview, lines — the one knob for its speed against its sharpness */
+const MULTI_HEIGHT = 360;
 
 /** a preview's soundtrack apart: the player mixes it live, as the SFX / Music buttons say */
 export type FilmSoundParts = { sfx: AudioBuffer; music: AudioBuffer };
@@ -54,7 +80,8 @@ export type FilmSoundParts = { sfx: AudioBuffer; music: AudioBuffer };
 export interface PreviewState {
     range: FilmRange;
     format: FilmFormat;
-    area: ShortArea | null;
+    /** the cameras by time, each stretch with its frames */
+    cuts: FilmCut[];
     mix: FilmSound;
 }
 
@@ -177,6 +204,83 @@ function areaRect(area: ShortArea, viewAspect: number, aspect: number | null): {
 
 const FULL_AREA: ShortArea = { cx: 0.5, cy: 0.5, h: 1 };
 
+/** a marker: the frame at one moment (seconds from the battle's start) */
+export interface AreaKey extends ShortArea {
+    t: number;
+}
+
+/** a format's frame over the film: without markers it stands (`still`), with them it moves from one to the next */
+export interface AreaTrack {
+    still: ShortArea;
+    /** sorted by time, at least {@link KEY_STEP} apart */
+    keys: AreaKey[];
+}
+
+/** markers sit on this grid — the preview's own frames */
+const KEY_STEP = 1 / FILM_SPECS.preview.fps;
+/** two markers this close are a cut: the frame jumps instead of moving */
+const CUT_GAP = KEY_STEP * 1.5;
+
+/**
+ * The frame at `t`: before the first marker as there, after the last as there, between
+ * two a smooth move — through a marker without stopping when it goes on the same way,
+ * never past what a marker says (monotone cubic; the zoom by its ratio).
+ */
+function areaAt(track: AreaTrack, t: number): ShortArea {
+    const { keys } = track;
+    if (keys.length === 0) return track.still;
+    const last = keys.length - 1;
+    if (t <= keys[0]!.t) return keys[0]!;
+    if (t >= keys[last]!.t) return keys[last]!;
+    let i = 0;
+    while (keys[i + 1]!.t <= t) i++;
+    const a = keys[i]!;
+    const b = keys[i + 1]!;
+    const gap = b.t - a.t;
+    if (gap <= CUT_GAP) return a;
+    const u = (t - a.t) / gap;
+    const ease = (of: (k: AreaKey) => number): number => {
+        /** how fast it runs through marker `j`: still at the ends, at a cut and where it turns round */
+        const speed = (j: number): number => {
+            if (j <= 0 || j >= last) return 0;
+            const before = keys[j]!.t - keys[j - 1]!.t;
+            const after = keys[j + 1]!.t - keys[j]!.t;
+            if (before <= CUT_GAP || after <= CUT_GAP) return 0;
+            const d0 = (of(keys[j]!) - of(keys[j - 1]!)) / before;
+            const d1 = (of(keys[j + 1]!) - of(keys[j]!)) / after;
+            return d0 * d1 <= 0 ? 0 : (2 * d0 * d1) / (d0 + d1);
+        };
+        const u2 = u * u;
+        const u3 = u2 * u;
+        return (
+            of(a) * (2 * u3 - 3 * u2 + 1) +
+            of(b) * (3 * u2 - 2 * u3) +
+            speed(i) * gap * (u3 - 2 * u2 + u) +
+            speed(i + 1) * gap * (u3 - u2)
+        );
+    };
+    return { cx: ease((k) => k.cx), cy: ease((k) => k.cy), h: Math.exp(ease((k) => Math.log(k.h))) };
+}
+
+/** a stretch of the film on one camera, from `t` to the next cut: each format's frame, and how it moves */
+export interface FilmCut {
+    t: number;
+    /** index of the preview's camera */
+    cam: number;
+    areas: Record<FilmFormat, AreaTrack>;
+}
+
+const FORMATS: readonly FilmFormat[] = ['film', 'short', '2k'];
+
+/** which cut is on at `t` (the first starts at 0) */
+function cutIndexAt(cuts: readonly FilmCut[], t: number): number {
+    let i = 0;
+    while (i + 1 < cuts.length && cuts[i + 1]!.t <= t + 1e-3) i++;
+    return i;
+}
+
+const copyTrack = (track: AreaTrack): AreaTrack => ({ still: { ...track.still }, keys: track.keys.map((k) => ({ ...k })) });
+
 /** the shortest stretch the handles allow, seconds */
 const MIN_RANGE = 0.5;
 
@@ -189,6 +293,9 @@ const fmt = (t: number) => `${t.toFixed(1)} s`;
  * picks the part to keep (left: start, right: end); the video loops just
  * that part. The film button takes the real film of that part only, in the
  * chosen format, from the same shot.
+ *
+ * The frame can move over the film: "+ Marker" keeps it for the shown moment, and
+ * from then on moving or sizing it elsewhere sets a marker there ({@link areaAt}).
  */
 export function showPreviewPlayer(
     parent: HTMLElement,
@@ -200,6 +307,10 @@ export function showPreviewPlayer(
     onFilm: (state: PreviewState) => void,
     /** opened again after a film: as it was set then */
     initial: PreviewState | null = null,
+    /** taken from every camera at once: how their pictures lie in the video */
+    grid: PreviewGrid | null = null,
+    /** how long taking it lasted, seconds */
+    took = 0,
 ): void {
     const url = URL.createObjectURL(video);
     // the game behind holds its sounds and music while the preview plays (its own mix plays)
@@ -208,19 +319,24 @@ export function showPreviewPlayer(
     overlay.className = 'mechili-film-preview';
     overlay.innerHTML =
         `<div class="fp-box">` +
-        `<div class="fp-head-row"><div class="fp-title">Preview of round ${round}</div>` +
+        `<div class="fp-head-row"><div class="fp-title">Preview of round ${round}${took > 0 ? ` <span class="fp-took">taken in ${took.toFixed(0)} s</span>` : ''}</div>` +
         `<div class="fp-format"><button type="button" data-format="film" class="is-on">Wide</button>` +
         `<button type="button" data-format="short">Short</button>` +
         `<button type="button" data-format="2k" title="1080p, 16:9 from the middle — small enough for X">2K</button></div></div>` +
         `<div class="fp-frame"><div class="fp-stage"><video class="fp-video" autoplay playsinline></video>` +
         `<div class="fp-area" hidden><div class="fp-area-size" title="Drag: bigger / smaller"></div></div></div></div>` +
-        `<div class="fp-area-hint" hidden>Drag the frame to move it, its corner (or the mouse wheel) to size it — a smaller frame is filmed closer, as sharp.</div>` +
+        (grid
+            ? `<div class="fp-cams">${CAMERA_NAMES.map(
+                  (name, i) => `<button type="button" data-cam="${i}" title="Cut to this camera here (key ${i + 1})"><canvas width="160" height="${Math.round(160 / grid.aspect)}"></canvas>${i + 1} ${name}</button>`,
+              ).join('')}</div>`
+            : '') +
         `<div class="fp-bar"><div class="fp-sel"></div><div class="fp-head"></div>` +
         `<div class="fp-handle from" title="Start"></div><div class="fp-handle to" title="End"></div></div>` +
         `<div class="fp-info"></div>` +
         `<div class="fp-actions">` +
         `<button type="button" data-act="play">Pause</button>` +
         `<button type="button" data-act="all">Whole battle</button>` +
+        `<button type="button" data-act="key"></button>` +
         `<button type="button" data-act="mix" data-part="sfx" class="fp-mix is-on" title="The battle's sounds in the film's sound (a film also has them as a track of their own) — the preview is silent">🔊 SFX</button>` +
         `<button type="button" data-act="mix" data-part="music" class="fp-mix" title="The match's music in the film's sound (a film also has it as a track of its own) — the preview is silent">♪ Music</button>` +
         `<span class="fp-gap"></span>` +
@@ -239,12 +355,28 @@ export function showPreviewPlayer(
     const frame = overlay.querySelector<HTMLDivElement>('.fp-frame')!;
     const stage = overlay.querySelector<HTMLDivElement>('.fp-stage')!;
     const areaEl = overlay.querySelector<HTMLDivElement>('.fp-area')!;
-    const areaHint = overlay.querySelector<HTMLDivElement>('.fp-area-hint')!;
     videoEl.src = url;
     let format: FilmFormat = initial?.format ?? 'film';
     // a frame per format (Wide, Short, 2K), each moved and sized on its own; a film reopened keeps its own
-    const areas: Record<FilmFormat, ShortArea> = { film: { ...FULL_AREA }, short: { ...FULL_AREA }, '2k': { ...FULL_AREA } };
-    if (initial?.area) areas[initial.format] = { ...initial.area };
+    const newTrack = (): AreaTrack => ({ still: { ...FULL_AREA }, keys: [] });
+    const newAreas = (): Record<FilmFormat, AreaTrack> => ({ film: newTrack(), short: newTrack(), '2k': newTrack() });
+    const cuts: FilmCut[] = initial
+        ? initial.cuts.map((c) => ({ ...c, areas: { film: copyTrack(c.areas.film), short: copyTrack(c.areas.short), '2k': copyTrack(c.areas['2k']) } }))
+        : [{ t: 0, cam: grid ? AUTO_CAMERA : 0, areas: newAreas() }];
+    if (grid) {
+        // the video holds every camera: the stage shows one picture of it, whole
+        stage.style.display = 'block';
+        stage.style.width = `min(932px, calc(92vw - 28px), calc(54vh * ${grid.aspect}))`;
+        stage.style.aspectRatio = String(grid.aspect);
+        Object.assign(videoEl.style, {
+            position: 'absolute',
+            maxWidth: 'none',
+            maxHeight: 'none',
+            width: `${grid.cols * 100}%`,
+            height: `${grid.rows * 100}%`,
+            objectFit: 'fill',
+        });
+    }
     const mix: FilmSound = initial ? { ...initial.mix } : { sfx: true, music: false };
     overlay.querySelectorAll<HTMLButtonElement>('.fp-mix').forEach((b) => b.classList.toggle('is-on', mix[b.dataset.part as keyof FilmSound]));
 
@@ -296,36 +428,225 @@ export function showPreviewPlayer(
     videoEl.addEventListener('playing', startSound);
     videoEl.addEventListener('seeked', startSound);
     videoEl.addEventListener('pause', stopSound);
-    const videoAspect = () => (videoEl.videoWidth > 0 ? videoEl.videoWidth / videoEl.videoHeight : 16 / 9);
+    const videoAspect = () => (grid ? grid.aspect : videoEl.videoWidth > 0 ? videoEl.videoWidth / videoEl.videoHeight : 16 / 9);
+    const keyBtn = overlay.querySelector<HTMLButtonElement>('[data-act="key"]')!;
+    const snap = (t: number) => Math.round(Math.round(t / KEY_STEP) * KEY_STEP * 1000) / 1000;
+    /** the last frame's moment */
+    const lastFrame = () => Math.max(0, snap(total) - KEY_STEP);
+    /** the shown moment: paused, the start of the frame on screen (the markers' grid) */
+    const now = () =>
+        videoEl.paused ? snap(Math.min(lastFrame(), Math.floor(videoEl.currentTime / KEY_STEP + 0.05) * KEY_STEP)) : videoEl.currentTime;
+    /** pauses at a moment (a hair into its frame, so that one is shown) */
+    const goTo = (t: number) => {
+        videoEl.pause();
+        videoEl.currentTime = Math.max(0, Math.min(lastFrame(), t)) + 0.01;
+    };
+    /** the frame of the camera on at `t` */
+    const trackAt = (t: number): AreaTrack => cuts[cutIndexAt(cuts, t)]!.areas[format];
+    const keyIndexAt = (t: number) => trackAt(t).keys.findIndex((k) => Math.abs(k.t - t) < KEY_STEP / 2);
+    /** the frame kept inside the view, its middle where it really is */
+    const inView = (area: ShortArea): ShortArea => {
+        const h = Math.max(MIN_SHORT_H, Math.min(1, area.h));
+        const r = areaRect({ ...area, h }, videoAspect(), frameAspectOf(format));
+        return { cx: r.x + r.w / 2, cy: r.y + r.h / 2, h };
+    };
+    /** the frame moved or sized at `t`: the marker there (a new one if there are others), or the standing frame */
+    const setArea = (t: number, area: ShortArea, forceKey = false) => {
+        const track = trackAt(t);
+        const next = inView(area);
+        if (track.keys.length === 0 && !forceKey) {
+            track.still = next;
+            return;
+        }
+        const i = keyIndexAt(t);
+        if (i >= 0) Object.assign(track.keys[i]!, next);
+        else {
+            track.keys.push({ t: snap(t), ...next });
+            track.keys.sort((a, b) => a.t - b.t);
+        }
+    };
+    const removeKey = (track: AreaTrack, i: number) => {
+        const [gone] = track.keys.splice(i, 1);
+        // the last one gone: the frame stands where it was
+        if (gone && track.keys.length === 0) track.still = { cx: gone.cx, cy: gone.cy, h: gone.h };
+    };
+    /** moving the frame of a film with markers or cuts happens at one moment: the video stops there */
+    const holdForKeys = () => {
+        if (cuts.length > 1 || trackAt(now()).keys.length > 0) videoEl.pause();
+    };
+    // the markers, in a lane under the bar: a click goes there, a drag moves it in time, a right click removes it
+    const keyEls: HTMLDivElement[] = [];
+    /** every camera stretch's markers, in time */
+    const allKeys = () => cuts.flatMap((c) => c.areas[format].keys.map((key, i) => ({ track: c.areas[format], i, key })));
+    /** a marker or a cut dragged in time, between `min` and `max` */
+    let timeDrag: { item: { t: number }; min: number; max: number } | null = null;
+    const startTimeDrag = (item: { t: number }, min: number, max: number) => {
+        goTo(item.t);
+        timeDrag = { item, min: Math.max(0, min), max: Math.min(lastFrame(), max) };
+    };
+    const paintKeys = () => {
+        const keys = allKeys();
+        while (keyEls.length > keys.length) keyEls.pop()!.remove();
+        while (keyEls.length < keys.length) {
+            const n = keyEls.length;
+            const el = document.createElement('div');
+            el.className = 'fp-key';
+            el.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const at = allKeys()[n];
+                if (e.button !== 0 || !at) return;
+                // between its neighbours, one step off them at least, and inside its camera's stretch
+                const c = cuts.findIndex((cut) => cut.areas[format] === at.track);
+                const before = at.track.keys[at.i - 1];
+                const after = at.track.keys[at.i + 1] ?? cuts[c + 1];
+                startTimeDrag(at.key, before ? before.t + KEY_STEP : cuts[c]!.t, after ? after.t - KEY_STEP : Infinity);
+            });
+            el.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                timeDrag = null;
+                const at = allKeys()[n];
+                if (at) removeKey(at.track, at.i);
+            });
+            bar.appendChild(el);
+            keyEls.push(el);
+        }
+        const t = now();
+        keys.forEach(({ key }, n) => {
+            keyEls[n]!.style.left = pct(key.t);
+            keyEls[n]!.classList.toggle('is-on', Math.abs(key.t - t) < KEY_STEP / 2);
+            keyEls[n]!.title = `${fmt(key.t)} — drag: move in time, right-click: remove`;
+        });
+        keyBtn.textContent = keyIndexAt(t) >= 0 && videoEl.paused ? '− Marker' : '+ Marker';
+    };
+    const onTimeMove = (e: PointerEvent) => {
+        if (!timeDrag) return;
+        const t = snap(Math.max(timeDrag.min, Math.min(timeDrag.max, timeAt(e.clientX))));
+        if (t === timeDrag.item.t) return;
+        timeDrag.item.t = t;
+        goTo(t);
+    };
+    const onTimeUp = () => (timeDrag = null);
+    window.addEventListener('pointermove', onTimeMove);
+    window.addEventListener('pointerup', onTimeUp);
+
+    // ---- the cameras (a multi preview): a cut from one to another, live or paused
+    /** the frames a camera starts a stretch with: as it was last left before cut `before`, else whole */
+    const areasFor = (cam: number, before: number): Record<FilmFormat, AreaTrack> => {
+        const out = newAreas();
+        for (let i = before; i >= 0; i--) {
+            if (cuts[i]!.cam !== cam) continue;
+            for (const f of FORMATS) {
+                const { cx, cy, h } = areaAt(cuts[i]!.areas[f], Infinity);
+                out[f].still = { cx, cy, h };
+            }
+            break;
+        }
+        return out;
+    };
+    /** a stretch now ends at `t`: its markers from there on go, its move up to there stays */
+    const endTracksAt = (cut: FilmCut, t: number) => {
+        for (const f of FORMATS) {
+            const track = cut.areas[f];
+            if (!track.keys.some((k) => k.t >= t - 1e-3)) continue;
+            const end = snap(t - KEY_STEP);
+            const { cx, cy, h } = areaAt(track, end);
+            track.keys = track.keys.filter((k) => k.t < end - 1e-3);
+            track.keys.push({ t: end, cx, cy, h });
+        }
+    };
+    const pickCamera = (cam: number) => {
+        if (!grid || cam < 0 || cam >= CAMERA_NAMES.length) return;
+        const t = snap(Math.min(lastFrame(), Math.floor(videoEl.currentTime / KEY_STEP + 0.05) * KEY_STEP));
+        const i = cutIndexAt(cuts, t);
+        const cut = cuts[i]!;
+        if (cut.cam === cam) return;
+        if (Math.abs(cut.t - t) < KEY_STEP / 2) {
+            // back to the camera before: the cut goes
+            if (i > 0 && cuts[i - 1]!.cam === cam) cuts.splice(i, 1);
+            else {
+                cut.cam = cam;
+                cut.areas = areasFor(cam, i - 1);
+            }
+            return;
+        }
+        const areas = areasFor(cam, i);
+        endTracksAt(cut, t);
+        cuts.splice(i + 1, 0, { t, cam, areas });
+    };
+    const cutEls: HTMLDivElement[] = [];
+    const camBtns = [...overlay.querySelectorAll<HTMLButtonElement>('[data-cam]')];
+    const thumbs = camBtns.map((b) => b.querySelector('canvas')!.getContext('2d')!);
+    const paintCameras = () => {
+        if (!grid) return;
+        const cam = cuts[cutIndexAt(cuts, now())]!.cam;
+        videoEl.style.left = `${-(cam % grid.cols) * 100}%`;
+        videoEl.style.top = `${-Math.floor(cam / grid.cols) * 100}%`;
+        camBtns.forEach((b, i) => b.classList.toggle('is-on', i === cam));
+        if (videoEl.readyState >= 2) {
+            const w = videoEl.videoWidth / grid.cols;
+            const h = videoEl.videoHeight / grid.rows;
+            thumbs.forEach((g, i) => g.drawImage(videoEl, (i % grid.cols) * w, Math.floor(i / grid.cols) * h, w, h, 0, 0, g.canvas.width, g.canvas.height));
+        }
+        while (cutEls.length > cuts.length) cutEls.pop()!.remove();
+        while (cutEls.length < cuts.length) {
+            const n = cutEls.length;
+            const el = document.createElement('div');
+            el.className = 'fp-cut';
+            el.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.button !== 0 || !cuts[n]) return;
+                if (n === 0) return goTo(0);
+                // no marker of either side is passed
+                const last = Math.max(cuts[n - 1]!.t, ...FORMATS.flatMap((f) => cuts[n - 1]!.areas[f].keys.map((k) => k.t)));
+                const first = Math.min((cuts[n + 1]?.t ?? Infinity) - KEY_STEP, ...FORMATS.flatMap((f) => cuts[n]!.areas[f].keys.map((k) => k.t)));
+                startTimeDrag(cuts[n]!, last + KEY_STEP, first);
+            });
+            el.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                timeDrag = null;
+                if (n > 0) cuts.splice(n, 1);
+            });
+            bar.appendChild(el);
+            cutEls.push(el);
+        }
+        cuts.forEach((c, n) => {
+            cutEls[n]!.style.left = pct(c.t);
+            cutEls[n]!.textContent = String(c.cam + 1);
+            cutEls[n]!.title = `${CAMERA_NAMES[c.cam]} from ${fmt(c.t)}${n > 0 ? ' — drag: move in time, right-click: remove' : ''}`;
+        });
+    };
     const paintArea = () => {
         // every format has its frame: Wide the view's shape, Short 9:16, 2K 16:9 — moved and sized alike
-        const area = areas[format];
+        const area = areaAt(trackAt(now()), now());
         areaEl.hidden = false;
         areaEl.classList.remove('fixed');
-        areaHint.hidden = false;
         const r = areaRect(area, videoAspect(), frameAspectOf(format));
-        // keep the stored middle where the rectangle really is (it was kept inside the view)
-        area.cx = r.x + r.w / 2;
-        area.cy = r.y + r.h / 2;
         areaEl.style.left = `${r.x * 100}%`;
         areaEl.style.top = `${r.y * 100}%`;
         areaEl.style.width = `${r.w * 100}%`;
         areaEl.style.height = `${r.h * 100}%`;
     };
     // moving the frame (drag inside) or sizing it (drag its corner, or the wheel)
-    let areaDrag: { mode: 'move' | 'size'; x: number; y: number; start: ShortArea } | null = null;
+    let areaDrag: { mode: 'move' | 'size'; x: number; y: number; t: number; start: ShortArea } | null = null;
     areaEl.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const mode = (e.target as HTMLElement).classList.contains('fp-area-size') ? 'size' : 'move';
-        areaDrag = { mode, x: e.clientX, y: e.clientY, start: { ...areas[format] } };
+        holdForKeys();
+        const t = now();
+        areaDrag = { mode, x: e.clientX, y: e.clientY, t, start: { ...areaAt(trackAt(t), t) } };
     });
     const onAreaMove = (e: PointerEvent) => {
         if (!areaDrag) return;
         const box = stage.getBoundingClientRect();
         const dx = (e.clientX - areaDrag.x) / Math.max(1, box.width);
         const dy = (e.clientY - areaDrag.y) / Math.max(1, box.height);
-        const area = areas[format];
+        if (dx === 0 && dy === 0) return;
+        const area = { ...areaDrag.start };
         if (areaDrag.mode === 'move') {
             area.cx = areaDrag.start.cx + dx;
             area.cy = areaDrag.start.cy + dy;
@@ -334,6 +655,7 @@ export function showPreviewPlayer(
             const aspect = frameAspectOf(format) ?? videoAspect();
             area.h = Math.max(MIN_SHORT_H, Math.min(1, areaDrag.start.h + Math.max(dy, (dx * videoAspect()) / aspect) * 2));
         }
+        setArea(areaDrag.t, area);
         paintArea();
     };
     const onAreaUp = () => (areaDrag = null);
@@ -341,8 +663,10 @@ export function showPreviewPlayer(
         'wheel',
         (e) => {
             e.preventDefault();
-            const area = areas[format];
-            area.h = Math.max(MIN_SHORT_H, Math.min(1, area.h * (e.deltaY > 0 ? 1.08 : 1 / 1.08)));
+            if (areaDrag || e.deltaY === 0) return;
+            holdForKeys();
+            const area = areaAt(trackAt(now()), now());
+            setArea(now(), { ...area, h: area.h * (e.deltaY > 0 ? 1.08 : 1 / 1.08) });
             paintArea();
         },
         { passive: false },
@@ -364,7 +688,9 @@ export function showPreviewPlayer(
         const what = format === 'short' ? 'as Short' : format === '2k' ? 'in 2K' : 'in 4K';
         filmBtn.textContent = whole ? `🎬 Film ${what}` : `🎬 Film ${fmt(range.to - range.from)} ${what}`;
         frame.classList.toggle('short', format === 'short');
+        paintCameras();
         paintArea();
+        paintKeys();
         overlay.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((b) => b.classList.toggle('is-on', b.dataset.format === format));
         playBtn.textContent = videoEl.paused ? 'Play' : 'Pause';
     };
@@ -439,6 +765,8 @@ export function showPreviewPlayer(
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointermove', onAreaMove);
         window.removeEventListener('pointerup', onAreaUp);
+        window.removeEventListener('pointermove', onTimeMove);
+        window.removeEventListener('pointerup', onTimeUp);
         videoEl.pause();
         stopSound();
         void listen?.close().catch(() => undefined);
@@ -450,6 +778,12 @@ export function showPreviewPlayer(
     const onKey = (e: KeyboardEvent) => {
         e.stopPropagation();
         if (e.key === 'Escape') close();
+        if (grid && e.code.startsWith('Digit') && !e.repeat) pickCamera(Number(e.code.slice(5)) - 1);
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            videoEl.pause();
+            goTo(Math.max(0, now() + (e.key === 'ArrowLeft' ? -KEY_STEP : KEY_STEP)));
+        }
         if (e.key === ' ') {
             e.preventDefault();
             if (videoEl.paused) void videoEl.play();
@@ -457,11 +791,18 @@ export function showPreviewPlayer(
         }
     };
     window.addEventListener('keydown', onKey, true);
+    // closes on a click beside the box — not when a drag (a marker, the frame, a handle) ends out there
+    let pressedBeside = false;
+    overlay.addEventListener('pointerdown', (e) => (pressedBeside = e.target === overlay), true);
     overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) return close();
+        if (e.target === overlay) {
+            if (pressedBeside) close();
+            return;
+        }
         const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
         const picked = button?.dataset.format;
         if (picked) format = picked === 'short' || picked === '2k' ? picked : 'film';
+        if (button?.dataset.cam) pickCamera(Number(button.dataset.cam));
         const act = button?.dataset.act;
         if (act === 'close') close();
         if (act === 'play') {
@@ -474,15 +815,22 @@ export function showPreviewPlayer(
             button!.classList.toggle('is-on', mix[part]);
             applyMix();
         }
+        if (act === 'key') {
+            const paused = videoEl.paused;
+            videoEl.pause();
+            const t = now();
+            const i = keyIndexAt(t);
+            if (i < 0) setArea(t, areaAt(trackAt(t), t), true);
+            else if (paused) removeKey(trackAt(t), i);
+        }
         if (act === 'all') {
             range.from = 0;
             range.to = total;
         }
         if (act === 'film') {
             const chosen = { ...range };
-            const chosenArea = { ...areas[format] };
             close();
-            onFilm({ range: chosen, format, area: chosenArea, mix: { ...mix } });
+            onFilm({ range: chosen, format, cuts, mix: { ...mix } });
         }
     });
     parent.appendChild(overlay);
@@ -530,10 +878,12 @@ export async function filmBattle(
     kind: FilmKind,
     /** only this stretch of the battle (seconds from its start); null: all of it */
     range: FilmRange | null = null,
-    /** a Short: the part of the view it holds (null: the middle strip, full height) */
-    area: ShortArea | null = null,
+    /** a film: its cameras by time, and the part of each one's view it holds, moving with its markers */
+    cuts: readonly FilmCut[] | null = null,
     /** what the mix (the first sound track) holds */
     mix: FilmSound = { sfx: true, music: true },
+    /** a preview from every replay camera at once */
+    multi = false,
 ): Promise<FilmResult> {
     if (typeof VideoEncoder === 'undefined') return { ok: false, reason: 'This browser cannot encode video (no WebCodecs).' };
     const spec = FILM_SPECS[kind];
@@ -548,7 +898,19 @@ export async function filmBattle(
         const bitrate = Math.max(1_500_000, Math.round(width * height * fps * BITS_PER_PIXEL_FRAME));
         return { width, height, bitrate: Math.min(bitrate, spec.maxBitrate ?? Infinity) };
     };
-    let size = sizeAt(spec.height);
+    // every camera's picture in one video: always in step, and one file to encode
+    const views: (RigState | null)[] | null = multi && kind === 'preview' ? [...game.replayCameraPoses, null] : null;
+    const grid: PreviewGrid | null = views ? { cols: 2, rows: Math.ceil(views.length / 2), aspect: viewAspect } : null;
+    const tile = sizeAt(views ? MULTI_HEIGHT : spec.height);
+    const sheet = grid ? document.createElement('canvas') : null;
+    const sheetCtx = sheet?.getContext('2d', { alpha: false }) ?? null;
+    let size = tile;
+    if (grid && sheet) {
+        size = { width: tile.width * grid.cols, height: tile.height * grid.rows, bitrate: 6_000_000 };
+        sheet.width = size.width;
+        sheet.height = size.height;
+        grid.aspect = tile.width / tile.height;
+    }
     if (!(await canEncodeVideo('avc', size)) && spec.fallbackHeight) size = sizeAt(spec.fallbackHeight);
     const { width, height, bitrate } = size;
     if (!(await canEncodeVideo('avc', size))) {
@@ -556,7 +918,7 @@ export async function filmBattle(
     }
     const target = new BufferTarget();
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
-    const source = new CanvasSource(canvas, { codec: 'avc', bitrate, keyFrameInterval: 2 });
+    const source = new CanvasSource(sheet ?? canvas, { codec: 'avc', bitrate, keyFrameInterval: 2 });
     output.addVideoTrack(source, { frameRate: fps });
     // the battle's sound, rendered along with the frames (audio.ts filmAudio*); none where nothing encodes it.
     // Track 1 is the mix players play; a film also carries the sounds and the music apart, for a video editor.
@@ -594,14 +956,26 @@ export async function filmBattle(
     const dt = 1 / fps;
     let frames = 0;
     let finished = false;
+    const startedAt = performance.now();
+    /** a framed take: the frame of battle second `t` */
+    let viewAt: ((t: number) => void) | null = null;
     try {
         // the speakers stay silent (a silent preview too); from the chosen part on, every sound goes to the soundtrack
         audio.filmAudioBegin();
-        game.setFilmSize({ width, height });
+        game.filmMulti = views !== null;
+        game.setFilmSize(views ? { width: tile.width, height: tile.height } : { width, height });
         // a Short draws its area of the window's view (sharp at full size), not a squeezed view
         // a framed take (Wide, Short, 2K) draws its frame's part of the window's view, sharp at full size
-        if (kind === 'short' || kind === '2k' || (kind === 'film' && area)) {
-            game.setFilmView({ aspect: viewAspect, ...areaRect(area ?? FULL_AREA, viewAspect, frameAspectOf(kind)) });
+        if (kind === 'short' || kind === '2k' || (kind === 'film' && cuts)) {
+            viewAt = (t) => {
+                const cut = cuts?.[cutIndexAt(cuts, t)];
+                game.filmShot = cut?.cam ?? 0;
+                game.setFilmView({
+                    aspect: viewAspect,
+                    ...areaRect(cut ? areaAt(cut.areas[kind], t) : FULL_AREA, viewAspect, frameAspectOf(kind)),
+                });
+            };
+            viewAt(range?.from ?? 0);
         }
         await output.start();
         // the rest of the deployment at once; frames run (unfilmed) until the battle is on
@@ -629,7 +1003,13 @@ export async function filmBattle(
                 continue;
             }
             if (frames === 0 && sound) audio.filmAudioStart(range ? range.to - range.from : MAX_SOUND_SECONDS, step * dt);
-            game.filmFrame(dt);
+            viewAt?.(step * dt);
+            game.filmFrame(dt, views === null);
+            if (views && grid && sheetCtx) {
+                game.drawFilmViews(views, (i) =>
+                    sheetCtx.drawImage(canvas, (i % grid.cols) * tile.width, Math.floor(i / grid.cols) * tile.height, tile.width, tile.height),
+                );
+            }
             // the canvas is read in the same task it was drawn in (CanvasSource takes it at once)
             await source.add(frames * dt, dt);
             frames++;
@@ -662,11 +1042,11 @@ export async function filmBattle(
         await output.finalize();
         finished = true;
         if (kind === 'preview') {
-            return { ok: true, file: null, video: new Blob([target.buffer!], { type: 'video/mp4' }), seconds: frames * dt, sound: previewSound };
+            return { ok: true, file: null, video: new Blob([target.buffer!], { type: 'video/mp4' }), seconds: frames * dt, sound: previewSound, shots: views ? views.map((v) => v ?? game.filmCameraSamples) : [game.filmCameraSamples], grid, took: (performance.now() - startedAt) / 1000 };
         }
         const file = filenameFor(round, kind);
         download(target.buffer!, file);
-        return { ok: true, file, video: null, seconds: frames * dt, sound: null };
+        return { ok: true, file, video: null, seconds: frames * dt, sound: null, shots: [], grid: null, took: 0 };
     } catch (err) {
         if (!finished) await output.cancel().catch(() => undefined);
         return { ok: false, reason: err instanceof Error ? err.message : String(err) };
