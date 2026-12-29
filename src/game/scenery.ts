@@ -69,7 +69,7 @@ import {
 } from './map';
 import { isSeaShape } from './terrainShapes';
 import { injectSeaSwell, SEA_DEPTH_SNIPPET, SEA_FRAGMENT_DECLS, SEA_REACH, SEA_SWELL_SNIPPET, SeaWorld, seaWaterGeometry } from './seaWorld';
-import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
+import { GROUND_ORDER, groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
 import {
     barkUrl,
     foliageUrl,
@@ -612,6 +612,9 @@ function pastBoard(halfW: number, halfH: number, x: number, z: number): number {
     return detHypot(ox, oz);
 }
 
+/** after the ground (GROUND_ORDER), before the overlays on it (1) */
+const SKY_LAST_ORDER = 0.7;
+
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
@@ -1148,7 +1151,8 @@ export class Scenery {
         // the camera rig uses this to stay above the mountains
         registerOuterHeight((x, z) => this.terrainHeight(x, z));
 
-        this.skyGroup.add(this.createSkyDome(), this.createSunGlow());
+        this.skyDome = this.createSkyDome();
+        this.skyGroup.add(this.skyDome, this.createSunGlow());
         this.group.add(this.skyGroup);
         this.group.add(this.createOuterGround(map));
         if (sea) {
@@ -1816,6 +1820,8 @@ export class Scenery {
             this.seaWorld.farUniform.value = cameraFar;
         }
         this.weather?.update(dtSeconds, cameraPos);
+        // by day after everything solid, so only the sky that shows is painted; at night before the stars
+        if (this.skyDome) this.skyDome.renderOrder = this.weather?.starsShown ? -2 : SKY_LAST_ORDER;
         updateVegetationSeason(dtSeconds);
         windTimeUniform.value = this.time;
         if (this.weather) {
@@ -3159,6 +3165,8 @@ export class Scenery {
         return this.sea ? this.worldSize * 10 : this.worldSize;
     }
 
+    private skyDome: Mesh | null = null;
+
     /** big back-side sphere with a painted zenith-to-horizon gradient */
     private createSkyDome(): Mesh {
         const s = THEME.scenery;
@@ -3189,11 +3197,13 @@ export class Scenery {
         };
         this.repaintSky(s.skyZenith, s.skyMid, s.skyHorizon);
 
-        const mesh = new Mesh(
-            new SphereGeometry(850, 32, 16),
-            new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false }),
-        );
-        mesh.renderOrder = -2; // very first: the stars (order -1) draw right on top of it
+        const material = new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false });
+        // at the very back of the depth range: some peaks stand further out than the dome
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.999999;');
+        };
+        const mesh = new Mesh(new SphereGeometry(850, 32, 16), material);
+        mesh.renderOrder = -2; // see update: the stars (order -1) draw right on top of it
         return mesh;
     }
 
@@ -3377,6 +3387,7 @@ export class Scenery {
         mesh.position.y = -0.05;
         mesh.receiveShadow = true;
         mesh.name = 'outer-ground';
+        mesh.renderOrder = GROUND_ORDER;
         this.outerGroundMesh = mesh;
         if (this.detailed) this.meadowReady = this.applyMeadowTexture(material, map, SIZE);
         else this.applyOuterGroundSnowOnly(material);

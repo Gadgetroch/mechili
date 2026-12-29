@@ -10,6 +10,7 @@ import {
     Vector3,
     MeshDepthMaterial,
     MeshStandardMaterial,
+    LinearFilter,
     NearestFilter,
     RGBADepthPacking,
     RGBAFormat,
@@ -597,21 +598,29 @@ mat4 iskinBone(float row, float bone) {
     texture2D(uSkinTex, vec2((x + 2.5) * iw, v)),
     texture2D(uSkinTex, vec2((x + 3.5) * iw, v)));
 }
+// a vertex hangs on 1 to 4 bones (2.6 on average): only those are read, 4 texels each
+mat4 iskinPose(float row) {
+  mat4 s = skinWeight.x * iskinBone(row, skinIndex.x);
+  if (skinWeight.y > 0.0) s += skinWeight.y * iskinBone(row, skinIndex.y);
+  if (skinWeight.z > 0.0) s += skinWeight.z * iskinBone(row, skinIndex.z);
+  if (skinWeight.w > 0.0) s += skinWeight.w * iskinBone(row, skinIndex.w);
+  return s;
+}
 mat4 iskinClip(vec4 c) {
   float packed = abs(c.x);
   float frames = mod(packed, ${ROW_PACK}.0);
   float row = floor(packed / ${ROW_PACK}.0);
   float f = (c.y + (uSkinTime - c.z) * c.w) * ${BAKE_FPS}.0;
   f = c.x > 0.0 ? mod(f, frames - 1.0) : clamp(f, 0.0, frames - 1.0);
+#ifdef ISKIN_FILTERED
+  return iskinPose(row + f);
+#endif
   float f0 = floor(f);
   float f1 = min(f0 + 1.0, frames - 1.0);
   float a = f - f0;
-  mat4 s0 = skinWeight.x * iskinBone(row + f0, skinIndex.x) + skinWeight.y * iskinBone(row + f0, skinIndex.y)
-          + skinWeight.z * iskinBone(row + f0, skinIndex.z) + skinWeight.w * iskinBone(row + f0, skinIndex.w);
+  mat4 s0 = iskinPose(row + f0);
   if (a < 0.001) return s0;
-  mat4 s1 = skinWeight.x * iskinBone(row + f1, skinIndex.x) + skinWeight.y * iskinBone(row + f1, skinIndex.y)
-          + skinWeight.z * iskinBone(row + f1, skinIndex.z) + skinWeight.w * iskinBone(row + f1, skinIndex.w);
-  return s0 * (1.0 - a) + s1 * a;
+  return s0 * (1.0 - a) + iskinPose(row + f1) * a;
 }
 #ifdef ISKIN_TURRET
 uniform float uSkinTurretBone;
@@ -625,6 +634,9 @@ mat4 iskinOne(vec4 c, float bone) {
   float row = floor(packed / ${ROW_PACK}.0);
   float f = (c.y + (uSkinTime - c.z) * c.w) * ${BAKE_FPS}.0;
   f = c.x > 0.0 ? mod(f, frames - 1.0) : clamp(f, 0.0, frames - 1.0);
+#ifdef ISKIN_FILTERED
+  return iskinBone(row + f, bone);
+#endif
   float f0 = floor(f);
   float a = f - f0;
   return iskinBone(row + f0, bone) * (1.0 - a) + iskinBone(row + min(f0 + 1.0, frames - 1.0), bone) * a;
@@ -709,7 +721,13 @@ function patch(material: Material, skin: InstancedSkinData, normals: boolean): v
     material.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(material, shader, renderer);
         Object.assign(shader.uniforms, uniforms);
-        shader.vertexShader = (skin.turret ? '#define ISKIN_TURRET\n' : '') + (skin.alt ? '#define ISKIN_ALT\n' : '') + SKIN_DECL + shader.vertexShader;
+        // the texture unit blends two baked frames by itself, in one read
+        const filtered = renderer.extensions.has('OES_texture_float_linear');
+        if (filtered && skin.texture.magFilter !== LinearFilter) {
+            skin.texture.minFilter = skin.texture.magFilter = LinearFilter;
+            skin.texture.needsUpdate = true;
+        }
+        shader.vertexShader = (filtered ? '#define ISKIN_FILTERED\n' : '') + (skin.turret ? '#define ISKIN_TURRET\n' : '') + (skin.alt ? '#define ISKIN_ALT\n' : '') + SKIN_DECL + shader.vertexShader;
         if (normals) {
             // the lit pass needs the matrix for normals, which come before positions
             shader.vertexShader = shader.vertexShader
@@ -732,7 +750,7 @@ function patch(material: Material, skin: InstancedSkinData, normals: boolean): v
         }
     };
     material.customProgramCacheKey = function () {
-        return (prevKey ? prevKey.call(this) : '') + `|iskin-v1|${normals ? 'n' : 'd'}${skin.turret ? '|turret' : ''}${skin.alt ? '|alt2' : ''}`;
+        return (prevKey ? prevKey.call(this) : '') + `|iskin-v2|${normals ? 'n' : 'd'}${skin.turret ? '|turret' : ''}${skin.alt ? '|alt2' : ''}`;
     };
     material.needsUpdate = true;
 }

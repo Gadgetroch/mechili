@@ -986,6 +986,10 @@ export class Weather {
         return this.snowCover * this.snowCover;
     }
 
+    get starsShown(): boolean {
+        return this.starsMesh.visible;
+    }
+
     /** Year-tour beat label (`Spring morning`, …), or a best-fit from live axes. */
     atmosphereLabel(): string | null {
         const named = ATMOSPHERE_SCENES[this.sceneIndex]?.label;
