@@ -8,11 +8,18 @@ const STEEL: Readonly<Record<string, number>> = {
 
 /** how deep the relief reads: higher turns painted shading into bumps */
 const RELIEF = 0.12;
+/** local contrast: how much brighter the fine light parts get, how much darker the fine dark ones */
+const CRISP = 0.7;
+const CAVITY = 0.8;
+const VIVID = 0.12;
+/** ambient light taken from faces that look down */
+const UNDERSIDE = 0.4;
 
 /**
  * Relief and steel for figures that only have a colour texture. Both come from the colour the
- * shader has read anyway: dark seams and rivets sink in, cool grey reflects the sky like metal.
- * No texture, no extra read; the relief fades out where a texel gets smaller than a pixel.
+ * shader has read anyway, plus one blurred read of the same texture: dark seams and rivets sink
+ * in, cool grey reflects the sky like metal. No new texture; the relief fades out where a texel
+ * gets smaller than a pixel.
  */
 export function attachUnitSurface(material: MeshStandardMaterial, typeId: string): void {
     if (!material.isMeshStandardMaterial || !material.map || material.normalMap) return;
@@ -28,6 +35,19 @@ export function attachUnitSurface(material: MeshStandardMaterial, typeId: string
             'uniform float uSteel;\nuniform float uSkinTexels;\n' +
             shader.fragmentShader
                 .replace(
+                    '#include <map_fragment>',
+                    `#include <map_fragment>
+	{
+		// against its own blurred self: seams, mail and rivets stay readable from the battle's distance
+		vec3 soft = texture2D( map, vMapUv, 3.0 ).rgb;
+		float fine = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), wide = max( dot( soft, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.01 );
+		float detail = clamp( ( fine - wide ) / ( wide + 0.04 ), -0.8, 1.2 );
+		diffuseColor.rgb *= max( 0.15, 1.0 + detail * ( detail < 0.0 ? ${CAVITY.toFixed(2)} : ${CRISP.toFixed(2)} ) );
+		float l = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+		diffuseColor.rgb = max( mix( vec3( l ), diffuseColor.rgb, ${(1 + VIVID).toFixed(2)} ), 0.0 );
+	}`,
+                )
+                .replace(
                     '#include <metalnessmap_fragment>',
                     `#include <metalnessmap_fragment>
 	vec3 skin = sampledDiffuseColor.rgb;
@@ -40,6 +60,11 @@ export function attachUnitSurface(material: MeshStandardMaterial, typeId: string
 	// worn spots stay dull, polished ones shine
 	roughnessFactor = mix( roughnessFactor, mix( 0.55, 0.32, smoothstep( 0.08, 0.4, skinLight ) ), steel );
 	diffuseColor.rgb *= 1.0 + 0.6 * steel;`,
+                )
+                .replace(
+                    '#include <lights_fragment_end>',
+                    `#include <lights_fragment_end>
+	reflectedLight.indirectDiffuse *= 1.0 - ${UNDERSIDE.toFixed(2)} * ( 0.5 - 0.5 * inverseTransformDirection( normal, viewMatrix ).y );`,
                 )
                 .replace(
                     '#include <normal_fragment_maps>',
