@@ -610,6 +610,8 @@ export interface WeatherHandles {
     forestFogMaterial: MeshBasicMaterial | null;
     /** scenery-tier multiplier on the fog cards' opacity */
     forestFogScale: number;
+    /** multipliers on the distance fog (the biome's haze) */
+    haze?: { near: number; far: number; tint: readonly [number, number, number] };
     /** camera-following group (sky dome home) — stars live here */
     skyGroup: Group;
     /** world-space scenery group — rain + near clouds live here */
@@ -725,6 +727,20 @@ export class Weather {
     private readonly nearClouds: { mesh: Mesh; speed: number }[] = [];
     private readonly nearCloudMaterial: MeshBasicMaterial;
     private skyDirty = true;
+
+    private readonly hazedHorizon = new Color();
+
+    /** the horizon (sky rim, background, distance fog alike) under the biome's haze */
+    private hazeHorizon(horizon: Color): Color {
+        const tint = this.h.haze?.tint;
+        this.hazedHorizon.copy(horizon);
+        if (tint) {
+            this.hazedHorizon.r *= tint[0];
+            this.hazedHorizon.g *= tint[1];
+            this.hazedHorizon.b *= tint[2];
+        }
+        return this.hazedHorizon;
+    }
 
     constructor(
         private readonly h: WeatherHandles,
@@ -1126,18 +1142,18 @@ export class Weather {
             h.repaintSky(
                 `#${s.skyZenith.getHexString()}`,
                 `#${s.skyMid.getHexString()}`,
-                `#${s.skyHorizon.getHexString()}`,
+                `#${this.hazeHorizon(s.skyHorizon).getHexString()}`,
             );
             this.skyDirty = false;
         }
-        (h.scene.background as Color).copy(s.skyHorizon);
+        (h.scene.background as Color).copy(this.hazeHorizon(s.skyHorizon));
         const fogScale = sceneryFogScale();
         if (this.fx('distanceFog')) {
             if (!h.scene.fog) h.scene.fog = new Fog(0xffffff, 1, 2);
             const fog = h.scene.fog as Fog;
-            fog.color.copy(s.skyHorizon);
-            fog.near = s.fogNear * fogScale;
-            fog.far = s.fogFar * fogScale;
+            fog.color.copy(this.hazeHorizon(s.skyHorizon));
+            fog.near = s.fogNear * fogScale * (h.haze?.near ?? 1);
+            fog.far = s.fogFar * fogScale * (h.haze?.far ?? 1);
         } else if (h.scene.fog) {
             h.scene.fog = null;
         }
