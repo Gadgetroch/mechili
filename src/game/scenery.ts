@@ -624,11 +624,14 @@ interface Lawn {
     /** × how far from the camera the blades reach; segments: bends per blade */
     reach: number;
     segments: number;
+    /** share of the grass left between the patches (default PATCHES.between) */
+    between?: number;
 }
 const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
     ultra: { band: 170, density: 9, size: 1.6, reach: 1, segments: 3 },
     high: { band: 90, density: 8, size: 1.8, reach: 1, segments: 2 },
-    medium: { band: 30, density: 5, size: 2, reach: 1, segments: 2 },
+    // (weak machines play on Medium: a few tufts in patches, on the board only)
+    medium: { band: 0, density: 1.2, size: 2, reach: 1, segments: 2, between: 0.04 },
 };
 
 /** after the ground (GROUND_ORDER), before the overlays on it (1) */
@@ -2600,6 +2603,7 @@ export class Scenery {
                 size: lawn.size,
                 reach: lawn.reach,
                 segments: lawn.segments,
+                between: lawn.between,
                 seed,
                 // (a look test: the board is covered too — its relief at build time; blades do not
                 // follow later craters and ridges yet)

@@ -83,16 +83,16 @@ const SPECS: Record<
         },
         height: 10,
         get billboard() {
-            return byTier(assetUrl('textures/scenery/billboard-oak.png'), assetUrl('textures/scenery/billboard-oak-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-oak.webp'), assetUrl('textures/scenery/billboard-oak-hq.webp'));
         },
         get billboardSnow() {
-            return byTier(assetUrl('textures/scenery/billboard-oak-snow.png'), assetUrl('textures/scenery/billboard-oak-snow-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-oak-snow.webp'), assetUrl('textures/scenery/billboard-oak-snow-hq.webp'));
         },
         get billboardSpring() {
-            return byTier(assetUrl('textures/scenery/billboard-oak-spring.png'), assetUrl('textures/scenery/billboard-oak-spring-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-oak-spring.webp'), assetUrl('textures/scenery/billboard-oak-spring-hq.webp'));
         },
         get billboardAutumn() {
-            return byTier(assetUrl('textures/scenery/billboard-oak-autumn.png'), assetUrl('textures/scenery/billboard-oak-autumn-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-oak-autumn.webp'), assetUrl('textures/scenery/billboard-oak-autumn-hq.webp'));
         },
     },
     pine: {
@@ -101,16 +101,16 @@ const SPECS: Record<
         },
         height: 12,
         get billboard() {
-            return byTier(assetUrl('textures/scenery/billboard-pine.png'), assetUrl('textures/scenery/billboard-pine-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-pine.webp'), assetUrl('textures/scenery/billboard-pine-hq.webp'));
         },
         get billboardSnow() {
-            return byTier(assetUrl('textures/scenery/billboard-pine-snow.png'), assetUrl('textures/scenery/billboard-pine-snow-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-pine-snow.webp'), assetUrl('textures/scenery/billboard-pine-snow-hq.webp'));
         },
         get billboardSpring() {
-            return byTier(assetUrl('textures/scenery/billboard-pine-spring.png'), assetUrl('textures/scenery/billboard-pine-spring-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-pine-spring.webp'), assetUrl('textures/scenery/billboard-pine-spring-hq.webp'));
         },
         get billboardAutumn() {
-            return byTier(assetUrl('textures/scenery/billboard-pine-autumn.png'), assetUrl('textures/scenery/billboard-pine-autumn-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-pine-autumn.webp'), assetUrl('textures/scenery/billboard-pine-autumn-hq.webp'));
         },
     },
     bushRound: {
@@ -119,16 +119,16 @@ const SPECS: Record<
         },
         height: 2.4,
         get billboard() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-round.png'), assetUrl('textures/scenery/billboard-bush-round-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-round.webp'), assetUrl('textures/scenery/billboard-bush-round-hq.webp'));
         },
         get billboardSnow() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-round-snow.png'), assetUrl('textures/scenery/billboard-bush-round-snow-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-round-snow.webp'), assetUrl('textures/scenery/billboard-bush-round-snow-hq.webp'));
         },
         get billboardSpring() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-round-spring.png'), assetUrl('textures/scenery/billboard-bush-round-spring-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-round-spring.webp'), assetUrl('textures/scenery/billboard-bush-round-spring-hq.webp'));
         },
         get billboardAutumn() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-round-autumn.png'), assetUrl('textures/scenery/billboard-bush-round-autumn-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-round-autumn.webp'), assetUrl('textures/scenery/billboard-bush-round-autumn-hq.webp'));
         },
     },
     bushTall: {
@@ -137,16 +137,16 @@ const SPECS: Record<
         },
         height: 3.2,
         get billboard() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-tall.png'), assetUrl('textures/scenery/billboard-bush-tall-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-tall.webp'), assetUrl('textures/scenery/billboard-bush-tall-hq.webp'));
         },
         get billboardSnow() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-tall-snow.png'), assetUrl('textures/scenery/billboard-bush-tall-snow-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-tall-snow.webp'), assetUrl('textures/scenery/billboard-bush-tall-snow-hq.webp'));
         },
         get billboardSpring() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-tall-spring.png'), assetUrl('textures/scenery/billboard-bush-tall-spring-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-tall-spring.webp'), assetUrl('textures/scenery/billboard-bush-tall-spring-hq.webp'));
         },
         get billboardAutumn() {
-            return byTier(assetUrl('textures/scenery/billboard-bush-tall-autumn.png'), assetUrl('textures/scenery/billboard-bush-tall-autumn-hq.webp'));
+            return byTier(assetUrl('textures/scenery/billboard-bush-tall-autumn.webp'), assetUrl('textures/scenery/billboard-bush-tall-autumn-hq.webp'));
         },
     },
 };
@@ -763,7 +763,7 @@ export function placeBillboardInstance(
     // three even rolls)
     const bell = (hash01(x, z, 4) + hash01(x, z, 6) + hash01(x, z, 7)) / 3;
     const bright = TREE_BRIGHT_MIN + (TREE_BRIGHT_MAX - TREE_BRIGHT_MIN) * bell;
-    const lean = (hash01(x, z, 5) - 0.5) * 0.1;
+    const lean = (hash01(x, z, 5) - 0.5) * 0.26;
     _tint.setRGB(bright * (1 + lean), bright, bright * (1 - lean));
     mesh.setColorAt(i, _tint);
     return true;
