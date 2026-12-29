@@ -1614,7 +1614,7 @@ ${chatFloatStyles(u, pc, ec)}
     gap: 12px;
     width: 100%;
 }
-.mechili-menu .m-lobby-footer > .m-cancel, .mechili-menu .m-lobby-footer > .m-practice-tutorial { flex: none; width: auto; align-self: center; }
+.mechili-menu .m-lobby-footer > .m-cancel { flex: none; width: auto; align-self: center; }
 .mechili-menu .m-lobby-footer > [data-mode="startstar"] {
     flex: 1;
     width: auto;
