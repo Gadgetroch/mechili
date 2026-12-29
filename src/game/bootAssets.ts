@@ -67,7 +67,7 @@ export async function bootGameAssets(onProgress?: ProgressFn): Promise<void> {
     ];
 
     const sceneryQ = prefs().scenery;
-    // (ultra and high: billboards + the 3D board trees and floor pieces; medium: billboards only)
+    // (ultra and high: the forest + the detailed board bushes and floor pieces; medium: the forest only)
     if (sceneryQ === 'ultra' || sceneryQ === 'high') {
         jobs.push(
             Promise.all([

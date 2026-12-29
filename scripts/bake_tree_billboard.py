@@ -1,106 +1,289 @@
 #!/usr/bin/env python3
 """
-Bake a single camera-facing billboard PNG (RGBA) from a tree/bush GLB.
+Bake the forest's picture cards (Medium) from its solid trees (High, Ultra), so both show the
+same forest: 4 kinds x spring, summer, autumn, snow into assets/textures/scenery/billboard-*.png.
 
-  /Applications/Blender.app/Contents/MacOS/Blender --background --python \\
-    scripts/bake_tree_billboard.py -- \\
-    --input assets/models/scenery/tree-oak.glb \\
-    --output assets/textures/scenery/billboard-oak.png \\
-    --size 512
+From the repo root, after `npm install` (needs Blender and node):
+
+  blender --background --factory-startup --python scripts/bake_tree_billboard.py
+
+The meshes and leaf colours are read from src/game/forestTrees.ts, the leaves from
+forest-tufts.webp, and each picture is coloured like the solid tree's shader (front view).
 """
 
-from __future__ import annotations
-
-import argparse
-import math
-import sys
+import json
+import os
+import struct
+import subprocess
+import tempfile
+import zlib
 from pathlib import Path
 
+import bpy
+import numpy as np
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
-    if "--" in argv:
-        argv = argv[argv.index("--") + 1 :]
-    p = argparse.ArgumentParser()
-    p.add_argument("--input", required=True, type=Path)
-    p.add_argument("--output", required=True, type=Path)
-    p.add_argument("--size", type=int, default=512)
-    # soft sky light on top of the sun, so the shaded side (trunk, branches, back leaves) is
-    # not rendered black — 0 = the old sun-only look
-    p.add_argument("--ambient", type=float, default=0.0)
-    return p.parse_args(argv)
+ROOT = Path(__file__).resolve().parent.parent
+TEXTURES = ROOT / "assets/textures/scenery"
+
+SIZE = 512
+OVERSAMPLE = 4
+# the card is this much wider than high (see crossGeometry in forestCards.ts)
+CARD_ASPECT = 1.05
+# the game's alpha test is 0.4; seen small it thickens the leaves by about a quarter
+ALPHA_CUT = 0.32
+# the snow picture replaces the instance's brightness, so it carries the mean one itself
+SNOW_BRIGHT = 1.5
+
+KINDS = {"oak": "oak", "pine": "pine", "bushRound": "bush-round", "bushTall": "bush-tall"}
+SEASONS = {"spring": "-spring", "summer": "", "autumn": "-autumn", "snow": "-snow"}
+
+# the earlier pictures' mean brightness (alpha weighted, 0-255) and file size: never above
+LIMITS = {
+    "oak-spring": (37.6, 165509), "oak": (34.5, 165938), "oak-autumn": (28.4, 170663), "oak-snow": (166.1, 208286),
+    "pine-spring": (35.1, 117003), "pine": (33.4, 118406), "pine-autumn": (30.8, 116452), "pine-snow": (176.0, 146191),
+    "bush-round-spring": (56.1, 216547), "bush-round": (51.2, 219798), "bush-round-autumn": (42.9, 232598), "bush-round-snow": (175.0, 247510),
+    "bush-tall-spring": (52.8, 123687), "bush-tall": (47.5, 123563), "bush-tall-autumn": (38.3, 132380), "bush-tall-snow": (172.8, 159149),
+}
+
+# forestTrees.ts runs in node with the rest of the game stubbed out
+EXPORT = """
+import { createRequire } from 'node:module';
+const { createServer } = await import(createRequire(process.cwd() + '/package.json').resolve('vite'));
+const stub = 'export const assetUrl = () => "", summerDryUniform = {}, TRANSITION_TAU = 1, attachWindSway = () => {};';
+const server = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }, plugins: [{
+    name: 'stubs', enforce: 'pre',
+    resolveId: (id, from) => (from?.endsWith('forestTrees.ts') && id.startsWith('./') ? '\\0stub' : null),
+    load: (id) => (id === '\\0stub' ? stub : null),
+}] });
+const forest = await server.ssrLoadModule('/src/game/forestTrees.ts');
+const { Texture } = await server.ssrLoadModule('three');
+const out = { gain: Number(forest.SHEET_GAIN), kinds: {} };
+for (const [kind, height] of Object.entries(forest.FOREST_HEIGHTS)) {
+    const geometry = forest.makeForestTree(kind, height, new Texture()).geometries[0];
+    const read = (name) => Array.from(geometry.attributes[name].array);
+    out.kinds[kind] = { height, leaf: forest.LEAF[kind], position: read('position'), normal: read('normal'), shade: read('leafShade'), uv: read('uv') };
+}
+process.stdout.write(JSON.stringify(out));
+await server.close();
+"""
 
 
-def main() -> None:
-    import bpy
-    from mathutils import Vector
+def smoothstep(low, high, x):
+    t = np.clip((x - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
 
-    args = parse_args(sys.argv)
-    src = args.input.resolve()
-    dst = args.output.resolve()
-    if not src.is_file():
-        raise SystemExit(f"missing input: {src}")
 
+def colours(tree, season, gain):
+    """linear colour per vertex, as VERTEX_COLOUR in forestTrees.ts (tree at the origin)"""
+    position = np.array(tree["position"]).reshape(-1, 3)
+    normal = np.array(tree["normal"]).reshape(-1, 3)
+    shade = np.array(tree["shade"]).reshape(-1, 2)
+    facing = normal / np.linalg.norm(normal, axis=1, keepdims=True)
+    sun = np.maximum(facing @ [-0.32, 0.72, 0.62], 0)[:, None]
+    sky = (facing[:, 1] * 0.5 + 0.5)[:, None]
+    light = np.array([0.32, 0.37, 0.4]) * (1 - sky) + np.array([0.72, 0.82, 0.98]) * sky + np.array([1.4, 1.28, 0.98]) * sun
+    leaf = tree["leaf"]["autumn" if season == "snow" else season]
+    albedo = np.where(shade[:, 1:] > 0.5, [0.048, 0.033, 0.022], leaf)
+    colour = albedo * shade[:, :1] * light
+    if season == "snow":
+        grain = np.modf(np.sin(position[:, [0, 2]] @ [12.9898, 78.233]) * 43758.5453)[0] % 1
+        white = np.array([0.5, 0.565, 0.63]) * (0.45 + 0.33 * light[:, 1:2])
+        # (more than on the solid tree: a front view shows its sides, not the white tops)
+        cover = (smoothstep(-0.15, 0.6, facing[:, 1] + grain * 0.65) * 0.92)[:, None]
+        colour = (colour * (1 - cover) + white * cover) * SNOW_BRIGHT
+    return colour * gain
+
+
+def edge_on(tree):
+    """per vertex: a tuft seen edge-on thins out and goes (see KEEP_COVER)"""
+    corners = np.array(tree["position"]).reshape(-1, 3, 3)
+    face = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    seen = np.abs(face[:, 2]) / np.maximum(np.linalg.norm(face, axis=1), 1e-12)
+    # bark and the plain cores (all corners on one texel) stay
+    uv = np.array(tree["uv"]).reshape(-1, 3, 2)
+    leafy = (np.array(tree["shade"]).reshape(-1, 3, 2)[:, 0, 1] < 0.5) & (np.ptp(uv, axis=1).sum(axis=1) > 1e-6)
+    return np.repeat(np.where(leafy, smoothstep(0.22, 0.62, seen), 1.0), 3)
+
+
+def linear_sheet():
+    """the leaf sheet in linear light, so the bake does not hang on Blender's colour management"""
+    stored = bpy.data.images.load(str(TEXTURES / "forest-tufts.webp"))
+    stored.colorspace_settings.is_data = True
+    pixels = np.empty(len(stored.pixels), dtype=np.float32)
+    stored.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(-1, 4)
+    pixels[:, :3] = to_linear(pixels[:, :3])
+    sheet = bpy.data.images.new("linear-sheet", *stored.size, alpha=True, float_buffer=True, is_data=True)
+    sheet.alpha_mode = "CHANNEL_PACKED"
+    sheet.pixels.foreach_set(pixels.ravel())
+    return sheet
+
+
+def material(sheet):
+    mat = bpy.data.materials.new("card")
+    mat.use_nodes = True
+    nodes, link = mat.node_tree.nodes, mat.node_tree.links.new
+    nodes.clear()
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = sheet
+    tint = nodes.new("ShaderNodeAttribute")
+    tint.attribute_name = "tint"
+    fade = nodes.new("ShaderNodeAttribute")
+    fade.attribute_name = "fade"
+    colour = nodes.new("ShaderNodeVectorMath")
+    colour.operation = "MULTIPLY"
+    link(texture.outputs["Color"], colour.inputs[0])
+    link(tint.outputs["Color"], colour.inputs[1])
+    alpha = nodes.new("ShaderNodeMath")
+    alpha.operation = "MULTIPLY"
+    link(texture.outputs["Alpha"], alpha.inputs[0])
+    link(fade.outputs["Fac"], alpha.inputs[1])
+    cut = nodes.new("ShaderNodeMath")
+    cut.operation = "GREATER_THAN"
+    cut.inputs[1].default_value = ALPHA_CUT
+    link(alpha.outputs[0], cut.inputs[0])
+    emission = nodes.new("ShaderNodeEmission")
+    link(colour.outputs[0], emission.inputs["Color"])
+    mix = nodes.new("ShaderNodeMixShader")
+    link(cut.outputs[0], mix.inputs[0])
+    link(nodes.new("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+    link(emission.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+    return mat
+
+
+def studio(height):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-
-    bpy.ops.import_scene.gltf(filepath=str(src))
-    meshes = [o for o in scene.objects if o.type == "MESH"]
-    if not meshes:
-        raise SystemExit(f"no meshes in {src}")
-
-    # World bounds of all imported meshes
-    mins = Vector((1e9, 1e9, 1e9))
-    maxs = Vector((-1e9, -1e9, -1e9))
-    for obj in meshes:
-        for corner in obj.bound_box:
-            w = obj.matrix_world @ Vector(corner)
-            mins = Vector((min(mins.x, w.x), min(mins.y, w.y), min(mins.z, w.z)))
-            maxs = Vector((max(maxs.x, w.x), max(maxs.y, w.y), max(maxs.z, w.z)))
-    center = (mins + maxs) * 0.5
-    size = maxs - mins
-    height = max(size.z, 0.01)
-    radius = max(size.x, size.y, height) * 0.55
-
-    # Simple sun + fill so albedo reads clearly
-    sun_data = bpy.data.lights.new(name="Sun", type="SUN")
-    sun_data.energy = 2.5
-    sun = bpy.data.objects.new(name="Sun", object_data=sun_data)
-    scene.collection.objects.link(sun)
-    sun.rotation_euler = (math.radians(45), math.radians(15), math.radians(30))
-
-    if args.ambient > 0:
-        world = bpy.data.worlds.new("BillboardSky")
-        world.use_nodes = True
-        bg = world.node_tree.nodes.get("Background")
-        bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-        bg.inputs[1].default_value = args.ambient
-        scene.world = world
-
-    # Orthographic camera looking from +Y (front), upright Z-up Blender → tree stands up
-    cam_data = bpy.data.cameras.new("BillboardCam")
-    cam_data.type = "ORTHO"
-    cam_data.ortho_scale = max(size.x, size.z) * 1.15
-    cam = bpy.data.objects.new("BillboardCam", cam_data)
-    scene.collection.objects.link(cam)
-    scene.camera = cam
-    # Place camera in front of the tree (Blender: Z up, -Y toward camera for "front")
-    cam.location = (center.x, center.y - radius * 2.4, center.z)
-    # Aim at center
-    direction = center - cam.location
-    cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
-
-    scene.render.engine = "BLENDER_EEVEE"
-    scene.render.resolution_x = args.size
-    scene.render.resolution_y = args.size
+    camera = bpy.data.cameras.new("front")
+    camera.type = "ORTHO"
+    camera.ortho_scale = height
+    eye = bpy.data.objects.new("front", camera)
+    eye.location = (0, -10 * height, height / 2)
+    eye.rotation_euler = (np.pi / 2, 0, 0)
+    scene.collection.objects.link(eye)
+    scene.camera = eye
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.cycles.transparent_max_bounces = 1024
+    scene.cycles.filter_width = 0.01
+    scene.render.dither_intensity = 0
     scene.render.film_transparent = True
-    scene.render.image_settings.file_format = "PNG"
+    scene.render.resolution_x = scene.render.resolution_y = SIZE * OVERSAMPLE
+    # EXR keeps the linear light as rendered, whatever the view settings
+    scene.render.image_settings.file_format = "OPEN_EXR"
     scene.render.image_settings.color_mode = "RGBA"
-    scene.render.filepath = str(dst)
-
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.render.render(write_still=True)
-    print(f"[billboard] wrote {dst} (bounds h={height:.2f} w={max(size.x, size.y):.2f})")
+    scene.render.image_settings.color_depth = "32"
+    return scene
 
 
-if __name__ == "__main__":
-    main()
+def plant(scene, tree):
+    position = np.array(tree["position"]).reshape(-1, 3)
+    # three's (x, y up, z front) to Blender's, squeezed into the square render
+    points = np.stack([position[:, 0] / CARD_ASPECT, -position[:, 2], position[:, 1]], axis=1)
+    mesh = bpy.data.meshes.new("tree")
+    mesh.from_pydata(points.tolist(), [], np.arange(len(points)).reshape(-1, 3).tolist())
+    uv = mesh.uv_layers.new()
+    uv.data.foreach_set("uv", np.array(tree["uv"], dtype=np.float32))
+    mesh.attributes.new("fade", "FLOAT", "POINT").data.foreach_set("value", edge_on(tree).astype(np.float32))
+    mesh.attributes.new("tint", "FLOAT_COLOR", "POINT")
+    scene.collection.objects.link(bpy.data.objects.new("tree", mesh))
+    return mesh
+
+
+def to_linear(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def to_srgb(c):
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 0) ** (1 / 2.4) - 0.055)
+
+
+def render(scene):
+    with tempfile.TemporaryDirectory() as folder:
+        scene.render.filepath = os.path.join(folder, "card.exr")
+        bpy.ops.render.render(write_still=True)
+        image = bpy.data.images.load(scene.render.filepath)
+        pixels = np.empty(len(image.pixels), dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        bpy.data.images.remove(image)
+    big = pixels.reshape(SIZE * OVERSAMPLE, SIZE * OVERSAMPLE, 4)[::-1]
+    # average down in linear light; EXR colours are already weighted by coverage
+    blocks = lambda a: a.reshape(SIZE, OVERSAMPLE, SIZE, OVERSAMPLE, -1).mean(axis=(1, 3))
+    alpha = blocks(big[..., 3:])
+    colour = blocks(big[..., :3]) / np.maximum(alpha, 1e-6)
+    return colour, alpha
+
+
+def bleed(colour, alpha):
+    """colour carried under the transparent pixels (no fringe when filtered), from ever coarser averages"""
+    levels = [(colour * alpha, alpha)]
+    while levels[-1][1].shape[0] > 1:
+        half = levels[-1][1].shape[0] // 2
+        levels.append(tuple(a.reshape(half, 2, half, 2, -1).sum(axis=(1, 3)) for a in levels[-1]))
+    fill = levels[-1][0] / np.maximum(levels[-1][1], 1e-6)
+    for weighted, weight in reversed(levels[:-1]):
+        fill = np.where(weight > 0, weighted / np.maximum(weight, 1e-6), fill.repeat(2, axis=0).repeat(2, axis=1))
+    return fill
+
+
+def luma(rgba):
+    return float((rgba[..., :3] @ [0.2126, 0.7152, 0.0722] * rgba[..., 3]).sum() / rgba[..., 3].sum())
+
+
+def png(rgba):
+    """RGBA bytes to a PNG, each row filtered the way that compresses best"""
+    rows = rgba.reshape(SIZE, -1).astype(np.int16)
+    left = np.zeros_like(rows)
+    left[:, 4:] = rows[:, :-4]
+    up = np.zeros_like(rows)
+    up[1:] = rows[:-1]
+    corner = np.zeros_like(rows)
+    corner[1:, 4:] = rows[:-1, :-4]
+    base = left + up - corner
+    near_left, near_up, near_corner = abs(base - left), abs(base - up), abs(base - corner)
+    paeth = np.where((near_left <= near_up) & (near_left <= near_corner), left, np.where(near_up <= near_corner, up, corner))
+    filtered = np.stack([(rows - guess).astype(np.uint8) for guess in (0 * rows, left, up, (left + up) // 2, paeth)])
+    best = np.abs(filtered.astype(np.int8).astype(np.int32)).sum(axis=2).argmin(axis=0)
+    data = b"".join(bytes([kind]) + filtered[kind, y].tobytes() for y, kind in enumerate(best))
+    chunk = lambda name, body: struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+    header = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(data, 9)) + chunk(b"IEND", b"")
+
+
+def write(name, colour, alpha):
+    brightest, heaviest = LIMITS[name]
+    full = bleed(colour, alpha)
+    coverage = np.round(alpha * 255)
+    dim = 1.0
+    while True:
+        rgba = np.concatenate([np.round(to_srgb(full * dim) * 255).clip(0, 255), coverage], axis=2)
+        if luma(rgba) <= brightest:
+            break
+        dim *= 0.98
+    # coarser steps until the file is no heavier than the picture it replaces
+    for step in range(1, 33):
+        data = png((np.round(rgba / step) * step).clip(0, 255).astype(np.uint8))
+        if len(data) <= heaviest:
+            break
+    (TEXTURES / f"billboard-{name}.png").write_bytes(data)
+    print(f"[billboard] {name}: luma {luma(rgba):.1f}/{brightest} dim {dim:.2f} {len(data)}/{heaviest} bytes, step {step}")
+
+
+def main():
+    exported = subprocess.run(["node", "--input-type=module", "-e", EXPORT], cwd=ROOT, capture_output=True, text=True, check=True)
+    forest = json.loads(exported.stdout[exported.stdout.index('{"gain"'):])
+    for kind, tree in forest["kinds"].items():
+        scene = studio(tree["height"])
+        mesh = plant(scene, tree)
+        mesh.materials.append(material(linear_sheet()))
+        for season, suffix in SEASONS.items():
+            tint = np.ones((len(mesh.vertices), 4), dtype=np.float32)
+            tint[:, :3] = colours(tree, season, forest["gain"])
+            mesh.attributes["tint"].data.foreach_set("color", tint.ravel())
+            mesh.update()
+            write(KINDS[kind] + suffix, *render(scene))
+
+
+main()

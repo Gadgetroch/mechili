@@ -4225,6 +4225,9 @@ export class Game {
             this.hemi.intensity = THEME.hemiIntensity;
         }
 
+        // (from the pause menu no frame updates it until the game goes on)
+        this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
+
         const outer = this.scenery.getOuterGroundMesh();
         if (outer) this.editorSession?.reattach(outer, this.groundMesh);
         this.bindLandscapeHeights();
