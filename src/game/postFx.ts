@@ -8,26 +8,67 @@ import {
     DepthTexture,
     HalfFloatType,
     Matrix4,
+    ShaderMaterial,
     Vector2,
     Vector3,
     WebGLRenderTarget,
     type Camera,
     type Scene,
-    type ShaderMaterial,
     type Texture,
     type WebGLRenderer,
 } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import type { AoQuality, BloomQuality, VignetteQuality } from './prefs';
 
 /** the sharpening at the end of the stack: high sharpens, ultra adds local contrast (it rides on the post effects' level) */
 export type SharpenQuality = 'off' | 'high' | 'ultra';
+
+/** edge smoothing of the frame while the stack is on (the Antialiasing setting) */
+const AA_SAMPLES = 4;
+
+/**
+ * The scene, drawn with antialiasing into a target of its own and handed on as a plain copy.
+ * The canvas's antialiasing does not reach render targets, so with the stack on every edge was a
+ * staircase. Only the scene needs the samples: on the composer's two buffers every later pass
+ * would be drawn and resolved with them too.
+ */
+class SmoothScenePass extends RenderPass {
+    readonly target: WebGLRenderTarget;
+    private readonly copy = new FullScreenQuad(
+        new ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: null }, opacity: { value: 1 } }, depthTest: false, depthWrite: false }),
+    );
+
+    constructor(scene: Scene, camera: Camera, width: number, height: number) {
+        super(scene, camera);
+        this.target = new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: AA_SAMPLES, depthTexture: new DepthTexture(width, height) });
+        this.target.texture.name = 'PostFx.scene';
+        (this.copy.material as ShaderMaterial).uniforms.tDiffuse!.value = this.target.texture;
+    }
+
+    override setSize(width: number, height: number): void {
+        this.target.setSize(width, height);
+    }
+
+    override render(renderer: WebGLRenderer, writeBuffer: WebGLRenderTarget, readBuffer: WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+        super.render(renderer, writeBuffer, this.target, deltaTime, maskActive);
+        renderer.setRenderTarget(readBuffer);
+        this.copy.render(renderer);
+    }
+
+    override dispose(): void {
+        this.target.dispose();
+        this.copy.material.dispose();
+        this.copy.dispose();
+    }
+}
 
 /** GTAOPass's own materials (runtime fields @types/three leaves out) */
 type GtaoMaterials = { gtaoMaterial: ShaderMaterial; pdMaterial: ShaderMaterial };
@@ -134,6 +175,8 @@ const AO: Record<
 
 export class PostFx {
     private composer: EffectComposer | null = null;
+    /** draws the scene when Antialiasing is on (else a plain RenderPass, into the composer's buffer) */
+    private smoothPass: SmoothScenePass | null = null;
     private aoPass: GTAOPass | null = null;
     private bloomPass: UnrealBloomPass | null = null;
     private vignettePass: ShaderPass | null = null;
@@ -230,7 +273,7 @@ export class PostFx {
     render(): void {
         if (!this.composer) return;
         // the scene is drawn into the read buffer, whichever of the two that is this frame
-        const depth = this.composer.readBuffer.depthTexture;
+        const depth = (this.smoothPass?.target ?? this.composer.readBuffer).depthTexture;
         if (this.aoPass && depth) {
             const gtao = this.aoPass as unknown as GtaoMaterials;
             gtao.gtaoMaterial.uniforms.tDepth!.value = depth;
@@ -318,11 +361,14 @@ export class PostFx {
         const bw = Math.max(4, Math.floor(this.resolution.x * pr));
         const bh = Math.max(4, Math.floor(this.resolution.y * pr));
 
+        // as the canvas was made: the setting itself only counts from the next match on
+        const smooth = this.renderer.getContext().getContextAttributes()?.antialias === true;
         // the frame is drawn with a depth texture, which the AO reads (see the AO pass below)
-        const target = new WebGLRenderTarget(bw, bh, { type: HalfFloatType, depthTexture: new DepthTexture(bw, bh) });
+        const target = new WebGLRenderTarget(bw, bh, { type: HalfFloatType, depthTexture: smooth ? null : new DepthTexture(bw, bh) });
         target.texture.name = 'EffectComposer.rt1';
         const composer = new EffectComposer(this.renderer, target);
-        composer.addPass(new RenderPass(this.scene, this.camera));
+        this.smoothPass = smooth ? new SmoothScenePass(this.scene, this.camera, bw, bh) : null;
+        composer.addPass(this.smoothPass ?? new RenderPass(this.scene, this.camera));
 
         if (this.ao !== 'off') {
             const s = AO[this.ao].resScale;
@@ -337,7 +383,7 @@ export class PostFx {
             // the whole scene for a depth/normal G-buffer, which in a big battle doubled every
             // unit's cost on the GPU. The frame's depth is the composer's read buffer, which
             // render() hands the pass each frame.
-            ao.setGBuffer(composer.readBuffer.depthTexture!, undefined);
+            ao.setGBuffer((this.smoothPass?.target ?? composer.readBuffer).depthTexture!, undefined);
             const gtao = ao as unknown as GtaoMaterials;
             snapAoToDepthTexels(gtao.gtaoMaterial);
             snapAoToDepthTexels(gtao.pdMaterial);
@@ -384,6 +430,8 @@ export class PostFx {
     }
 
     private teardown(): void {
+        this.smoothPass?.dispose();
+        this.smoothPass = null;
         this.composer?.dispose();
         this.composer = null;
         this.aoPass = null;
