@@ -358,6 +358,7 @@
   },
   "input": "Inmatning",
   "packPickup": "Flytta ett Pack",
+  "packPickupEditor": "Flytta ett Pack (Editor)",
   "packPickupMode": {
     "fast": "Snabb (ett klick)",
     "classic": "Klassisk (dubbelklick)",

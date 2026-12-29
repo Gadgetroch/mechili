@@ -11,6 +11,9 @@ import { attachWindSway } from './wind';
 
 export type ForestKind = 'oak' | 'pine' | 'bushRound' | 'bushTall';
 
+/** local height of each kind, in world units */
+export const FOREST_HEIGHTS: Record<ForestKind, number> = { oak: 10, pine: 12, bushRound: 2.4, bushTall: 3.2 };
+
 /** where the plant stands inside its height: foot and top (the sink below the ground counts on it) */
 const FOOT = 0.06;
 const TOP = 0.935;
@@ -25,11 +28,11 @@ export function forestReach(kind: ForestKind, height: number): number {
 }
 
 /** mean leaf colour per season (linear); winter keeps the autumn foliage, snow lies on top */
-const LEAF: Record<ForestKind, Record<Exclude<Season, 'winter'>, readonly [number, number, number]>> = {
-    oak: { spring: [0.033, 0.041, 0.016], summer: [0.027, 0.042, 0.012], autumn: [0.094, 0.038, 0.009] },
-    pine: { spring: [0.021, 0.042, 0.013], summer: [0.014, 0.028, 0.012], autumn: [0.017, 0.027, 0.01] },
-    bushRound: { spring: [0.025, 0.034, 0.013], summer: [0.023, 0.038, 0.01], autumn: [0.086, 0.031, 0.008] },
-    bushTall: { spring: [0.025, 0.034, 0.015], summer: [0.025, 0.037, 0.013], autumn: [0.103, 0.022, 0.009] },
+export const LEAF: Record<ForestKind, Record<Exclude<Season, 'winter'>, readonly [number, number, number]>> = {
+    oak: { spring: [0.031, 0.030, 0.014], summer: [0.025, 0.031, 0.010], autumn: [0.066, 0.034, 0.014] },
+    pine: { spring: [0.020, 0.031, 0.011], summer: [0.013, 0.021, 0.010], autumn: [0.014, 0.020, 0.012] },
+    bushRound: { spring: [0.023, 0.025, 0.011], summer: [0.021, 0.028, 0.009], autumn: [0.060, 0.030, 0.012] },
+    bushTall: { spring: [0.023, 0.025, 0.013], summer: [0.023, 0.027, 0.011], autumn: [0.072, 0.025, 0.013] },
 };
 
 type V = [number, number, number];
@@ -357,6 +360,11 @@ const VERTEX_COLOUR = /* glsl */ `
 #endif
   vec3 treeBase = treeMatrix[ 3 ].xyz;
   vec3 facing = normalize( mat3( treeMatrix ) * normal );
+  // leaves shiver on top of the tree's own sway (attachWindSway), each tuft in its own time
+  if ( leafShade.y < 0.5 ) {
+    vec2 shiver = sin( uWindTime * vec2( 3.1, 4.3 ) + dot( position, vec3( 2.1, 1.3, 2.7 ) ) + treeBase.xz * 0.5 );
+    transformed += vec3( shiver.x, shiver.y * 0.6, -shiver.x * 0.7 ) * 0.045 * min( uWindStrength, 2.0 );
+  }
   float sun = max( dot( facing, vec3( -0.32, 0.72, 0.62 ) ), 0.0 );
   vec3 light = mix( vec3( 0.32, 0.37, 0.4 ), vec3( 0.72, 0.82, 0.98 ), facing.y * 0.5 + 0.5 ) + vec3( 1.4, 1.28, 0.98 ) * sun;
   vec3 albedo = leafShade.y > 0.5 ? vec3( 0.048, 0.033, 0.022 ) : uLeaf;
@@ -364,8 +372,8 @@ const VERTEX_COLOUR = /* glsl */ `
   float grain = fract( sin( dot( position.xz + treeBase.xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
   float snowLine = mix( 220.0, -15.0, uSnowCover );
   float snow = max( smoothstep( 170.0, 235.0, treeBase.y ), smoothstep( snowLine - 40.0, snowLine + 15.0, treeBase.y ) );
-  vec3 white = vec3( 0.55, 0.6, 0.66 ) * ( 0.45 + 0.33 * light.g );
-  vForest = mix( vForest, white, snow * smoothstep( 0.75, 1.25, facing.y + grain * 0.65 ) * 0.92 );
+  vec3 white = vec3( 0.5, 0.565, 0.63 ) * ( 0.45 + 0.33 * light.g );
+  vForest = mix( vForest, white, snow * smoothstep( 0.3, 1.0, facing.y + grain * 0.65 ) * 0.92 );
   vForest *= mix( vec3( 1.0 ), vec3( 2.2, 2.1, 1.6 ), uDryGrass * 1.39 ) * uSceneLight;
 `;
 
@@ -380,7 +388,7 @@ const KEEP_COVER = /* glsl */ `
 `;
 
 /** the sheet's mean brightness is scaled back to 1 */
-const SHEET_GAIN = '3.9';
+export const SHEET_GAIN = '3.9';
 
 export interface ForestTree {
     /** near, far, on the horizon */

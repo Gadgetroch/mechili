@@ -358,6 +358,7 @@
   },
   "input": "Giriş",
   "packPickup": "Bir Pack'i taşı",
+  "packPickupEditor": "Bir Pack'i taşı (Editör)",
   "packPickupMode": {
     "fast": "Hızlı (tek tık)",
     "classic": "Klasik (çift tık)",

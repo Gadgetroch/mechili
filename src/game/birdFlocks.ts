@@ -96,6 +96,11 @@ export class BirdFlocks {
         return this.parts;
     }
 
+    /** built while the match loads: on the battle's first shot it was a visible hitch */
+    primeForCompile(): void {
+        this.pools();
+    }
+
     /**
      * Startle flocks from the perches (treetops) nearest to a noise at (x, z):
      * each flies off away from it.

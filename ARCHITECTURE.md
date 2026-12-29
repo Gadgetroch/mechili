@@ -26,7 +26,7 @@ to prevent exactly that.
 | `src/game/colors.ts` | canonical side colors (host blue, guest red, on both screens) |
 | `src/ui/hud.ts` | the whole in-match UI (DOM overlay), incl. combat chat |
 | `src/theme.ts` | every color and all CSS |
-| `backend/*.php` | matchmaking, chat, match telemetry, open player/MMR, community suggestions (profiles and rooms in SQLite, the rest in files) |
+| `backend/*.php` | matchmaking, chat, match telemetry, open player/MMR, community suggestions (JSON files) |
 | `src/game/telemetry.ts` | fire-and-forget match upload; analysis stays in clients |
 | `src/game/account.ts` / `channel.ts` | open-track soft Elo; `BUILD_CHANNEL` seam for future Steam |
 
@@ -117,15 +117,6 @@ clients:
    (`remoteQueue`) and apply once our game reaches their round.
 3. Battle starts when BOTH sides sent `endDeployment`; battle speed is
    synced (`speed` message).
-   **Sealed deployment** (`GameSettings.sealedDeploy`, on by default, `?sealed=0`
-   on the host turns it off; 1v1 and 2v2, `src/game/sealedDeploy.ts`): points 2 and 3
-   above describe an older protocol — today every action is sent at once. With
-   the setting on, the players facing the host send it encrypted; the host
-   stores it, waits for its whole side to lock in, commits to it (`sealLock`)
-   and only then gets the round's keys (`sealKey`). Two allies exchange their
-   secrets through the host, which cannot open them (`sealHello`,
-   `sealShare`), and read each other's envelopes live. What cannot be opened is played without — a
-   round never stalls.
 4. Reconnect: both sides keep a sessionStorage `ResumeMarker`. The reloader
    re-opens its peer, sends `resume`; the survivor answers `state`
    {seed, settings, actions, battleElapsed} and the reloader hydrates —
@@ -213,24 +204,13 @@ chat sticky `ADMIN_KEY`). List/delete require that key. FTP deploy excludes
 `BUILD_CHANNEL = 'open'` (see `channel.ts`). Username is identity. Optional
 password (bcrypt via PHP `password_hash`); no email reset — forget it and
 the name is gone. Session token in localStorage (90 days). `player.php`
-keeps profiles and sessions, and rates Elo on multiplayer results (host submit,
-protected names need a valid token). AI games update W/L only. Steam builds will use
+stores sharded profiles under `players/open/`, sessions under
+`players/sessions/`, Elo on multiplayer results (host submit, protected
+names need a valid token). AI games update W/L only. Steam builds will use
 a separate stack and must not call this API. Menu shows `Name · MMR` (or just the name when
 no session). Password APIs remain on the backend but are unused by the UI.
 Ladder via `?action=ladder` / `stats.html`.
 FTP deploy excludes `backend/players/`.
-
-### Storage
-
-`player.php` and `matchmaking.php` share one SQLite file (`db.php`, needs
-`pdo_sqlite`): `backend/players/melodan.sqlite`, or the file named by
-`MELODAN_DB`. `db.php` writes the `.htaccess` rules that keep it from browsers
-(Apache; with another server, deny it there or put `MELODAN_DB` outside the web
-root). The first request creates the schema (`PRAGMA user_version`) and imports
-the older JSON profiles, sessions and results once, leaving those files as they
-are. The import is per database file: set `MELODAN_DB` before the first request,
-or move the existing file there. Correspondence matches, stats and suggestions
-stay in files.
 
 ## Adding a unit type — checklist
 

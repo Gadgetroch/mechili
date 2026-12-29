@@ -358,6 +358,7 @@
   },
   "input": "Είσοδος",
   "packPickup": "Μετακίνηση Pack",
+  "packPickupEditor": "Μετακίνηση Pack (Επεξεργαστής)",
   "packPickupMode": {
     "fast": "Γρήγορα (ένα κλικ)",
     "classic": "Κλασικά (διπλό κλικ)",

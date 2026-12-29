@@ -1,7 +1,7 @@
 import { attachWindSway } from './wind';
 /**
- * Higher-detail Tripo vegetation for the board's trees (high + ultra) + the forest's
- * light solid trees (see forestTrees), still called billboards after the cards they replaced.
+ * Higher-detail Tripo vegetation for the board's bushes (high + ultra) + the forest's trees,
+ * solid (see forestTrees) or crossed pictures (see forestCards) by quality; both are "billboards" here.
  */
 
 import {
@@ -20,9 +20,10 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGltfLoader } from '../engine/gltfLoader';
 import { applyTextureBudget, modelTextureBudget } from './textureBudget';
-import type { SceneryQuality } from './prefs';
+import { prefs, type SceneryQuality } from './prefs';
 import { TRANSITION_TAU, type Season } from './weather';
-import { forestLightUniform, forestSnowUniform, forestReach, loadForestSheet, makeForestTree, setForestSeason, updateForestSeason, WIDEST, type ForestTree } from './forestTrees';
+import { forestLightUniform, forestSnowUniform, forestReach, FOREST_HEIGHTS, loadForestSheet, makeForestTree, setForestSeason, updateForestSeason, WIDEST, type ForestTree } from './forestTrees';
+import { forestCard, loadForestCard, setCardSeason, updateCardSeason, SUMMER_LIGHT_GLSL } from './forestCards';
 import { assetUrl, onAssetOverlaySwitch } from './assets';
 import { summerDryUniform } from './map';
 
@@ -65,28 +66,28 @@ const SPECS: Record<
     }
 > = {
     oak: {
-        height: 10,
+        height: FOREST_HEIGHTS.oak,
     },
     pine: {
-        height: 12,
+        height: FOREST_HEIGHTS.pine,
     },
     bushRound: {
         get url() {
             return assetUrl('models/scenery/bush-round.glb');
         },
-        height: 2.4,
+        height: FOREST_HEIGHTS.bushRound,
     },
     bushTall: {
         get url() {
             return assetUrl('models/scenery/bush-tall.glb');
         },
-        height: 3.2,
+        height: FOREST_HEIGHTS.bushTall,
     },
 };
 
 const loader = getGltfLoader();
 const cache = new Map<VegetationKind, VegetationAsset>();
-const billboardCache = new Map<VegetationKind, ForestTree>();
+const solidTrees = new Map<VegetationKind, ForestTree>();
 let loadPromise: Promise<void> | null = null;
 /** file URL each kind's mesh was last loaded from */
 const meshFrom = new Map<VegetationKind, string>();
@@ -162,6 +163,11 @@ export function sceneryHqVegetation(quality: SceneryQuality): boolean {
     return quality === 'ultra' || quality === 'high' || quality === 'medium';
 }
 
+/** How a level draws the forest: solid trees, or else crossed pictures. */
+export function solidForest(quality: SceneryQuality = prefs().scenery): boolean {
+    return quality === 'ultra' || quality === 'high';
+}
+
 /** the bushes on the board itself: detailed models on ultra and high, the forest's on medium */
 export function sceneryBoardBushes3d(quality: SceneryQuality): boolean {
     return quality === 'ultra' || quality === 'high';
@@ -191,6 +197,7 @@ export function setVegetationSeason(season: Season): void {
     const [r, g, b] = tintForSeason(season);
     seasonTintTarget.set(r, g, b);
     setForestSeason(season, false);
+    setCardSeason(season, false);
 }
 
 /** Instant foliage look (scenery rebuild / hydrate) — no crossfade. */
@@ -199,6 +206,7 @@ export function snapVegetationSeason(season: Season): void {
     seasonTintTarget.set(r, g, b);
     seasonTintCurrent.copy(seasonTintTarget);
     setForestSeason(season, true);
+    setCardSeason(season, true);
 }
 
 /**
@@ -209,6 +217,7 @@ export function updateVegetationSeason(dtSeconds: number): void {
     const k = Math.min(1, dtSeconds / TRANSITION_TAU);
     seasonTintCurrent.lerp(seasonTintTarget, k);
     updateForestSeason(dtSeconds);
+    updateCardSeason(dtSeconds);
 }
 
 /**
@@ -244,13 +253,6 @@ export function updateBillboardLight(sun: { color: Color; intensity: number }, h
     const hue = (c: number) => 1 + (c / lum - 1) * 0.35;
     forestLightUniform.value.set(bright * hue(r), bright * hue(g), bright * hue(b));
 }
-
-/**
- * Summer light on the trees: as the meadow dries and brightens in summer (the shared
- * summerDryUniform), the foliage lightens and warms with it — ~30% brighter and a little
- * yellower at full summer — so a sunlit summer lawn no longer sits under a dark spring forest.
- */
-const SUMMER_LIGHT_GLSL = '  diffuseColor.rgb *= mix(vec3(1.0), vec3(2.2, 2.1, 1.6), uDryGrass * 1.39);'; // TEST: max
 
 /**
  * Multiplies diffuse color by the shared `uSeasonLeaf` uniform — a live
@@ -373,11 +375,16 @@ export async function loadSceneryVegetation(): Promise<void> {
     return loadPromise;
 }
 
-/** Load the baked sheet and build the forest's trees (once). */
+/** Load what this level's forest is made of, and only that (once). */
 export async function loadSceneryBillboards(): Promise<void> {
+    const kinds = Object.keys(SPECS) as VegetationKind[];
+    if (!solidForest()) {
+        await Promise.all(kinds.map((kind) => loadForestCard(kind, SPECS[kind]!.height)));
+        return;
+    }
     const sheet = await loadForestSheet();
-    for (const kind of Object.keys(SPECS) as VegetationKind[]) {
-        if (!billboardCache.has(kind)) billboardCache.set(kind, makeForestTree(kind, SPECS[kind]!.height, sheet));
+    for (const kind of kinds) {
+        if (!solidTrees.has(kind)) solidTrees.set(kind, makeForestTree(kind, SPECS[kind]!.height, sheet));
     }
 }
 
@@ -398,7 +405,7 @@ export function createVegetationInstances(kind: VegetationKind, capacity: number
 }
 
 export function createBillboardInstances(kind: VegetationKind, capacity: number, distance: 0 | 1 | 2 = 0): InstancedMesh | null {
-    const asset = billboardCache.get(kind);
+    const asset = solidForest() ? solidTrees.get(kind) : forestCard(kind);
     if (!asset || capacity < 1) return null;
     const mesh = new InstancedMesh(asset.geometries[distance], asset.material, capacity);
     mesh.castShadow = false;
@@ -469,7 +476,7 @@ export function placeBillboardInstance(
     // three even rolls)
     const bell = (hash01(x, z, 4) + hash01(x, z, 6) + hash01(x, z, 7)) / 3;
     const bright = TREE_BRIGHT_MIN + (TREE_BRIGHT_MAX - TREE_BRIGHT_MIN) * bell;
-    const lean = (hash01(x, z, 5) - 0.5) * 0.26;
+    const lean = (hash01(x, z, 5) - 0.5) * 0.1;
     _tint.setRGB(bright * (1 + lean), bright, bright * (1 - lean));
     mesh.setColorAt(i, _tint);
     return true;

@@ -358,6 +358,7 @@
   },
   "input": "Input",
   "packPickup": "Flyt et Pack",
+  "packPickupEditor": "Flyt et Pack (Editor)",
   "packPickupMode": {
     "fast": "Hurtig (ét klik)",
     "classic": "Klassisk (dobbeltklik)",

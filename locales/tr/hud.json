@@ -340,8 +340,5 @@
   "elAcid": "Asit",
   "elFrost": "Buz",
   "elHex": "Lanet",
-  "escortNone": "Kapalı",
-  "sealOn": "Korumalı: Oda sahibi kendi yerleşimini kilitlemeden seninkini göremez.",
-  "sealOff": "Korumasız: Değiştirilmiş bir oyun, yerleşimini oda sahibine gösterebilir.",
-  "sealBroken": "Uyarı: {{n}}. turda oda sahibinin birlikleri, kilitlediği yerleşimle eşleşmedi."
+  "escortNone": "Kapalı"
 }

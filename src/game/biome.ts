@@ -50,8 +50,8 @@ export interface BiomeLook {
     shore: number;
     /** multipliers on the valley's plant counts */
     plants: { oak: number; pine: number; bush: number; reeds: number; grass: number; stones: number; flowers: number; patches: number };
-    /** distance fog, against the weather's own */
-    haze: { near: number; far: number; tint: readonly [number, number, number] };
+    /** distance fog and light, against the weather's own */
+    haze: { near: number; far: number; tint: readonly [number, number, number]; light?: number };
 }
 
 const VALLEY: BiomeLook = {
@@ -84,16 +84,17 @@ const LOOKS: Record<Biome, BiomeLook> = {
         lakes: 'none',
         shore: 1,
         plants: { oak: 0, pine: 1.3, bush: 0.25, reeds: 0, grass: 0.5, stones: 1.5, flowers: 0, patches: 0.3 },
-        haze: { near: 0.95, far: 0.9, tint: [1, 1, 1] },
+        // (snow everywhere: less light, or it dazzles)
+        haze: { near: 0.95, far: 0.9, tint: [1, 1, 1], light: 0.76 },
     },
     steppe: {
-        soil: { albedo: 'steppe', normal: 'sandNormal', patch: 'straw', other: 'sand', tint: [0.86, 0.95, 0.9], bare: 0xc2a468 },
-        bladeTint: [2.1, 1.55, 0.75],
+        soil: { albedo: 'steppe', normal: 'sandNormal', patch: 'straw', other: 'sand', tint: [0.62, 0.66, 0.61], bare: 0xa58a56 },
+        bladeTint: [1.6, 1.18, 0.57],
         boardPools: false,
         props: { kind: 'boulders', count: 260 },
         snowFloor: 0,
         dryFloor: 1,
-        groundTint: [1.38, 1.02, 0.5],
+        groundTint: [1.05, 0.78, 0.4],
         rockTint: 0xe0a070,
         relief: { mountain: 0.34, rolling: 0.55, terrace: 26, pass: false, peaks: false },
         lakes: 'none',

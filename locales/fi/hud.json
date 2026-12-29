@@ -340,8 +340,5 @@
   "elAcid": "Happo",
   "elFrost": "Jää",
   "elHex": "Kirous",
-  "escortNone": "Pois",
-  "sealOn": "Suojattu: isäntä ei näe ryhmitystäsi ennen kuin on lukinnut omansa.",
-  "sealOff": "Ei suojattu: muokattu peli voisi näyttää isännälle ryhmityksesi.",
-  "sealBroken": "Varoitus: kierroksella {{n}} isännän yksiköt eivät vastanneet sen lukitsemaa ryhmitystä."
+  "escortNone": "Pois"
 }

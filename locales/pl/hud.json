@@ -340,8 +340,5 @@
   "elAcid": "Kwas",
   "elFrost": "Lód",
   "elHex": "Klątwa",
-  "escortNone": "Wyłączony",
-  "sealOn": "Chronione: gospodarz nie widzi twojego rozmieszczenia, dopóki nie zatwierdzi swojego.",
-  "sealOff": "Bez ochrony: zmodyfikowana gra mogłaby pokazać gospodarzowi twoje rozmieszczenie.",
-  "sealBroken": "Uwaga: w rundzie {{n}} jednostki gospodarza nie zgadzały się z zatwierdzonym rozmieszczeniem."
+  "escortNone": "Wyłączony"
 }

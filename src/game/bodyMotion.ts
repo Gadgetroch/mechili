@@ -19,6 +19,9 @@ const RIGID = new Set(['ballista', 'catapult', 'mortar', 'ram', 'siegeTower', 'p
 /** forward lean at full speed, roll per turning speed (rad per rad/s) and its limit */
 const RUN_LEAN = 0.1;
 const TURN_ROLL = 0.035;
+/** no two run alike: how far each one's lean and carriage stray (share of the lean, rad) */
+const OWN_LEAN = 0.35;
+const OWN_ROLL = 0.03;
 const TURN_ROLL_MAX = 0.12;
 /** the jolt of a hit that takes HARD_HIT of its health, as a turning speed (rad/s) */
 const JOLT = 3.2;
@@ -47,8 +50,9 @@ export function tickBodyMotion(m: BodyMotion | undefined, time: number, yaw: num
         m.rollSpeed += JOLT * hard * 0.6 * ((seed & 1) === 0 ? 1 : -1);
     }
     m.hp = hp;
-    const roll = Math.max(-TURN_ROLL_MAX, Math.min(TURN_ROLL_MAX, turned * TURN_ROLL)) * moving;
-    const lean = -RUN_LEAN * moving;
+    const own = ((seed * 0.618034) % 1) * 2 - 1, side = ((seed * 0.754878) % 1) * 2 - 1;
+    const roll = side * OWN_ROLL * moving + Math.max(-TURN_ROLL_MAX, Math.min(TURN_ROLL_MAX, turned * TURN_ROLL)) * moving;
+    const lean = -RUN_LEAN * (1 + own * OWN_LEAN) * moving;
     if (Math.abs(lean - m.pitch) + Math.abs(roll - m.roll) < SETTLED && Math.abs(m.pitchSpeed) + Math.abs(m.rollSpeed) < SETTLED * 10) {
         // (the last hair: a standing unit goes to exactly upright, a runner keeps its angle)
         if (moving === 0) m.pitch = m.roll = 0;

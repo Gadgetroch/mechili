@@ -358,6 +358,7 @@
   },
   "input": "入力",
   "packPickup": "パックを移動",
+  "packPickupEditor": "パックを移動 (エディター)",
   "packPickupMode": {
     "fast": "高速（1クリック）",
     "classic": "クラシック（ダブルクリック）",

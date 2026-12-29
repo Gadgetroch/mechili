@@ -56,7 +56,7 @@
  */
 
 const TTL = 15;
-require __DIR__ . '/db.php';
+const STORE = __DIR__ . '/mechili-rooms.json';
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
@@ -86,7 +86,7 @@ function ownsEntry(?array $entry, string $token): bool {
 }
 
 /** decodes a caller-supplied JSON param defensively — bad/oversized input
- *  becomes null rather than being stored. */
+ *  becomes null rather than corrupting the shared store file. */
 function decodeJsonParam(?string $raw, int $maxLen) {
     if ($raw === null || $raw === '' || strlen($raw) > $maxLen) return null;
     $v = json_decode($raw, true);
@@ -115,110 +115,205 @@ if ($rosterParam !== null && !validRosterShape($rosterParam)) $rosterParam = nul
 $dataParam = decodeJsonParam($_GET['data'] ?? null, 2000);
 $roundParam = isset($_GET['round']) ? max(0, min(9999, (int) $_GET['round'])) : null;
 
-function fail(string $error, int $code): never {
-    http_response_code($code);
-    echo json_encode(['error' => $error]);
-    exit;
-}
-
-/** @return array{0:array,1:int} a room name is shown to everybody: it has to be valid text */
-function registerRoom(PDO $db, string $kind, string $peer, string $name, string $mode, string $token, array $extra = []): array {
-    if ($name === '' || !mb_check_encoding($name, 'UTF-8') || mb_strlen($name, 'UTF-8') > 32) {
-        return [['error' => 'bad room name'], 400];
+if ($action === 'list') {
+    $fp = fopen(STORE, 'c+');
+    if (!$fp || !flock($fp, LOCK_SH)) {
+        http_response_code(500);
+        echo json_encode(['error' => 'lock failed']);
+        exit;
     }
-    $existing = findRoom($db, $peer);
-    if (!ownsEntry($existing, $token)) {
-        return [['error' => 'peer id already registered by someone else'], 403];
-    }
-    // reuse the existing owner token across heartbeats; mint a fresh one
-    // only for a genuinely new (or previously unclaimed) entry
-    $ownToken = ($existing['token'] ?? '') !== '' ? $existing['token'] : bin2hex(random_bytes(16));
-    // one entry per peer id
-    removeRoom($db, $peer);
-    addRoom($db, ['peer' => $peer, 'kind' => $kind, 'name' => $name, 'mode' => $mode, 'token' => $ownToken] + $extra);
-    return [['ok' => true, 'token' => $ownToken], 200];
-}
-
-function findRoom(PDO $db, string $peer): ?array {
-    return dbQuery($db, 'SELECT token FROM rooms WHERE peer = ?', [$peer])->fetch() ?: null;
-}
-
-function removeRoom(PDO $db, string $peer): void {
-    dbQuery($db, 'DELETE FROM rooms WHERE peer = ?', [$peer]);
-}
-
-function addRoom(PDO $db, array $room): void {
-    dbQuery($db, 'INSERT INTO rooms (peer, kind, name, mode, token, roster, round, data, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-        $room['peer'], $room['kind'], $room['name'] ?? null, $room['mode'] ?? null, $room['token'] ?? null,
-        $room['roster'] ?? null, $room['round'] ?? null, $room['data'] ?? null, time(),
-    ]);
-}
-
-function listRooms(PDO $db): array {
+    $raw = stream_get_contents($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    $rooms = $raw ? (json_decode($raw, true) ?: []) : [];
+    $now = time();
     $open = [];
-    $rooms = dbQuery($db, "SELECT name, peer, mode, kind, roster, round, data FROM rooms
-        WHERE ts >= ? AND kind IN ('lobby', 'spectate') ORDER BY seq", [time() - TTL]);
     foreach ($rooms as $r) {
-        $row = ['name' => $r['name'], 'peer' => $r['peer'], 'mode' => $r['mode'], 'kind' => $r['kind']];
-        if ($r['kind'] === 'spectate') {
-            if ($r['roster'] !== null) $row['roster'] = json_decode($r['roster'], true);
-            if ($r['round'] !== null) $row['round'] = $r['round'];
-            if ($r['data'] !== null) $row['data'] = json_decode($r['data'], true);
+        $kind = $r['kind'] ?? '';
+        if ($kind !== 'lobby' && $kind !== 'spectate') continue;
+        if ($now - ($r['ts'] ?? 0) > TTL) continue;
+        $row = [
+            'name' => $r['name'] ?? '',
+            'peer' => $r['peer'] ?? '',
+            'mode' => $r['mode'] ?? '1v1',
+            'kind' => $kind,
+        ];
+        if ($kind === 'spectate') {
+            if (isset($r['roster'])) $row['roster'] = $r['roster'];
+            if (isset($r['round'])) $row['round'] = $r['round'];
+            if (isset($r['data'])) $row['data'] = $r['data'];
         }
         $open[] = $row;
     }
-    return $open;
+    echo json_encode(['rooms' => $open]);
+    exit;
 }
 
-/** @return array{0:array,1:int} everything that needs a peer id; runs inside dbWrite() */
-function changeRooms(PDO $db, string $action, string $peer, string $name, string $mode, string $token, array $extra): array {
-    // prune stale entries
-    dbQuery($db, 'DELETE FROM rooms WHERE ts < ?', [time() - TTL]);
-
-    if ($action === 'leave') {
-        if (!ownsEntry(findRoom($db, $peer), $token)) return [['error' => 'token mismatch'], 403];
-        removeRoom($db, $peer);
-        return [['ok' => true], 200];
+if ($action === 'spectate-lookup') {
+    if ($name === '' || mb_strlen($name, 'UTF-8') > 32) {
+        http_response_code(400);
+        echo json_encode(['error' => 'bad room name']);
+        exit;
     }
-    if ($action === 'host') return registerRoom($db, 'lobby', $peer, $name, $mode, $token);
-    if ($action === 'spectate-register') return registerRoom($db, 'spectate', $peer, $name, $mode, $token, $extra);
-    if ($action === 'join') { // quick match only, never pairs with lobby hosts
-        $match = dbQuery($db, "SELECT peer FROM rooms WHERE kind = 'queue' AND peer <> ? ORDER BY seq LIMIT 1", [$peer])->fetchColumn();
-        removeRoom($db, $peer);
-        if ($match === false) addRoom($db, ['peer' => $peer, 'kind' => 'queue']);
-        else removeRoom($db, $match);
-        return [['match' => $match === false ? null : $match], 200];
+    $fp = fopen(STORE, 'c+');
+    if (!$fp || !flock($fp, LOCK_SH)) {
+        http_response_code(500);
+        echo json_encode(['error' => 'lock failed']);
+        exit;
     }
-    return [['error' => 'bad action'], 400];
+    $raw = stream_get_contents($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    $rooms = $raw ? (json_decode($raw, true) ?: []) : [];
+    $now = time();
+    $found = null;
+    foreach ($rooms as $r) {
+        if (($r['kind'] ?? '') !== 'spectate') continue;
+        if ($now - ($r['ts'] ?? 0) > TTL) continue;
+        if (($r['name'] ?? '') !== $name) continue;
+        $found = $r['peer'] ?? null;
+        break;
+    }
+    echo json_encode(['peer' => $found]);
+    exit;
 }
 
-try {
-    if ($action === 'list') {
-        echo json_encode(['rooms' => listRooms(db())]);
+if ($peer === '' || strlen($peer) > 128 || !preg_match('/^[A-Za-z0-9_-]+$/', $peer)) {
+    http_response_code(400);
+    echo json_encode(['error' => 'bad peer id']);
+    exit;
+}
+
+$fp = fopen(STORE, 'c+');
+if (!$fp || !flock($fp, LOCK_EX)) {
+    http_response_code(500);
+    echo json_encode(['error' => 'lock failed']);
+    exit;
+}
+
+$raw = stream_get_contents($fp);
+$rooms = $raw ? (json_decode($raw, true) ?: []) : [];
+$now = time();
+
+// prune stale entries
+$rooms = array_values(array_filter($rooms, fn($r) => $now - ($r['ts'] ?? 0) <= TTL));
+
+// find any existing entry for this peer once, up front — every
+// token-checked handler below needs it
+$existingIdx = null;
+foreach ($rooms as $i => $r) {
+    if (($r['peer'] ?? '') === $peer) { $existingIdx = $i; break; }
+}
+$existing = $existingIdx !== null ? $rooms[$existingIdx] : null;
+
+if ($action === 'leave') {
+    if (!ownsEntry($existing, $token)) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(403);
+        echo json_encode(['error' => 'token mismatch']);
         exit;
     }
-
-    if ($action === 'spectate-lookup') {
-        if ($name === '' || mb_strlen($name, 'UTF-8') > 32) fail('bad room name', 400);
-        $found = dbQuery(db(), "SELECT peer FROM rooms WHERE kind = 'spectate' AND name = ? AND ts >= ? ORDER BY seq LIMIT 1", [$name, time() - TTL])->fetchColumn();
-        echo json_encode(['peer' => $found === false ? null : $found]);
+    $rooms = array_values(array_filter($rooms, fn($r) => ($r['peer'] ?? '') !== $peer));
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($rooms));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    echo json_encode(['ok' => true]);
+    exit;
+} elseif ($action === 'host') {
+    if ($name === '' || mb_strlen($name, 'UTF-8') > 32) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(400);
+        echo json_encode(['error' => 'bad room name']);
         exit;
     }
-
-    if ($peer === '' || strlen($peer) > 128 || !preg_match('/^[A-Za-z0-9_-]+$/', $peer)) fail('bad peer id', 400);
-
-    $extra = [
-        'roster' => $rosterParam === null ? null : json_encode($rosterParam),
-        'round' => $roundParam,
-        'data' => $dataParam === null ? null : json_encode($dataParam),
-    ];
-    [$answer, $code] = dbWrite(db(), static fn(PDO $db): array => changeRooms($db, $action, $peer, $name, $mode, $token, $extra));
-    http_response_code($code);
-    echo json_encode($answer);
-} catch (DbBusy $e) {
-    fail('lock failed', 500);
-} catch (DbUnavailable $e) {
-    fail('database unavailable', 500);
-} catch (Throwable $e) {
-    fail('server error', 500);
+    if (!ownsEntry($existing, $token)) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(403);
+        echo json_encode(['error' => 'peer id already registered by someone else']);
+        exit;
+    }
+    // reuse the existing owner token across heartbeats; mint a fresh one
+    // only for a genuinely new (or previously unclaimed/legacy) entry
+    $ownToken = ($existing['token'] ?? '') !== '' ? $existing['token'] : bin2hex(random_bytes(16));
+    // one lobby entry per peer id; name is the display label
+    $rooms = array_values(array_filter($rooms, fn($r) => ($r['peer'] ?? '') !== $peer));
+    $rooms[] = ['peer' => $peer, 'name' => $name, 'kind' => 'lobby', 'mode' => $mode, 'ts' => $now, 'token' => $ownToken];
+    echo json_encode(['ok' => true, 'token' => $ownToken]);
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($rooms));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    exit;
+} elseif ($action === 'spectate-register') {
+    if ($name === '' || mb_strlen($name, 'UTF-8') > 32) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(400);
+        echo json_encode(['error' => 'bad room name']);
+        exit;
+    }
+    if (!ownsEntry($existing, $token)) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(403);
+        echo json_encode(['error' => 'peer id already registered by someone else']);
+        exit;
+    }
+    $ownToken = ($existing['token'] ?? '') !== '' ? $existing['token'] : bin2hex(random_bytes(16));
+    // one spectate entry per peer id; name is the room it's spectating for
+    $rooms = array_values(array_filter($rooms, fn($r) => ($r['peer'] ?? '') !== $peer));
+    $entry = ['peer' => $peer, 'name' => $name, 'kind' => 'spectate', 'mode' => $mode, 'ts' => $now, 'token' => $ownToken];
+    if ($rosterParam !== null) $entry['roster'] = $rosterParam;
+    if ($roundParam !== null) $entry['round'] = $roundParam;
+    if ($dataParam !== null) $entry['data'] = $dataParam;
+    $rooms[] = $entry;
+    echo json_encode(['ok' => true, 'token' => $ownToken]);
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($rooms));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    exit;
+} elseif ($action === 'join') { // quick match only, never pairs with lobby hosts
+    $match = null;
+    foreach ($rooms as $i => $r) {
+        if (($r['kind'] ?? 'queue') !== 'queue') continue;
+        if (($r['peer'] ?? '') === $peer) continue;
+        $match = $r['peer'];
+        array_splice($rooms, $i, 1);
+        break;
+    }
+    if ($match === null) {
+        $rooms = array_values(array_filter($rooms, fn($r) => ($r['peer'] ?? '') !== $peer));
+        $rooms[] = ['peer' => $peer, 'kind' => 'queue', 'ts' => $now];
+    } else {
+        $rooms = array_values(array_filter($rooms, fn($r) => ($r['peer'] ?? '') !== $peer));
+    }
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($rooms));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    echo json_encode(['match' => $match]);
+    exit;
+} else {
+    // previously an unconditional `else` (any unrecognized/misspelled
+    // action silently fell through to quick-match pairing/queueing
+    // instead of erroring) — the 400 response below was dead code that
+    // could never actually run. Now genuinely reachable.
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    http_response_code(400);
+    echo json_encode(['error' => 'bad action']);
+    exit;
 }

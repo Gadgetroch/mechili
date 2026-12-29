@@ -358,6 +358,7 @@
   },
   "input": "Entrada",
   "packPickup": "Mover um Pack",
+  "packPickupEditor": "Mover um Pack (Editor)",
   "packPickupMode": {
     "fast": "Rápido (um clique)",
     "classic": "Clássico (clique duplo)",

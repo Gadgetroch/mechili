@@ -359,6 +359,7 @@
   },
   "input": "Input",
   "packPickup": "Move a pack",
+  "packPickupEditor": "Move a pack (Editor)",
   "packPickupMode": {
     "mixed": "Units one click, buildings double click",
     "fast": "Fast (one click)",

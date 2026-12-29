@@ -69,6 +69,11 @@ const SNOW_BURY = 0.5;
 /** blades are full size up to GRASS_NEAR from the camera and gone at GRASS_FAR (world units) */
 const GRASS_NEAR = 110;
 const GRASS_FAR = 170;
+/** × GRASS_NEAR: where the blades begin to shrink, and to thin out; the share gone at the far end, over how soft a step */
+const FADE_FROM = 0.5;
+const THIN_FROM = 0.5;
+const THIN_BY = 0.8;
+const THIN_SOFT = 0.15;
 
 /** chunk edge length (world units) — the culling granularity */
 const CHUNK = 32;
@@ -240,7 +245,7 @@ export class GrassField {
                 (bakedNoise ? SLOPE_GROUND_FNS_BAKED : SLOPE_GROUND_FNS) +
                 `attribute vec4 aBlade;   // root x, y, z, yaw
 attribute vec4 aShape;   // width, height, lean, tint
-attribute vec4 aTone;    // its own brightness roll, its patch of lawn (worked out once, when planted)
+attribute vec4 aTone;    // its own brightness roll, its patch of lawn, its rank in the chunk (worked out once, when planted)
 uniform float uTime;
 uniform vec2 uBoardHalf;
 uniform vec4 uGrid;
@@ -263,6 +268,7 @@ varying float vBurn;
 varying float vFire;
 varying vec2 vZone;
 varying vec2 vBladeVar;
+varying float vAfar;
 // the board's height at a point: bilinear between the grid's nodes
 float boardHeight(vec2 p) {
     vec2 f = (p + uBoardHalf) / uGrid.zw;
@@ -333,7 +339,11 @@ float boardHeight(vec2 p) {
     float snowAt = smoothstep(snowLine - 40.0, snowLine + 15.0, root.y) * (1.0 - melt);
     vSnow = snowAt;
     // far from the camera the blades shrink away into the ground's own green (no hard edge)
-    float camFade = 1.0 - smoothstep(${this.near.toFixed(1)}, ${this.far.toFixed(1)}, distance(cameraPosition, root));
+    float camDistance = distance(cameraPosition, root);
+    float camFade = 1.0 - smoothstep(${(this.near * FADE_FROM).toFixed(1)}, ${this.far.toFixed(1)}, camDistance);
+    // and each has its own distance to go, before its chunk leaves it out (see updateView): none pops
+    float thin = clamp((camDistance - ${(this.near * THIN_FROM).toFixed(1)}) / ${(this.far - this.near * THIN_FROM).toFixed(1)}, 0.0, 1.0);
+    camFade *= clamp(((1.0 - ${THIN_BY.toFixed(2)} * thin) * ${(1 + THIN_SOFT).toFixed(2)} - aTone.z) / ${THIN_SOFT.toFixed(2)}, 0.0, 1.0);
     // burnt: down to stubble, and on the worst of it most blades are gone
     float h = aShape.y * mix(1.0, 0.22, burn) * (1.0 - squash) * camFade;
     float gone = burn > 0.5 ? step(0.35 + 0.6 * aTone.x, burn * burn) : 0.0;
@@ -361,10 +371,8 @@ float boardHeight(vec2 p) {
     vBurn = burn;
     // x: this blade's own brightness roll; y: a soft patch across the lawn (tens of units wide),
     // so whole stretches run a little darker or yellower than their neighbours
-    // (from afar the blades are as light as the lawn they stand on: no dark specks)
-    float afar = smoothstep(30.0, 90.0, distance(cameraPosition, root));
-    vBladeVar = vec2(mix(aTone.x, 1.0, afar), aTone.y);
-    vBladeT = max(t, 0.4 * afar);
+    vBladeVar = aTone.xy;
+    vAfar = smoothstep(30.0, 90.0, camDistance);
     // the ground's own lush / straw zones under this blade (the same noise and edges the ground's
     // grass variants use — groundQuality grassVariantsGlsl), so a blade on dry ground is dry too
     {
@@ -393,6 +401,7 @@ varying float vBurn;
 varying float vFire;
 varying vec2 vZone;
 varying vec2 vBladeVar;
+varying float vAfar;
 varying vec4 vStain;
 varying vec3 vMark;
 varying float vSnow;
@@ -402,7 +411,7 @@ varying float vSnow;
                         '#include <color_fragment>',
                         `#include <color_fragment>
     // deep green at the root (in the shade of the others), fresher toward the tip
-    vec3 root = mix(vec3(0.052, 0.078, 0.024), vec3(0.115, 0.098, 0.04), vZone.y);
+    vec3 root = mix(vec3(0.03, 0.048, 0.016), vec3(0.075, 0.064, 0.026), vZone.y);
     // muted tips, greener or drier per tuft; only now and then a bright yellow-green one
     vec3 tip = mix(vec3(0.08, 0.135, 0.036), vec3(0.115, 0.145, 0.046), vBladeTint);
     tip = mix(tip, vec3(0.14, 0.17, 0.05), smoothstep(0.9, 1.0, vBladeTint));
@@ -416,9 +425,11 @@ varying float vSnow;
     // yellow and some blue-green, and whole patches of the lawn a shade apart
     float shade = mix(0.65, 1.0, vBladeVar.x) * mix(0.82, 1.0, vBladeVar.y);
     vec3 hueShift = mix(vec3(0.92, 1.0, 1.1), vec3(1.08, 1.0, 0.86), vBladeTint * 0.6 + vBladeVar.y * 0.4);
-    grass *= shade * hueShift * mix(1.0, 2.2, vBladeT);
+    grass *= shade * hueShift;
     // a blade is folded along its middle: one half catches less light
-    grass *= mix(0.84, 1.06, vBladeSide);
+    grass *= mix(0.74, 1.06, vBladeSide);
+    // far away a blade takes the colour of the ground under it, neither a dark speck nor a light one
+    grass = mix(grass, mix(vec3(0.084, 0.124, 0.037), vec3(0.152, 0.14, 0.054), vZone.y), vAfar);
     vec3 dry = mix(grass * vec3(1.35, 1.15, 0.55), vec3(0.42, 0.36, 0.14), 0.3);
     grass = mix(grass, dry, uDryGrass * (0.6 + 0.4 * vBladeTint)) * uGrassTint;
     // under snow the grass is white, the whole blade
@@ -448,7 +459,7 @@ varying float vSnow;
     nonPerturbedNormal = normal;`,
                     );
         };
-        mat.customProgramCacheKey = () => `grass-field-v24-${slopeNoiseUniform.value ? 'bn-' : ''}tufts-${this.far.toFixed(0)}-${WIND_CACHE_KEY}`;
+        mat.customProgramCacheKey = () => `grass-field-v26-${slopeNoiseUniform.value ? 'bn-' : ''}tufts-${this.far.toFixed(0)}-${WIND_CACHE_KEY}`;
         return mat;
     }
 
@@ -571,6 +582,7 @@ varying float vSnow;
                 }
                 const n = blade.length / 4;
                 if (n === 0) continue;
+                for (let i = 0; i < n; i++) tone[i * 4 + 2] = Math.floor((i / n) * 255);
                 const geo = new InstancedBufferGeometry();
                 geo.index = this.blade.index;
                 geo.setAttribute('position', this.blade.getAttribute('position'));
@@ -678,8 +690,9 @@ varying float vSnow;
             const show = d < reach;
             c.mesh.visible = show;
             if (!show) continue;
-            const t = Math.min(1, Math.max(0, (d - this.near * 0.7) / (this.far - this.near * 0.7)));
-            c.geo.instanceCount = Math.max(1, Math.ceil(c.n * (1 - 0.75 * t)));
+            // by its nearest blade: those left out have already shrunk to nothing
+            const t = Math.min(1, Math.max(0, (d - CHUNK * 0.75 - this.near * THIN_FROM) / (this.far - this.near * THIN_FROM)));
+            c.geo.instanceCount = Math.max(1, Math.ceil(c.n * Math.min(1, (1 - THIN_BY * t) * (1 + THIN_SOFT) + 1 / 255)));
         }
     }
 

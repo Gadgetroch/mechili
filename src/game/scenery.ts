@@ -68,6 +68,7 @@ import {
     type BattleMap,
 } from './map';
 import { isSeaShape } from './terrainShapes';
+import { createBackdrop } from './backdrop';
 import { biomeDistance, biomeLook, biomeMountain, pondRadii, type Biome, type BiomeLook } from './biome';
 import { createBiomeProps } from './biomeProps';
 import { createPoolMesh, inPool, placePools, type Pool } from './marshPools';
@@ -102,6 +103,7 @@ import {
     updateBillboardLight,
     widestForestScale,
     sceneryHqVegetation,
+    solidForest,
     snapVegetationSeason,
     setVegetationSeason,
     setVegetationSnowCover,
@@ -626,6 +628,12 @@ function pastBoard(halfW: number, halfH: number, x: number, z: number): number {
     return detHypot(ox, oz);
 }
 
+const FOREST_SECTORS = 8;
+
+function forestSector(x: number, z: number): number {
+    return Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * FOREST_SECTORS) % FOREST_SECTORS;
+}
+
 /** the land round the board without its textures (see paintBareLand) */
 const BARE_LAND = { grass: new Color(0x3f4f26), dryGrass: new Color(0x5a5c33), wood: new Color(0x18240f), rock: new Color(0x77706a), snow: new Color(0xe9eef2) };
 
@@ -641,20 +649,12 @@ interface Lawn {
     between?: number;
 }
 const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
-    ultra: { band: 170, density: 9, size: 1.6, reach: 1, segments: 3 },
-    high: { band: 90, density: 8, size: 1.8, reach: 1, segments: 2 },
-    // (weak machines play on Medium: a few tufts in patches, on the board only)
-    medium: { band: 0, density: 1.2, size: 2, reach: 1, segments: 2, between: 0.04 },
+    ultra: { band: 170, density: 9, size: 1.2, reach: 1, segments: 3 },
+    high: { band: 90, density: 8, size: 1.3, reach: 1, segments: 2 },
 };
 
 /** after the ground (GROUND_ORDER), before the overlays on it (1) */
 const SKY_LAST_ORDER = 0.7;
-
-const FOREST_SECTORS = 8;
-
-function forestSector(x: number, z: number): number {
-    return Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * FOREST_SECTORS) % FOREST_SECTORS;
-}
 
 /**
  * The same sampler, not worked out again for a point asked for lately: the lawn's mask, its slope
@@ -676,7 +676,6 @@ function rememberRecent(sample: HeightSampler): HeightSampler {
         return heights[slot]!;
     };
 }
-
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
@@ -869,6 +868,9 @@ export class Scenery {
     // weather hooks, wired up by the create* builders below
     private repaintSky!: (zenith: string, mid: string, horizon: string) => void;
     private sunGlow!: Sprite;
+    /** what stands on the horizon of a landscape (see backdrop.ts) */
+    private backdrop: Mesh | null = null;
+    private readonly sunSide = { value: new Vector3(0, 1, 0) };
     private cloudMaterial!: MeshBasicMaterial;
     private volumetricCloudMaterial: VolumetricCloudMaterial | null = null;
     /** the unit box every volumetric cloud is drawn in */
@@ -1227,6 +1229,10 @@ export class Scenery {
         this.skyDome = this.createSkyDome();
         this.skyGroup.add(this.skyDome, this.createSunGlow());
         this.group.add(this.skyGroup);
+        if (biome && !landscape && !sea) {
+            this.backdrop = createBackdrop(biome, (seed % 997) / 997, this.quality === 'low' || this.quality === 'off', this.waterSky.horizon, this.sunSide);
+            this.skyGroup.add(this.backdrop);
+        }
         this.group.add(this.createOuterGround(map));
         if (sea) {
             this.group.add(sea.createFloor(this.waterSize));
@@ -1898,7 +1904,16 @@ export class Scenery {
         }
         this.weather?.update(dtSeconds, cameraPos);
         // by day after everything solid, so only the sky that shows is painted; at night before the stars
-        if (this.skyDome) this.skyDome.renderOrder = this.weather?.starsShown ? -2 : SKY_LAST_ORDER;
+        if (this.skyDome) {
+            const stars = this.weather?.starsShown ?? false;
+            this.skyDome.renderOrder = stars ? -2 : SKY_LAST_ORDER;
+            this.seaWorld?.orderMainland(this.skyDome.renderOrder, stars);
+        }
+        if (this.backdrop) {
+            // right over the sky, and over the stars at night
+            this.backdrop.renderOrder = this.weather?.starsShown ? -0.5 : SKY_LAST_ORDER + 0.01;
+            this.sunSide.value.copy(this.sunGlow.position);
+        }
         updateVegetationSeason(dtSeconds);
         windTimeUniform.value = this.time;
         if (this.weather) {
@@ -3985,7 +4000,7 @@ export class Scenery {
     private applyOuterGroundSnowOnly(material: MeshStandardMaterial): void {
         material.onBeforeCompile = (shader) => {
             // Drive this uniform from the weather system (see update loop).
-            shader.uniforms.uSnowCover = { value: 0 };
+            shader.uniforms.uSnowCover = { value: this.groundSnowCover };
             shader.uniforms.uSlopeNoise = slopeNoiseUniform;
             this.outerGroundSnowUniform = shader.uniforms.uSnowCover as { value: number };
             shader.uniforms.uAlpineCap = this.outerGroundAlpineUniform;
@@ -4167,7 +4182,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             shader.uniforms.uLakeDepthSpan = this.lakeDepthSpanUniform;
             shader.uniforms.uLakeTime = this.lakeTimeUniform;
             shader.uniforms.uLakeFreeze = this.waterFreezeUniform ?? { value: 0 };
-            shader.uniforms.uSnowCover = { value: 0 };
+            shader.uniforms.uSnowCover = { value: this.groundSnowCover };
             this.outerGroundSnowUniform = shader.uniforms.uSnowCover as { value: number };
             shader.uniforms.uAlpineCap = this.outerGroundAlpineUniform;
             shader.uniforms.uDryGrass = summerDryUniform;
@@ -5255,7 +5270,8 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             }
 
             // far from the board the lighter mesh does: it is only ever seen small
-            const [farFrom, horizonFrom] = this.quality === 'ultra' ? FAR_FOREST.ultra : FAR_FOREST.other;
+            // (the picture cards are as light as can be: one mesh for every distance)
+            const [farFrom, horizonFrom] = !solidForest(this.quality) ? [Infinity, Infinity] : this.quality === 'ultra' ? FAR_FOREST.ultra : FAR_FOREST.other;
             const distanceOf = (p: Plant) => {
                 const away = p.near ? 0 : forestRoom(map, p.x, p.z);
                 return away > horizonFrom ? 2 : away > farFrom ? 1 : 0;

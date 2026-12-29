@@ -610,8 +610,8 @@ export interface WeatherHandles {
     forestFogMaterial: MeshBasicMaterial | null;
     /** scenery-tier multiplier on the fog cards' opacity */
     forestFogScale: number;
-    /** multipliers on the distance fog (the biome's haze) */
-    haze?: { near: number; far: number; tint: readonly [number, number, number] };
+    /** multipliers on the distance fog and the light (the biome's haze) */
+    haze?: { near: number; far: number; tint: readonly [number, number, number]; light?: number };
     /** camera-following group (sky dome home) — stars live here */
     skyGroup: Group;
     /** world-space scenery group — rain + near clouds live here */
@@ -705,7 +705,8 @@ export class Weather {
     private sceneIndex = 0; // Spring morning
     private target: ComposedTarget;
     /** renderer's tone-mapping exposure before the weather system starts driving it */
-    private readonly baseExposure: number;
+    /** the renderer's own exposure, before the weather's */
+    readonly baseExposure: number;
 
     private readonly rainGroup = new Group();
     private readonly rainMaterial: PointsMaterial;
@@ -1164,7 +1165,7 @@ export class Weather {
         h.hemi.color.copy(s.hemiSky);
         h.hemi.groundColor.copy(s.hemiGround);
         h.hemi.intensity = s.hemiIntensity;
-        h.renderer.toneMappingExposure = this.baseExposure * s.exposureMul;
+        h.renderer.toneMappingExposure = this.baseExposure * s.exposureMul * (h.haze?.light ?? 1);
 
         const glowMat = h.glow.material;
         glowMat.color.copy(s.glow);

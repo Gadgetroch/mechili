@@ -5159,7 +5159,8 @@ export class BattleSim {
                 } else if (conform && skin && a.alive && !(a.fallSpeed ?? 0)) conformToGround(a.mesh, conform, skin, a.rx, a.rz, seat);
                 else {
                     a.mesh.position.y = groundY;
-                    if (skin && a.alive && leansIntoRun(a.unit.type.id)) {
+                    // (a wall crawler's pitch is crawlPose's own, which reads it back off the mesh)
+                    if (skin && a.alive && !a.unit.type.wallCrawler && leansIntoRun(a.unit.type.id)) {
                         a.body = tickBodyMotion(a.body, timeSeconds, yaw, moving, a.hp, a.maxHp, a.index);
                         const turn = a.mesh.rotation;
                         // (one write: each one rebuilds the quaternion)

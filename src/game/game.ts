@@ -20,6 +20,7 @@ import {
     Vector3,
     WebGLRenderer,
     type Mesh,
+    type Group,
     type Object3D,
     type ShadowMapType,
     type Material,
@@ -48,8 +49,6 @@ import { openPadKeyboard } from '../engine/padKeyboard';
 import { GamepadHints } from '../ui/gamepadHints';
 import { disposeScene } from '../engine/disposeScene';
 import { ActionDispatcher, buildingUpgradeFor, nextTacticId, spawnGarrisonPost, type ActionContext, garrisonFovYaw, postSize, postedLoad, prepareHazardPours, resetOilFieldToBaseline, levelCost, quantizeWorld, quantizeYaw, xpThresholdFor, type Action, type LoggedAction, type RuneWorksState, type TacticIdSource } from './actions';
-import { allyPublic, openEnvelope, openShare, randomHex, roundKey, sealMessage, SealSecrets, SealStore, shareSecret, sideDigest, type BuildMessage, type SealedEntry, type SealedEnvelope } from './sealedDeploy';
-import { isBuildMessage, remoteActionFault } from './actionCheck';
 import {
     emptyForgeSlots,
     forgeSeatCanInsert,
@@ -144,9 +143,11 @@ import { clearWardDomes, createWardDomeMesh, updateWardDomes, wardDomeSpawnFromE
 import { ForgeFx, forgeGlowMode } from './forgeFx';
 import { GarrisonFx } from './garrisonFx';
 import { hasFlagNode, StrongholdFlags } from './strongholdFlags';
+import { BuildingPennants } from './buildingPennants';
+import { MapLife } from './mapLife';
 import { StrongholdCommanders } from './strongholdCommander';
 import { HordeMarkers, type HordeMarkerSpot } from './hordeMarkers';
-import { takePrewarmedRenderer } from './gpuWarmup';
+import { compileFor, takePrewarmedRenderer } from './gpuWarmup';
 import { audio, playMatchMusic, setUnitTypes as setAudioUnitTypes } from './audio';
 import { saveScreenshot, videoRecorder } from './videoRecorder';
 import { saveReloadCamera, takeCameraHandOff, takeReloadCamera } from './reloadCamera';
@@ -156,7 +157,7 @@ import { ConversionFx } from './conversionFx';
 import { IceBlocks } from './iceBlocks';
 import { IceTrailFx } from './iceTrailFx';
 import { DragonFx } from './dragonFx';
-import { endBuildingBreakup, setBreakupDust, warmBuildingBreakup } from './buildingBreakup';
+import { endBuildingBreakup, setBreakupDust, warmBuildingBreakup, wrecksToWarm } from './buildingBreakup';
 import { endBuildingDamage } from './buildingDamage';
 import { buildingColorsOf, rubbleSourceAt, setRubbleSource, type RubbleSource } from './buildingColors';
 import { BuildingHazardFx } from './buildingHazardFx';
@@ -356,7 +357,7 @@ import {
 } from './seats';
 import { getAvatarDataUrl } from './avatar';
 import { HpBars } from '../ui/hpBars';
-import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SealSign, type SelectionInfo } from '../ui/hud';
+import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SelectionInfo } from '../ui/hud';
 import { groupSteps, type GroupActionId, type GroupStep } from './groupActions';
 import type { YearProgress } from '../ui/yearTally';
 import { renderAllUnitIcons } from '../ui/savedUnitIcons';
@@ -676,6 +677,9 @@ export class Game {
     private readonly forgeFx = new ForgeFx();
     private readonly garrisonFx = new GarrisonFx();
     private readonly strongholdFlags = new StrongholdFlags();
+    private readonly buildingPennants = new BuildingPennants();
+    /** birds, fireflies, tumbleweeds… (null: scenery off) */
+    private mapLife: MapLife | null = null;
     private readonly strongholdCommanders: StrongholdCommanders;
     private readonly hordeMarkers: HordeMarkers;
     private readonly towerDebuffFx: TowerDebuffFx;
@@ -1969,7 +1973,6 @@ export class Game {
             speedMultiplier?: number;
             /** star guest: the host's seq counters (see the matchCatchUp message) */
             seqs?: number[];
-            seal?: Extract<NetMessage, { type: 'matchCatchUp' }>['seal'];
         } | null = null,
         /** 2v2+ star-topology connection — mutually exclusive with `net`.
          *  `settings.seats` must already be the LOCALIZED roster (via
@@ -2299,6 +2302,7 @@ export class Game {
         this.seed = settings.seed ?? (Math.random() * 0x7fffffff) | 0;
         this.scenery = new Scenery(this.map, this.seed, this.landscape, settings.biome);
         this.scene.add(this.scenery.group);
+        this.createMapLife();
         this.inputDisposers.push(onPrefsChange(() => this.applyPrefs()));
         this.rallyVisuals = new RallyVisuals(this.scene, this.map);
         this.spellVisuals = new SpellVisuals(this.scene, this.types);
@@ -2446,12 +2450,13 @@ export class Game {
         this.gamepad.onActivity = () => noteGamepadActivity();
         // one left click / A on a pack selects and picks it up (a right click only selects)
         // (Settings → Input: 'classic' keeps the two clicks, 'mixed' keeps them for buildings)
+        // (the editor and its test battles have their own: Move a pack (Editor))
+        const pickup = () => (this.editorMode ? prefs().packPickupEditor : prefs().packPickup);
         this.placement.selectPicksUp = (unit) => {
-            const mode = prefs().packPickup;
+            const mode = pickup();
             return inputMode() !== 'touch' && (mode === 'fast' || (mode === 'mixed' && !unit.type.structure));
         };
-        this.placement.pickUpNeedsTwoClicks = (unit) =>
-            inputMode() !== 'touch' && prefs().packPickup === 'mixed' && !!unit.type.structure;
+        this.placement.pickUpNeedsTwoClicks = (unit) => inputMode() !== 'touch' && pickup() === 'mixed' && !!unit.type.structure;
         this.gamepad.onRotate = () => this.placement.rotateSelected();
         this.gamepad.onMenu = () => this.togglePauseMenu();
         // Y held: End deployment (the editor's Test battle) — as its button
@@ -2815,7 +2820,7 @@ export class Game {
         this.spawnTowers();
         this.placement.enabled = false;
         if (resume) {
-            this.hydrate(resume.actions, resume.battleElapsed, !resume.local, resume.seal);
+            this.hydrate(resume.actions, resume.battleElapsed, !resume.local);
             // replay always resets the round's clock to a fresh full timer
             // time from whoever exported, so a rebuild can't hand either
             // side extra deployment time
@@ -3503,7 +3508,7 @@ export class Game {
     private warmDetailedGround(): Promise<void> {
         return Promise.all([this.map.groundReady, this.scenery.meadowReady]).then(() => {
             if (this.disposed) return;
-            this.renderer.compile(this.scene, this.rig.camera);
+            void compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
             this.renderFrame();
         });
     }
@@ -3679,8 +3684,10 @@ export class Game {
      */
     private warmGpuPrograms(): void {
         this.primeForWarm();
-        this.renderer.compile(this.scene, this.rig.camera);
+        this.syncPostFx('battle');
+        void compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
         this.renderFrame();
+        this.syncPostFx();
         this.restoreAfterWarm();
     }
 
@@ -3703,7 +3710,7 @@ export class Game {
             this.blobShadows.sync([{ x: 0, z: 0, radius: 1 }]);
         }
         this.weather?.primeForCompile();
-
+        this.birds.primeForCompile();
     }
 
     /** undo {@link primeForWarm} and draw the real frame */
@@ -3753,12 +3760,34 @@ export class Game {
         if (this.disposed) return;
         report(0.35, 'shaders');
         this.primeForWarm();
-        await this.renderer.compileAsync(this.scene, this.rig.camera);
-        if (this.disposed) return;
-        report(0.75, 'textures');
-        await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
-        if (this.disposed) return;
-        this.renderFrame();
+        // what the first battle draws, drawn here once: its post passes and the wreckage of the buildings.
+        // Compiled at "End deployment" instead, they froze the game for a second or more.
+        this.syncPostFx('battle');
+        const wrecks: { wreck: Object3D; free: () => void }[] = [];
+        try {
+            for (const root of this.buildingRoots()) {
+                for (const one of wrecksToWarm(root, this.renderer)) {
+                    wrecks.push(one);
+                    this.scene.add(one.wreck);
+                    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+                    if (this.disposed) return;
+                }
+            }
+            await compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
+            if (this.disposed) return;
+            report(0.75, 'textures');
+            await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
+            if (this.disposed) return;
+            this.sun.shadow.needsUpdate = true;
+            this.renderFrame();
+        } finally {
+            // (also when the match was left while it loaded)
+            for (const { wreck, free } of wrecks) {
+                wreck.removeFromParent();
+                free();
+            }
+        }
+        this.syncPostFx();
         this.restoreAfterWarm();
         report(1, 'done');
     }
@@ -4170,6 +4199,8 @@ export class Game {
 
         // outer world + weather (restore the current atmosphere)
         const weatherSnapshot = this.weather?.snapshot ?? null;
+        // the next weather starts from the plain exposure, not from this one's
+        if (this.weather) this.renderer.toneMappingExposure = this.weather.baseExposure;
         this.scene.remove(this.scenery.group);
         disposeTree(this.scenery.group);
         this.scenery.disposeWaterReflection();
@@ -4177,6 +4208,7 @@ export class Game {
         this.scenery.setWaterMirror(this.effectToggles.isEnabled('waterMirror'));
         this.scenery.setLakeBed(this.effectToggles.isEnabled('lakeBed'));
         this.scene.add(this.scenery.group);
+        this.createMapLife();
         if (sceneryWeatherFx(scenery)) {
             if (!this.scene.fog) this.scene.fog = new Fog(THEME.sky, THEME.fogNear, THEME.fogFar);
             this.weather = this.scenery.createWeather(
@@ -4204,6 +4236,9 @@ export class Game {
             this.scenery.attachSun(this.sun);
             this.hemi.intensity = THEME.hemiIntensity;
         }
+
+        // (from the pause menu no frame updates it until the game goes on)
+        this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
 
         const outer = this.scenery.getOuterGroundMesh();
         if (outer) this.editorSession?.reattach(outer, this.groundMesh);
@@ -4349,6 +4384,8 @@ export class Game {
         this.acidFx.dispose();
         this.hordeMarkers.dispose();
         this.strongholdFlags.dispose();
+        this.buildingPennants.dispose();
+        this.mapLife?.dispose();
         this.strongholdCommanders.dispose();
         this.towerDebuffFx.dispose();
         this.collapseFx.dispose();
@@ -4463,10 +4500,10 @@ export class Game {
 
     /** Vignette / bloom in combat; AO also in build so placement stays readable. The sharpening
      *  (it rides on the post effects' level: high sharpens, ultra adds local contrast) both. */
-    private syncPostFx(): void {
+    private syncPostFx(phase = this.phase): void {
         const p = prefs();
         const look = touchFirstDevice() ? 'off' : p.bloom;
-        if (this.phase === 'battle') {
+        if (phase === 'battle') {
             this.postFx.setEffects(p.vignette, p.bloom, p.ao, look);
             this.fireFx.setBloomComp(p.bloom);
             this.conversionFx.setBloomComp(p.bloom);
@@ -4642,6 +4679,7 @@ export class Game {
             links: () => this.editorLinks,
             quit: () => this.quitToMenu(),
             skipTest: () => this.skipTestBattle(),
+            pauseExtras: (extras) => this.hud.setPauseExtras(extras),
             scene: this.scene,
             camera: this.rig.camera,
             map: this.map,
@@ -6046,8 +6084,6 @@ export class Game {
 
     private aiThinkHost(seat: SeatId, difficulty: AiDifficulty): AiThinkHost | undefined {
         if (difficulty !== 'learner' || this.editorMode || this.watching || (this.star && !this.runsAi(seat))) return undefined;
-        // it plans while its ally deploys: beside a sealed one it would plan on cells already taken
-        if (this.sealedSeats().some((s) => this.seats[s]!.team === this.seats[seat]!.team)) return undefined;
         this.aiThinkMatch ??= new AiThinkMatch({
             placement: this.placement,
             dispatcher: this.dispatcher,
@@ -6057,7 +6093,7 @@ export class Game {
             map: this.map,
             settings: this.settings,
             seats: () => this.seats,
-            seatReady: () => this.seatReady.map((ready, s) => ready || this.sealLockedIn(s)),
+            seatReady: () => this.seatReady,
             flankSpawnMult: () => this.flankSpawnMult,
             tacticIds: [this.spellStampIds, this.rallyRouteIds, this.oilStampIds],
             round: () => this.round,
@@ -6221,7 +6257,7 @@ export class Game {
     private sendStarBuildMessage(msg: Extract<NetMessage, { type: 'action' | 'undo' }>): void {
         if (!this.star) return;
         if (this.star.role === 'guest') {
-            this.star.session.send(this.sealOutgoing(msg));
+            this.star.session.send(msg);
             return;
         }
         const fromSeat =
@@ -6242,7 +6278,6 @@ export class Game {
         // mirrorBuildToSpectators call sites (own outgoing + peer incoming)
         // in one place
         this.mirrorBuildToSpectators(msg, this.star.hub.sideOf(fromSeat));
-        this.syncSealLock();
         if (msg.type === 'action' && msg.action.kind === 'endDeployment') this.maybeStartStarBattle();
     }
 
@@ -6277,8 +6312,7 @@ export class Game {
         if (!this.deployReady.player || !this.deployReady.enemy) return;
         if (!this.hydrating) {
             this.star.hub.flushAllBuffers();
-            this.revealSealLock();
-            for (const seat of this.star.hub.connectedSeats()) this.sendWhenCaughtUp(seat, { type: 'starBattleStart', round: this.round });
+            this.star.hub.broadcast({ type: 'starBattleStart', round: this.round });
         }
         this.spectatorHub?.flushBuildBuffers();
         this.startBattlePhase();
@@ -7647,10 +7681,6 @@ export class Game {
             const from = entry.action.seat;
             if (from !== undefined) seqs[from] = Math.max(0, (seqs[from] ?? 0) - 1);
         }
-        const seal = this.sealCatchUp(seat);
-        // sealed messages count as seen: only its own side gets them with the snapshot
-        if (!seal.seal) for (const [from, store] of this.sealStores) seqs[from] = Math.max(0, (seqs[from] ?? 0) - store.size);
-        this.heldForSeat.set(seat, []);
         const next = seqs.slice();
         hub.send(seat, {
             type: 'matchCatchUp',
@@ -7675,7 +7705,6 @@ export class Game {
             speedMultiplier: this.speedSteps[this.speedIndex]!,
             viewer: { kind: 'seat', seat },
             seqs,
-            ...seal,
         });
         // backfill whatever the snapshot just excluded (see
         // excludedActionsForSeatResume's own doc comment for why this is
@@ -7908,7 +7937,7 @@ export class Game {
             ai.chooseStarter(this.starterOfferFor(def.team, rng, seat));
             this.afterStarterPick();
         } else if (this.phase === 'build' && !this.seatReady[seat]) {
-            if (!this.closeSealedSeat(seat)) ai.onBuildPhase(this.round);
+            ai.onBuildPhase(this.round);
         } else if (this.phase === 'battle' && !this.starBattleReadySeats.has(seat)) {
             // same reasoning, one phase later: markStarBattleReady's
             // allReady check treats AI seats as vacuously ready, but that
@@ -8601,7 +8630,6 @@ export class Game {
         sourceLog: LoggedAction[],
         liveBattleElapsed: number | null = null,
         swapTeams = true,
-        seal?: Extract<NetMessage, { type: 'matchCatchUp' }>['seal'],
     ): void {
         this.hydrating = true;
         // A foreign log (peer export) carries each action's canonical seat
@@ -8637,7 +8665,6 @@ export class Game {
         this.starterOfferFor('enemy', this.rngCards.enemy);
 
         this.replayLogFrom(log, liveBattleElapsed);
-        this.restoreSealed(seal);
         this.hydrating = false;
         // startBuildPhase skips AI while hydrating — if we landed on a fresh
         // build phase (log ended at the previous round's lock-ins), kick the
@@ -9515,13 +9542,6 @@ export class Game {
         const star = this.star;
         const isHost = star.role === 'host';
         if (this.onStartBarrierMessage(msg, fromSeat, isHost)) return;
-        // a NaN counter would poison this seat's numbering for the rest of the match
-        if (isHost && (msg.type === 'action' || msg.type === 'undo') && !isBuildMessage(msg)) {
-            this.refuseRemote(fromSeat!, 'malformed message');
-            return;
-        }
-        if (this.onSealMessage(msg, fromSeat)) return;
-        if (!isHost && (msg.type === 'action' || msg.type === 'undo') && this.knownFromEnvelope(msg)) return;
         if (msg.type === 'action') {
             // host: stamp the CONNECTION's seat, never the sender's claim.
             // Relay happens AFTER dispatch (inside drainStarRemoteQueue), not
@@ -9531,14 +9551,12 @@ export class Game {
             const seat = isHost ? fromSeat! : msg.action.seat!;
             const action = msg.action.seat === seat ? msg.action : { ...msg.action, seat };
             if (this.checkStarSeq(seat, msg.seq, isHost)) {
-                if (isHost && this.holdBehindSeal(seat, { ...msg, action })) return;
                 this.starRemoteQueue.push({ round: msg.round, seat, action, seq: msg.seq });
                 this.drainStarRemoteQueue();
             }
         } else if (msg.type === 'undo') {
             const seat = isHost ? fromSeat! : (msg.seat ?? this.humanSeat);
             if (this.checkStarSeq(seat, msg.seq, isHost)) {
-                if (isHost && this.holdBehindSeal(seat, msg)) return;
                 this.starRemoteQueue.push({ round: msg.round, seat, undo: true, seq: msg.seq });
                 this.drainStarRemoteQueue();
             }
@@ -9611,10 +9629,7 @@ export class Game {
                 this.finishOrContinueAfterBattle();
             }
         } else if (msg.type === 'starBattleStart') {
-            if (!isHost && msg.round === this.round && this.phase === 'build') {
-                this.checkSealCommitment();
-                this.startBattlePhase();
-            }
+            if (!isHost && msg.round === this.round && this.phase === 'build') this.startBattlePhase();
         } else if (msg.type === 'starCheck') {
             // trust the CONNECTION's seat, never the sender's claim — same
             // reasoning as onStarMessage's 'action' handling above. A guest
@@ -9742,16 +9757,8 @@ export class Game {
             // in flight — and each needs its own resolution/announcement.
             if (isHost && fromSeat !== undefined) {
                 // its new Game is listening now: release what was held since the snapshot
-                if (this.catchUpAgain.delete(fromSeat)) {
-                    this.starSeatReconnected(fromSeat);
-                    return;
-                }
                 if (star.role === 'host') {
-                    const battleStart = this.releaseHeld(fromSeat);
                     star.hub.releaseSeat(fromSeat, (side) => !this.fogOfWar || this.starSideLocked(side));
-                    this.resendSealLock(fromSeat);
-                    // only now: what was held above still belongs to the round before the battle
-                    for (const held of battleStart) star.hub.send(fromSeat, held);
                 }
                 if (this.pendingStarSeats.has(fromSeat)) this.starSeatReady(fromSeat);
                 if (this.pendingSyncSeats.has(fromSeat)) {
@@ -9828,12 +9835,7 @@ export class Game {
             } else if (head.action) {
                 const team = this.seats[head.seat]?.team;
                 if (team) {
-                    let resolved = { ...head.action, team, seat: head.seat };
-                    if (this.star?.role === 'host') {
-                        const accepted = this.acceptRemoteAction(resolved);
-                        if (!accepted) continue;
-                        resolved = accepted;
-                    }
+                    const resolved = { ...head.action, team, seat: head.seat };
                     this.dispatcher.dispatch(resolved);
                     this.relayStarBuildMessage(
                         { type: 'action', round: head.round, action: resolved, seq: head.seq },
@@ -9850,7 +9852,7 @@ export class Game {
                     // buffered a moment after the flush already emptied
                     // everything and is never sent (repro: the last seat to
                     // pick leaves the others stuck "waiting for opponent").
-                    if (resolved.kind === 'chooseCard') {
+                    if (head.action.kind === 'chooseCard') {
                         this.refreshShopHud();
                         this.syncSpecialities();
                         this.maybeStartMatch();
@@ -9921,410 +9923,6 @@ export class Game {
             [deck[i], deck[j]] = [deck[j]!, deck[i]!];
         }
         return deck.slice(0, n);
-    }
-
-    /** star host: what was refused from each seat, for diagnostics */
-    private readonly refusedRemote: number[] = [];
-
-    /** refused = ignored and counted: never a kick, never a held-up match */
-    private refuseRemote(seat: SeatId, reason: string, kind?: string): void {
-        this.refusedRemote[seat] = (this.refusedRemote[seat] ?? 0) + 1;
-        this.debugLog.log('star.actionRefused', { seat, kind, reason });
-        console.warn(`[star] refused from seat ${seat}: ${kind ?? 'message'} (${reason})`);
-    }
-
-    /**
-     * Star host: the last look at a remote seat's action before it is applied —
-     * its shape (actionCheck.ts), and that a picked card was really offered.
-     */
-    private acceptRemoteAction<A extends Action & { seat: SeatId }>(action: A): A | null {
-        const seat = action.seat;
-        const fault = remoteActionFault(action);
-        if (fault) {
-            this.refuseRemote(seat, fault, action.kind);
-            return null;
-        }
-        if (action.kind === 'roundCard' && action.cardId !== null) {
-            if (this.drawRoundOffer().some((c) => c.id === action.cardId)) return action;
-            this.refuseRemote(seat, 'card not offered', action.kind);
-            return null;
-        }
-        if (action.kind === 'chooseCard') {
-            const hub = (this.star as Extract<StarRole, { role: 'host' }>).hub;
-            const rng = mulberry32(seedFrom(this.seed, `cards-${hub.sideOf(seat)}`));
-            const offer = this.starterOfferFor(action.team, rng, seat);
-            if (offer.some((c) => c.id === action.cardId)) return action;
-            this.refuseRemote(seat, 'specialist not offered', action.kind);
-            // the match waits for every pick: take the first offered one instead — the
-            // sender then differs from us, which the round-1 hash check resyncs
-            return offer[0] ? { ...action, cardId: offer[0].id } : null;
-        }
-        return action;
-    }
-
-    // ---- sealed deployment (see sealedDeploy.ts) ---------------------------
-
-    /** star match with a live host and fog; off everywhere else */
-    private get sealingOn(): boolean {
-        return !!this.settings.sealedDeploy && !!this.star && this.fogOfWar && !this.watching;
-    }
-
-    /** host: the seats whose actions arrive sealed — the humans facing us */
-    private sealedSeats(): SeatId[] {
-        if (!this.sealingOn || this.star?.role !== 'host') return [];
-        const hub = this.star.hub;
-        const ours = hub.sideOf(this.humanSeat);
-        return this.seats.flatMap((s, seat) => (s.controller === 'human' && hub.sideOf(seat) !== ours ? [seat] : []));
-    }
-
-    /** host: what each of them sent and we have not applied yet */
-    private readonly sealStores = new Map<SeatId, SealStore>();
-    private sealArrivals = 0;
-    /** host: public keys the allies facing us exchange through us */
-    private readonly sealPublics = new Map<SeatId, string>();
-    /** host: messages for a seat whose rebuilt Game is not listening yet */
-    private readonly heldForSeat = new Map<SeatId, NetMessage[]>();
-    /** host: seats whose rebuilt Game needs another catch-up as soon as it listens */
-    private readonly catchUpAgain = new Set<SeatId>();
-    /** host: our side's commitment of this round */
-    private sealLock: { round: number; salt: string; digest: string } | null = null;
-    /** guest: the host's commitment, checked at battle start */
-    private sealPromise: { round: number; digest: string; salt?: string } | null = null;
-    /** guest: this match's secrets, its own and its ally's */
-    private sealSecrets: SealSecrets | null = null;
-    private sealGreeted = false;
-    /** guest: an ally's envelopes, until its secret or the cleartext is here */
-    private allySealed: { seat: SeatId; env: SealedEnvelope }[] = [];
-
-    private get guestSeals(): boolean {
-        return this.sealingOn && this.star?.role === 'guest' && !this.star.session.hostless && this.side === 'b';
-    }
-
-    private mySecrets(): SealSecrets {
-        return (this.sealSecrets ??= new SealSecrets(this.seed, this.humanSeat));
-    }
-
-    private isAlly(seat: SeatId | undefined): seat is SeatId {
-        return seat !== undefined && seat !== this.humanSeat && this.seats[seat]?.team === 'player';
-    }
-
-    private sealOutgoing(msg: BuildMessage): NetMessage {
-        if (!this.guestSeals || msg.round < 1) return msg;
-        const t = msg.type === 'action' ? this.dispatcher.serializable().at(-1)?.t : undefined;
-        return { type: 'sealed', envelope: sealMessage(this.mySecrets().own, this.humanSeat, msg, t) };
-    }
-
-    /** the sealed-deployment messages; true = handled */
-    private onSealMessage(msg: NetMessage, fromSeat?: SeatId): boolean {
-        switch (msg.type) {
-            case 'sealed':
-            case 'sealKey':
-            case 'sealReset':
-            case 'sealHello':
-            case 'sealShare':
-                if (this.star?.role === 'guest') this.onSealFromHost(msg);
-                else if (fromSeat !== undefined && this.sealedSeats().includes(fromSeat)) this.onSealFromGuest(msg, fromSeat);
-                return true;
-            case 'sealLock':
-            case 'sealReveal':
-                if (this.star?.role === 'guest') this.onSealFromHost(msg);
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    private onSealFromHost(msg: NetMessage): void {
-        if (!this.guestSeals || this.star?.role !== 'guest') return;
-        const session = this.star.session;
-        // never a past round; for a round we have not reached, nothing is sealed yet
-        if (msg.type === 'sealLock' && msg.round >= this.round) {
-            if (this.sealPromise?.round !== msg.round) this.sealPromise = { round: msg.round, digest: msg.digest };
-            for (const { seat, key } of this.mySecrets().keys(msg.round, this.humanSeat)) session.send({ type: 'sealKey', round: msg.round, key, seat });
-        } else if (msg.type === 'sealReveal' && this.sealPromise?.round === msg.round) {
-            this.sealPromise.salt = msg.salt;
-        } else if (msg.type === 'sealHello' && this.isAlly(msg.seat)) {
-            const secrets = this.mySecrets();
-            const known = secrets.ally(msg.seat);
-            // the first key counts: a later one could be the host's own
-            if (known && known.pub !== msg.pub) {
-                this.debugLog.log('seal.allyKeyChanged', { seat: msg.seat });
-                return;
-            }
-            this.greetAlly();
-            const box = shareSecret(secrets.own, msg.pub, this.humanSeat);
-            if (!box) return;
-            if (!known) secrets.setAlly(msg.seat, { pub: msg.pub });
-            session.send({ type: 'sealShare', to: msg.seat, box });
-        } else if (msg.type === 'sealShare' && this.isAlly(msg.seat)) {
-            const secrets = this.mySecrets();
-            const known = secrets.ally(msg.seat);
-            const secret = known && !known.secret ? openShare(secrets.own, known.pub, msg.seat, msg.box) : null;
-            if (!known || !secret) return;
-            secrets.setAlly(msg.seat, { ...known, secret });
-            this.openAllySealed();
-        } else if (msg.type === 'sealed' && this.isAlly(msg.seat)) {
-            const env = msg.envelope;
-            if (env.seq <= (this.lastSeqSeen[msg.seat] ?? 0) || !this.checkStarSeq(msg.seat, env.seq, false)) return;
-            this.allySealed.push({ seat: msg.seat, env });
-            this.openAllySealed();
-        }
-    }
-
-    private openAllySealed(): void {
-        this.allySealed = this.allySealed.filter(({ seat, env }) => {
-            if (env.round < this.round) return false;
-            const secret = this.mySecrets().ally(seat)?.secret;
-            const open = secret ? openEnvelope(roundKey(secret, env.round), seat, env) : null;
-            if (open) this.queueRemote(seat, open.msg);
-            return !open;
-        });
-        this.drainStarRemoteQueue();
-    }
-
-    /** guest: the host's cleartext of something the ally's envelope already brought */
-    private knownFromEnvelope(msg: BuildMessage): boolean {
-        const seat = msg.type === 'action' ? msg.action.seat : msg.seat;
-        if (!this.guestSeals || !this.isAlly(seat) || msg.seq > (this.lastSeqSeen[seat] ?? 0)) return false;
-        const waiting = this.allySealed.findIndex((e) => e.seat === seat && e.env.seq === msg.seq);
-        if (waiting >= 0) {
-            this.allySealed.splice(waiting, 1);
-            this.queueRemote(seat, msg);
-            this.drainStarRemoteQueue();
-        }
-        return true;
-    }
-
-    private queueRemote(seat: SeatId, m: BuildMessage): void {
-        this.starRemoteQueue.push(
-            m.type === 'action'
-                ? { round: m.round, seat, action: { ...m.action, seat }, seq: m.seq }
-                : { round: m.round, seat, undo: true, seq: m.seq },
-        );
-    }
-
-    private onSealFromGuest(msg: NetMessage, seat: SeatId): void {
-        if (msg.type === 'sealHello') {
-            if (typeof msg.pub !== 'string' || msg.pub.length !== 64) return;
-            this.sealPublics.set(seat, msg.pub);
-            for (const ally of this.sealedSeats()) if (ally !== seat) this.sendWhenCaughtUp(ally, { type: 'sealHello', pub: msg.pub, seat });
-            return;
-        }
-        if (msg.type === 'sealShare') {
-            if (typeof msg.box !== 'string' || msg.box.length > 400) return;
-            if (msg.to !== seat && this.sealedSeats().includes(msg.to)) this.sendWhenCaughtUp(msg.to, { ...msg, seat });
-            return;
-        }
-        // one round ahead at most: further would park the store where no timer looks
-        const round = msg.type === 'sealed' ? msg.envelope?.round : msg.type === 'sealKey' || msg.type === 'sealReset' ? msg.round : undefined;
-        if (round === undefined || !Number.isInteger(round) || round < this.round) return;
-        if (round > this.round + 1) {
-            this.refuseRemote(seat, 'round out of reach');
-            return;
-        }
-        if (msg.type === 'sealed') {
-            const env = msg.envelope;
-            // a number already used is a replay
-            if (!Number.isInteger(env.seq) || env.seq <= (this.lastSeqSeen[seat] ?? 0)) {
-                this.refuseRemote(seat, 'bad or repeated envelope');
-                return;
-            }
-            this.lastSeqSeen[seat] = env.seq;
-            if (this.sealStoreOf(seat).add(env, ++this.sealArrivals)) {
-                for (const ally of this.sealedSeats()) if (ally !== seat) this.sendWhenCaughtUp(ally, { type: 'sealed', envelope: env, seat });
-            } else this.refuseRemote(seat, 'envelope out of place');
-        } else if (msg.type === 'sealKey') {
-            const owner = msg.seat ?? seat;
-            const store = owner === seat ? this.sealStoreOf(seat) : this.sealStores.get(owner);
-            // an ally may hold this key while the envelopes never came: nothing to refuse
-            if (store && !store.setKey(msg.round, msg.key, owner !== seat) && owner === seat) this.refuseRemote(seat, 'wrong deploy key');
-        } else if (msg.type === 'sealReset') {
-            this.resetSealedSeat(seat, msg.round);
-        }
-        this.releaseSealed();
-    }
-
-    private sealStoreOf(seat: SeatId): SealStore {
-        let store = this.sealStores.get(seat);
-        if (!store) this.sealStores.set(seat, (store = new SealStore(seat)));
-        return store;
-    }
-
-    private sealLockedIn(seat: SeatId): boolean {
-        const store = this.sealStores.get(seat);
-        return !!store && store.round === this.round && store.locked;
-    }
-
-    /** a guest that lost its secret deploys this round again */
-    private resetSealedSeat(seat: SeatId, round: number): void {
-        const store = this.sealStores.get(seat);
-        // our side is only relayed once theirs is applied here: before that it has seen nothing.
-        // Nothing left to clear: its ally's key opened them meanwhile, and they count.
-        if (round === this.round && store?.round === round && store.pending && !this.seatReady[seat]) {
-            store.clear(round);
-            // its ally has the lost actions on its board
-            for (const ally of this.sealedSeats()) if (ally !== seat) this.beginStarSeatResync(ally);
-        }
-        // it waits for this second catch-up before it plays
-        this.catchUpAgain.add(seat);
-    }
-
-    private sendWhenCaughtUp(seat: SeatId, msg: NetMessage): void {
-        if (this.star?.role !== 'host') return;
-        const held = this.heldForSeat.get(seat);
-        if (held) held.push(msg);
-        else this.star.hub.send(seat, msg);
-    }
-
-    /** host: a seat's rebuilt Game is listening; returns what must wait for the hub's own backlog */
-    private releaseHeld(seat: SeatId): NetMessage[] {
-        const held = this.heldForSeat.get(seat) ?? [];
-        this.heldForSeat.delete(seat);
-        const afterBacklog = (m: NetMessage): boolean => m.type === 'sealReveal' || m.type === 'starBattleStart';
-        for (const msg of held) if (!afterBacklog(msg)) this.sendWhenCaughtUp(seat, msg);
-        if (this.sealedSeats().includes(seat)) {
-            for (const [ally, pub] of this.sealPublics) if (ally !== seat) this.sendWhenCaughtUp(seat, { type: 'sealHello', pub, seat: ally });
-        }
-        return held.filter(afterBacklog);
-    }
-
-    /** host: a cleartext message of a sealed seat that must queue behind its envelopes */
-    private holdBehindSeal(seat: SeatId, msg: BuildMessage): boolean {
-        const store = this.sealStores.get(seat);
-        if (!store || !this.sealedSeats().includes(seat) || store.round !== msg.round || (!store.pending && !store.locked)) return false;
-        if (!store.addPlain(msg, ++this.sealArrivals)) this.refuseRemote(seat, 'sent after lock-in', msg.type);
-        this.releaseSealed();
-        return true;
-    }
-
-    /** host: a player facing us left mid-deployment: what it placed counts, and its AI plays from the next round on */
-    private closeSealedSeat(seat: SeatId): boolean {
-        if (this.star?.role !== 'host' || this.round < 1 || this.sealedSeats().length === 0) return false;
-        if (this.star.hub.sideOf(seat) === this.star.hub.sideOf(this.humanSeat)) return false;
-        const store = this.sealStoreOf(seat);
-        if (store.round !== this.round) store.clear(this.round);
-        if (store.locked) return true;
-        const seq = (this.seatSendSeq[seat] = (this.seatSendSeq[seat] ?? 0) + 1);
-        this.lastSeqSeen[seat] = seq;
-        store.addPlain({ type: 'action', round: this.round, seq, action: { kind: 'endDeployment', team: 'enemy', seat } }, ++this.sealArrivals);
-        this.releaseSealed();
-        return true;
-    }
-
-    /** host: opened messages join the ordinary queue (same checks, same relay), allies in the order they played */
-    private releaseSealed(): void {
-        const stores = [...this.sealStores.values()];
-        for (;;) {
-            const [first, next] = stores.filter((s) => s.pending).sort((a, b) => a.head! - b.head!);
-            if (!first) break;
-            const head = first.head;
-            for (const m of first.take(next?.head ?? Infinity)) this.queueRemote(first.seat, m);
-            if (first.isBroken) this.debugLog.log('seal.unreadable', { seat: first.seat, round: first.round });
-            if (first.head === head) break;
-        }
-        this.drainStarRemoteQueue();
-    }
-
-    /** host: once our whole side is locked in, commit to it and ask for the keys */
-    private syncSealLock(): void {
-        const facing = this.sealedSeats();
-        if (facing.length === 0 || this.hydrating || this.phase !== 'build' || this.round < 1 || this.sealLock?.round === this.round) return;
-        const ours = seatIdsOf(this.seats, 'player');
-        if (!ours.every((seat) => this.seatReady[seat])) return;
-        const salt = randomHex(16);
-        const digest = sideDigest(salt, this.dispatcher.serializable(), ours, this.round);
-        this.sealLock = { round: this.round, salt, digest };
-        for (const seat of facing) this.resendSealLock(seat);
-    }
-
-    private resendSealLock(seat: SeatId): void {
-        if (this.sealLock?.round !== this.round || !this.sealedSeats().includes(seat)) return;
-        this.sendWhenCaughtUp(seat, { type: 'sealLock', round: this.round, digest: this.sealLock.digest });
-    }
-
-    private revealSealLock(): void {
-        if (this.sealLock?.round !== this.round) return;
-        for (const seat of this.sealedSeats()) this.sendWhenCaughtUp(seat, { type: 'sealReveal', round: this.round, salt: this.sealLock.salt });
-    }
-
-    /** guest: our public key, before anything we box for the ally */
-    private greetAlly(): void {
-        if (this.sealGreeted || this.star?.role !== 'guest') return;
-        this.sealGreeted = true;
-        if (this.seats.some((_, seat) => this.isAlly(seat))) this.star.session.send({ type: 'sealHello', pub: allyPublic(this.mySecrets().own) });
-    }
-
-    /** each frame: greet the ally, and never let a missing key hold the match (stopped while reconnecting) */
-    private tickSeal(dtSeconds: number): void {
-        if (this.suspended || this.matchOver || !this.sealingOn) return;
-        if (this.guestSeals) this.greetAlly();
-        if (this.phase !== 'build' || this.star?.role !== 'host') return;
-        this.syncSealLock();
-        if (this.sealLock?.round !== this.round) return;
-        for (const [seat, store] of this.sealStores) {
-            if (store.round !== this.round) continue;
-            const due = store.wait(dtSeconds);
-            if (due === 'remind') for (const facing of this.sealedSeats()) this.resendSealLock(facing);
-            else if (due === 'give-up') {
-                this.refuseRemote(seat, 'deploy key never came');
-                for (const m of store.abandon()) this.queueRemote(seat, m);
-                this.releaseSealed();
-            }
-        }
-    }
-
-    /** guest: did the host's side play what it had committed to before reading our deployment? */
-    private checkSealCommitment(): void {
-        const promise = this.sealPromise;
-        if (!promise || promise.round !== this.round) return;
-        const theirs = seatIdsOf(this.seats, 'enemy');
-        if (promise.salt && sideDigest(promise.salt, this.dispatcher.serializable(), theirs, this.round) === promise.digest) return;
-        this.debugLog.log('seal.commitmentBroken', { round: this.round });
-        console.warn(`[seal] round ${this.round}: the host's deployment is not the one it committed to`);
-        this.mySecrets().markBroken(this.round);
-    }
-
-    /** the padlock of a guest facing the host; nobody else has anything to hide from it */
-    private get sealSign(): SealSign | null {
-        if (this.star?.role !== 'guest' || this.star.session.hostless || this.side !== 'b' || this.watching || !this.fogOfWar) return null;
-        if (!this.sealingOn) return 'open';
-        return this.mySecrets().brokenRound ? 'broken' : 'sealed';
-    }
-
-    private sealCatchUp(seat: SeatId): { seal?: { round: number; entries: SealedEntry[] } } {
-        if (!this.sealedSeats().includes(seat) || this.phase !== 'build') return {};
-        const waiting = [...this.sealStores.values()].flatMap((s) => s.entries(this.round));
-        return { seal: { round: this.round, entries: waiting.sort((a, b) => a.at - b.at).map((w) => w.entry) } };
-    }
-
-    /** guest rebuilt after a reconnect: its side's actions the host still holds sealed */
-    private restoreSealed(seal: Extract<NetMessage, { type: 'matchCatchUp' }>['seal']): void {
-        if (!seal || !this.guestSeals || this.star?.role !== 'guest') return;
-        if (seal.round !== this.round || this.phase !== 'build') return;
-        const secrets = this.mySecrets();
-        const opened = seal.entries.map(({ seat, item }) => {
-            if (!('box' in item)) return { seat, msg: item, t: undefined };
-            const secret = seat === this.humanSeat ? secrets.own : secrets.ally(seat)?.secret;
-            const open = secret ? openEnvelope(roundKey(secret, item.round), seat, item) : null;
-            return open ? { seat, ...open } : { seat, env: item };
-        });
-        // secret lost (other device, cleared storage): all of our own or nothing
-        const lost = opened.some((o) => 'env' in o && o.seat === this.humanSeat);
-        if (lost) {
-            this.suspended = true;
-            this.star.session.send({ type: 'sealReset', round: seal.round });
-        }
-        for (const o of opened) {
-            if (lost && o.seat === this.humanSeat) continue;
-            if ('env' in o && o.env) this.allySealed.push({ seat: o.seat, env: o.env });
-            else if (!o.msg) continue;
-            else if (o.msg.type === 'undo') this.dispatcher.undoLast(o.msg.round, o.seat);
-            else {
-                this.loggedTOverride = o.t ?? null;
-                this.dispatcher.dispatch({ ...o.msg.action, team: 'player', seat: o.seat });
-                this.loggedTOverride = null;
-            }
-        }
     }
 
     private deploySeconds(): number {
@@ -11530,6 +11128,13 @@ export class Game {
         this.garrisonFx.update(dt, forging, this.scene);
     }
 
+    private createMapLife(): void {
+        this.mapLife?.dispose();
+        this.mapLife = null;
+        const scenery = prefs().scenery;
+        if (scenery !== 'off') this.mapLife = new MapLife(this.scene, this.landscape ? undefined : this.settings.biome, this.map.halfW, this.map.halfH, scenery === 'low');
+    }
+
     /** Player/enemy avatar flags on each living Stronghold rooftop. */
     private updateStrongholdFlags(): void {
         const keeps: Unit[] = [];
@@ -12323,6 +11928,23 @@ export class Game {
         });
     }
 
+    private buildingRoots(): Group[] {
+        return this.placement.allUnits().filter((u) => u.type.structure).flatMap((u) => u.members.map((m) => m.mesh));
+    }
+
+    private readonly warmedRoots = new WeakSet<Group>();
+    private warmNextIn = 0;
+
+    /** deployment: a building bought this round gets its wreckage ready now, one at a time, not all at the battle's start */
+    private warmNextBuilding(): void {
+        if (this.warmNextIn-- > 0) return;
+        this.warmNextIn = 15;
+        const root = this.buildingRoots().find((r) => !this.warmedRoots.has(r));
+        if (!root) return;
+        this.warmedRoots.add(root);
+        warmBuildingBreakup([root], this.renderer, this.rig.camera, this.scene, this.postFx.sceneTarget);
+    }
+
     /** Everything is revealed and the sim takes over; the player can only watch. */
     private startBattlePhase(): void {
         // last round's collapse rings are done being watched; a stale wave would
@@ -12331,14 +11953,14 @@ export class Game {
         this.collapseFx.clear();
         this.buildingHazardFx.mend();
         if (!this.hydrating) {
-            const keeps = this.placement.allUnits().filter((u) => u.type.structure).flatMap((u) => u.members.map((m) => m.mesh));
             // (their colours too: read off the models once)
             for (const u of this.placement.allUnits()) if (u.type.structure && u.members[0]) buildingColorsOf(u.shownModelId, u.members[0].mesh);
-            warmBuildingBreakup(keeps, this.renderer, this.rig.camera, this.scene);
+            warmBuildingBreakup(this.buildingRoots(), this.renderer, this.rig.camera, this.scene, this.postFx.sceneTarget);
         }
         this.collapseEndedRound = false;
         this.clashDone = false;
         this.birdsStartled = false;
+        this.mapLife?.calm();
         this.placement.beginBattle();
         this.phase = 'battle';
         // the editor's 🎥: the test battle is on (its deployment in the log) — over to the replay view
@@ -14082,11 +13704,13 @@ export class Game {
     }
 
     private tick(dtSeconds: number): void {
-        this.tickSeal(dtSeconds);
         if (this.disposed) return;
         // not before the match-start warm-up is done (see warmUpForMatchStart)
         if (!this.warmedUp) return;
-        if (this.phase === 'build') this.syncMoats(true);
+        if (this.phase === 'build') {
+            this.syncMoats(true);
+            this.warmNextBuilding();
+        }
         {
             const keep = this.phase === 'build' && this.hud.moatHovered ? this.placement.selectedUnit : null;
             this.placement.showMoatPreview(keep && this.moatOffer(keep)?.built === false ? keep : null);
@@ -14286,6 +13910,7 @@ export class Game {
                     const noise = battleEvents.find((e) => e.kind === 'muzzle' || e.kind === 'meleeSwing');
                     if (noise && (noise.kind === 'muzzle' || noise.kind === 'meleeSwing')) {
                         this.birdsStartled = true;
+                        this.mapLife?.startle();
                         if (!this.hydrating) this.birds.startle(noise.x, noise.z, this.scenery.birdPerches);
                     }
                 }
@@ -14460,6 +14085,8 @@ export class Game {
             this.reseatRiders();
         }
         this.updateStrongholdFlags();
+        this.buildingPennants.update(this.placement.allUnits(), this.scene);
+        this.mapLife?.update(gameDt, this.placement.allUnits(), this.weather?.snapshot.atmosphere ?? null, this.renderer.domElement.height / (2 * Math.tan((this.rig.camera.fov * Math.PI) / 360)));
         this.updateHordeMarkers();
 
         // the editor's side-switch swing owns the camera while it runs
@@ -14629,7 +14256,6 @@ export class Game {
             this.watching,
             this.watching && !!this.replayLog,
         );
-        this.hud.setSealSign(this.sealSign, this.sealSecrets?.brokenRound);
         if (this.watching) this.onReplayPhase?.(this.phase, this.hud.isUiHidden);
         // live countdown on the "Waiting…" seat-drop notice — re-render
         // only when the displayed second actually changes, not every frame.

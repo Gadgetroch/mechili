@@ -1212,7 +1212,6 @@ menu.innerHTML = `
                 <!-- Back left, Start right, across the column's full width -->
                 <div class="m-lobby-footer">
                     <button class="m-btn m-small m-cancel" style="display:none"></button>
-                    <button class="m-btn m-small m-practice-tutorial" data-mode="tutorial" data-i18n="menu:tutorial" style="display:none"></button>
                     <button class="m-btn m-small" data-mode="startstar" style="display:none"></button>
                 </div>
             </div>
@@ -1568,8 +1567,6 @@ function hideGuestStartWait(): void {
     startStarBtn.disabled = false;
 }
 const cancelEl = menu.querySelector<HTMLButtonElement>('.m-cancel')!;
-/** the way back to the lessons, in the Practice lobby */
-const practiceTutorialEl = menu.querySelector<HTMLButtonElement>('.m-practice-tutorial')!;
 const spModeEl = menu.querySelector<HTMLDivElement>('[data-view="sp"]')!;
 const spScenariosEl = menu.querySelector<HTMLDivElement>('[data-view="sp-editor"]')!;
 const spCampaignsEl = menu.querySelector<HTMLDivElement>('[data-view="sp-campaigns"]')!;
@@ -1884,7 +1881,6 @@ function resetSessionChrome(): void {
     statusEl.style.display = 'none';
     statusEl.textContent = '';
     cancelEl.style.display = 'none';
-    practiceTutorialEl.style.display = 'none';
     startStarBtn.style.display = 'none';
     clearRosterTable();
     clearLobbySettings();
@@ -2021,7 +2017,6 @@ type MatchResume = {
     speedMultiplier?: number;
     /** star guest: the host's seq counters (see the matchCatchUp message) */
     seqs?: number[];
-    seal?: Extract<NetMessage, { type: 'matchCatchUp' }>['seal'];
     /** The Year: round winners so far, for the loading card */
     yearRounds?: YearRoundWinner[];
 };
@@ -3758,7 +3753,6 @@ function rebuildStarGuestGame(
                 phaseRemaining: msg.phaseRemaining,
                 speedMultiplier: msg.speedMultiplier,
                 seqs: msg.seqs,
-                seal: msg.seal,
                 local: false,
             },
             { role: 'guest', session, mySeat },
@@ -4740,7 +4734,6 @@ function openPracticeLobby(mode: CustomGameMode, correspondence = false): void {
     startStarBtn.style.display = '';
     cancelEl.textContent = t('menu:back');
     cancelEl.style.display = '';
-    practiceTutorialEl.style.display = correspondence ? 'none' : '';
 }
 
 function startPracticeMatch(): void {
@@ -5144,7 +5137,6 @@ function bindGuestSession(session: GuestSession, first?: NetMessage): void {
                     phaseRemaining: msg.phaseRemaining,
                     speedMultiplier: msg.speedMultiplier,
                     seqs: msg.seqs,
-                    seal: msg.seal,
                     local: false,
                 },
                 { role: 'guest', session, mySeat },

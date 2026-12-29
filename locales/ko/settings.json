@@ -358,6 +358,7 @@
   },
   "input": "입력",
   "packPickup": "편대 이동",
+  "packPickupEditor": "편대 이동 (에디터)",
   "packPickupMode": {
     "fast": "빠르게 (한 번 클릭)",
     "classic": "클래식 (더블 클릭)",

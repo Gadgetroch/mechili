@@ -340,8 +340,5 @@
   "elAcid": "Syre",
   "elFrost": "Is",
   "elHex": "Forhekselse",
-  "escortNone": "Av",
-  "sealOn": "Beskyttet: verten kan ikke se oppstillingen din før verten har låst sin egen.",
-  "sealOff": "Ikke beskyttet: et endret spill kunne vise verten oppstillingen din.",
-  "sealBroken": "Advarsel: i runde {{n}} stemte ikke vertens enheter med den låste oppstillingen."
+  "escortNone": "Av"
 }

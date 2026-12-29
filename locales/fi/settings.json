@@ -358,6 +358,7 @@
   },
   "input": "Syöte",
   "packPickup": "Siirrä Packia",
+  "packPickupEditor": "Siirrä Packia (Editori)",
   "packPickupMode": {
     "fast": "Nopea (yksi napsautus)",
     "classic": "Perinteinen (kaksoisnapsautus)",

@@ -2183,6 +2183,7 @@ export class StoneChipRenderer {
             mesh.frustumCulled = false;
             mesh.castShadow = false;
             mesh.count = 0;
+            mesh.setColorAt(0, this.tmpColor.set(0xffffff)); // tinted from the start: the first chip would switch shaders
             mesh.renderOrder = 1;
             scene.add(mesh);
         }

@@ -115,6 +115,8 @@ export interface Prefs {
     /** moving a pack: 'fast' — one click selects and picks it up; 'classic' — click to select, click again to pick up;
      *  'mixed' — units fast, buildings (walls, towers, …) classic */
     packPickup: PackPickup;
+    /** the same in the scenario editor (its test battles too): by default one click only selects */
+    packPickupEditor: PackPickup;
     /** saved since 'mixed' exists: a stored 'fast' without it was only the old default (see prefs()) */
     packPickupMixed: true;
     /** Language of the spoken lines, independent of the UI language (English until the dubs match its variety). */
@@ -443,6 +445,7 @@ const DEFAULTS: Prefs = {
     muteInBackground: true,
     swapTrackpads: false,
     packPickup: 'mixed',
+    packPickupEditor: 'classic',
     packPickupMixed: true,
     voiceLanguage: 'en',
     ...GRAPHICS_PRESETS.medium,
@@ -835,6 +838,7 @@ const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     muteInBackground: asBool,
     swapTrackpads: asBool,
     packPickup: asWord(PACK_PICKUPS),
+    packPickupEditor: asWord(PACK_PICKUPS),
     voiceLanguage: asWord(VOICE_LANGUAGES),
     debugOverlay: asBool,
     renderDeadUnits: asBool,
