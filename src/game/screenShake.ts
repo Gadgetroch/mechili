@@ -71,7 +71,9 @@ export function updateScreenShake(dtSeconds: number): void {
     camera.lookAt(baseTarget);
 }
 
-/** Clear pending shakes (match teardown). */
+/** Clear pending shakes and let go of the match's camera (match teardown). */
 export function clearScreenShake(): void {
     active.length = 0;
+    camera = null;
+    getLookTarget = null;
 }
