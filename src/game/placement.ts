@@ -31,6 +31,7 @@ import { WallGapZones, type WallRun } from './wallGapZones';
 import { t } from '../i18n';
 import { CELL, cellKey, groundHeightAt, worldHeightAt, type BattleMap, type Cell } from './map';
 import type { Economy } from './settings';
+import { COVER_PROBE_RADIUS } from './sim';
 import {
     TargetPreviewVisuals,
 } from './targetPreviewVisuals';
@@ -1264,7 +1265,7 @@ export class PlacementController {
                     ? world
                     : this.map.areaCenter({ col: u.cell.col + (delta?.dc ?? 0), row: u.cell.row + (delta?.dr ?? 0) }, fp.cols, fp.rows);
             const shape = this.rangeOf(u, c.x, c.z);
-            const own = u.type.collisionRadius;
+            const own = u.type.collisionRadius + COVER_PROBE_RADIUS;
             const radius: RangeShape = typeof shape === 'number' ? shape + own : (dx, dz) => shape(dx, dz) + own;
             const ring = (this.groupRangeMeshes[n] ??= createRangeRing(this.scene));
             n++;
@@ -4611,7 +4612,7 @@ export class PlacementController {
         // attack / min-range rings for any selected pack (own or enemy)
         if (!sel.type.structure && this.rangeOf) {
             const shape = this.rangeOf(sel, markerCenter.x, markerCenter.z);
-            const own = sel.type.collisionRadius;
+            const own = sel.type.collisionRadius + COVER_PROBE_RADIUS;
             const radius: RangeShape = typeof shape === 'number' ? shape + own : (dx, dz) => shape(dx, dz) + own;
             if (sel.fovYaw != null) {
                 placeFovWedge(
@@ -4628,7 +4629,7 @@ export class PlacementController {
             // inner dead-zone ring for units with a min range
             const minRange = this.minRangeOf?.(sel) ?? 0;
             if (minRange > 0) {
-                placeRangeRing(this.minRangeMesh, markerCenter.x, markerCenter.z, minRange + sel.type.collisionRadius);
+                placeRangeRing(this.minRangeMesh, markerCenter.x, markerCenter.z, minRange + own);
             }
         }
         // gold aura ring for packs with a special-ability radius (Golden Aura)

@@ -15,7 +15,7 @@ import {
 } from './placement';
 import { seatIdsOf, type SeatDef, type SeatId } from './seats';
 import type { Economy, GameSettings } from './settings';
-import { BattleSim, actorTeam, type Actor, type SimConfig } from './sim';
+import { BattleSim, COVER_PROBE_RADIUS, actorTeam, type Actor, type SimConfig } from './sim';
 import { TargetLine, type TargetLineSegment } from './targetLine';
 import { AimPreview, type AimPreviewShot } from './aimPreview';
 import { TargetPreviewVisuals, type TargetPreviewRoute } from './targetPreviewVisuals';
@@ -324,11 +324,13 @@ export class BattleOverlays {
                 if (!sim || !actor) return null;
                 const probe = sim;
                 const range = this.host.resolvedStats(shooter).range * this.host.levelScaleOf(shooter, 'range');
+                // deployment: asked from the pack's middle, where its range ring is drawn
+                const from = live ? actor : { ...actor, x: shooter.world.x + dx, z: shooter.world.z + dz };
                 return {
-                    x: actor.x,
-                    z: actor.z,
+                    x: from.x,
+                    z: from.z,
                     radius: range + shooter.type.collisionRadius + RANGE_ELEV_MAX_BONUS,
-                    covers: (x, z) => probe.shotCovers(actor, x, z),
+                    covers: (x, z) => probe.shotCovers(from, x, z),
                 };
             },
             live ? { shooter: `b:${live.index}`, everyMs: FIRE_COVERAGE_BATTLE_MS } : undefined,
@@ -488,7 +490,7 @@ export class BattleOverlays {
         if (!a) return;
         const range =
             this.host.resolvedStats(a.unit).range * this.host.levelScaleOf(a.unit, 'range');
-        const own = a.unit.type.collisionRadius;
+        const own = a.unit.type.collisionRadius + COVER_PROBE_RADIUS;
         // ranged: the ring bulges down onto low ground and pulls in up a slope, like the sim's reach
         const radius: RangeShape =
             a.unit.type.projectileSpeed && (a.altitude === 0 || a.unit.pinnedY != null)
@@ -503,7 +505,7 @@ export class BattleOverlays {
             (this.battleRangeMesh.material as MeshBasicMaterial).color.setHex(tint);
         }
         if (minRange > 0) {
-            placeRangeRing(this.battleMinRangeMesh, a.rx, a.rz, minRange + a.unit.type.collisionRadius);
+            placeRangeRing(this.battleMinRangeMesh, a.rx, a.rz, minRange + own);
         }
         if (auraRadius !== null) {
             placeRangeRing(this.battleAuraMesh, a.rx, a.rz, auraRadius);
