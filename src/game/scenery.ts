@@ -69,7 +69,8 @@ import {
 } from './map';
 import { isSeaShape } from './terrainShapes';
 import { injectSeaSwell, SEA_DEPTH_SNIPPET, SEA_FRAGMENT_DECLS, SEA_REACH, SEA_SWELL_SNIPPET, SeaWorld, seaWaterGeometry } from './seaWorld';
-import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
+import { SLOPE_GROUND_FNS_BAKED, slopeNoiseUniform } from './slopeNoiseTexture';
+import { GROUND_ORDER, groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
 import {
     barkUrl,
     foliageUrl,
@@ -612,6 +613,30 @@ function pastBoard(halfW: number, halfH: number, x: number, z: number): number {
     return detHypot(ox, oz);
 }
 
+/** the land round the board without its textures (see paintBareLand) */
+const BARE_LAND = { grass: new Color(0x3f4f26), dryGrass: new Color(0x5a5c33), wood: new Color(0x18240f), rock: new Color(0x77706a), snow: new Color(0xe9eef2) };
+
+/** the standing grass: how far past the board, blades per square unit, blade size (fewer blades: bigger ones) */
+interface Lawn {
+    band: number;
+    density: number;
+    size: number;
+    /** × how far from the camera the blades reach; segments: bends per blade */
+    reach: number;
+    segments: number;
+    /** share of the grass left between the patches (default PATCHES.between) */
+    between?: number;
+}
+const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
+    ultra: { band: 170, density: 9, size: 1.6, reach: 1, segments: 3 },
+    high: { band: 90, density: 8, size: 1.8, reach: 1, segments: 2 },
+    // (weak machines play on Medium: a few tufts in patches, on the board only)
+    medium: { band: 0, density: 1.2, size: 2, reach: 1, segments: 2, between: 0.04 },
+};
+
+/** after the ground (GROUND_ORDER), before the overlays on it (1) */
+const SKY_LAST_ORDER = 0.7;
+
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
@@ -1148,7 +1173,8 @@ export class Scenery {
         // the camera rig uses this to stay above the mountains
         registerOuterHeight((x, z) => this.terrainHeight(x, z));
 
-        this.skyGroup.add(this.createSkyDome(), this.createSunGlow());
+        this.skyDome = this.createSkyDome();
+        this.skyGroup.add(this.skyDome, this.createSunGlow());
         this.group.add(this.skyGroup);
         this.group.add(this.createOuterGround(map));
         if (sea) {
@@ -1164,7 +1190,8 @@ export class Scenery {
             this.createLakeDetails(rng);
             this.createForest(map, rng);
             this.createMeadowDetails(map, rng);
-            if (this.quality === 'ultra') this.createGrassField(map, seed);
+            const lawn = LAWN[this.quality];
+            if (lawn) this.createGrassField(map, seed, lawn);
         } else if (this.quality === 'low') {
             // no decoration, but the lake basins are real ground: fill them
             this.group.add(this.createFlatWater());
@@ -1816,6 +1843,8 @@ export class Scenery {
             this.seaWorld.farUniform.value = cameraFar;
         }
         this.weather?.update(dtSeconds, cameraPos);
+        // by day after everything solid, so only the sky that shows is painted; at night before the stars
+        if (this.skyDome) this.skyDome.renderOrder = this.weather?.starsShown ? -2 : SKY_LAST_ORDER;
         updateVegetationSeason(dtSeconds);
         windTimeUniform.value = this.time;
         if (this.weather) {
@@ -2556,8 +2585,8 @@ export class Scenery {
         this.grassField?.setClearRects(rects);
     }
 
-    /** Ultra: real grass blades in a band around the board (see grassField.ts). */
-    private createGrassField(map: BattleMap, seed: number): void {
+    /** Real grass blades on the board and in a band around it, by quality (see LAWN, grassField.ts). */
+    private createGrassField(map: BattleMap, seed: number, lawn: Lawn): void {
         const anchors = map.baseAnchors();
         const field = new GrassField(
             {
@@ -2568,9 +2597,13 @@ export class Scenery {
                 // foothills, out to where the rock of the range begins (grassAt below keeps it off
                 // sand, shores, rock and water; the camera-distance culling keeps the drawn
                 // amount near the camera)
-                band: Math.min(this.reach - 20 * this.os, 170 * this.os),
+                band: Math.min(this.reach - 20 * this.os, lawn.band * this.os),
                 // (dense: only the chunks near the camera are drawn in full — see GrassField.updateView)
-                density: 8,
+                density: lawn.density,
+                size: lawn.size,
+                reach: lawn.reach,
+                segments: lawn.segments,
+                between: lawn.between,
                 seed,
                 // (a look test: the board is covered too — its relief at build time; blades do not
                 // follow later craters and ridges yet)
@@ -3159,6 +3192,8 @@ export class Scenery {
         return this.sea ? this.worldSize * 10 : this.worldSize;
     }
 
+    private skyDome: Mesh | null = null;
+
     /** big back-side sphere with a painted zenith-to-horizon gradient */
     private createSkyDome(): Mesh {
         const s = THEME.scenery;
@@ -3189,11 +3224,13 @@ export class Scenery {
         };
         this.repaintSky(s.skyZenith, s.skyMid, s.skyHorizon);
 
-        const mesh = new Mesh(
-            new SphereGeometry(850, 32, 16),
-            new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false }),
-        );
-        mesh.renderOrder = -2; // very first: the stars (order -1) draw right on top of it
+        const material = new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false });
+        // at the very back of the depth range: some peaks stand further out than the dome
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.999999;');
+        };
+        const mesh = new Mesh(new SphereGeometry(850, 32, 16), material);
+        mesh.renderOrder = -2; // see update: the stars (order -1) draw right on top of it
         return mesh;
     }
 
@@ -3362,9 +3399,11 @@ export class Scenery {
             );
         }
         geometry.setAttribute('aMoss', new BufferAttribute(mossArr, 1));
+        if (!this.detailed && !this.landscape) this.paintBareLand(pos, normalAttr, colors);
 
         const material = new MeshStandardMaterial({
-            color: s.outerGround,
+            // without the meadow's textures the land carries its own colours (paintBareLand)
+            color: this.detailed || this.landscape ? s.outerGround : 0xffffff,
             vertexColors: true,
             roughness: THEME.terrain.groundRoughness,
             metalness: 0,
@@ -3377,10 +3416,39 @@ export class Scenery {
         mesh.position.y = -0.05;
         mesh.receiveShadow = true;
         mesh.name = 'outer-ground';
+        mesh.renderOrder = GROUND_ORDER;
         this.outerGroundMesh = mesh;
         if (this.detailed) this.meadowReady = this.applyMeadowTexture(material, map, SIZE);
         else this.applyOuterGroundSnowOnly(material);
         return mesh;
+    }
+
+    /**
+     * 'low' / 'off': no trees and no textures out here, so the land's look is painted into its
+     * vertices once: grass like the board's, dark patches of wood on the lower slopes, rock
+     * where it is steep or high, snow on the summits.
+     */
+    private paintBareLand(pos: BufferGeometry['attributes'][string], normal: BufferGeometry['attributes'][string], colors: Float32Array): void {
+        const c = new Color();
+        const other = new Color();
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const z = pos.getZ(i);
+            const h = pos.getY(i);
+            const broad = this.noise(x / 70 + 3, z / 70 + 9);
+            const fine = this.noise(x / 19 + 41, z / 19 + 17);
+            c.copy(BARE_LAND.grass).lerp(other.copy(BARE_LAND.dryGrass), broad * 0.7);
+            const outside = Math.max(Math.abs(x) - this.map.halfW, Math.abs(z) - this.map.halfH);
+            const wood = smooth01((outside - 18) / 30) * (1 - smooth01((h - 70) / 45)) * smooth01((h - 0.5) / 2) * smooth01((broad * 0.5 + fine * 0.5 - 0.3) / 0.2);
+            c.lerp(other.copy(BARE_LAND.wood).multiplyScalar(0.75 + fine * 0.5), wood * 0.9);
+            const steep = 1 - smooth01((normal.getY(i) - 0.55) / 0.27);
+            const rock = Math.max(steep, smooth01((h - 55 - 30 * broad) / 50));
+            c.lerp(other.copy(BARE_LAND.rock).multiplyScalar(0.65 + 0.7 * fine), rock);
+            c.lerp(other.copy(BARE_LAND.snow), smooth01((h - 135 - 30 * fine) / 35) * (1 - 0.6 * steep));
+            colors[i * 3] = c.r;
+            colors[i * 3 + 1] = c.g;
+            colors[i * 3 + 2] = c.b;
+        }
     }
 
     /** Outer heightfield mesh (meadow + mountains) for the mountain editor. */
@@ -3819,6 +3887,7 @@ export class Scenery {
         material.onBeforeCompile = (shader) => {
             // Drive this uniform from the weather system (see update loop).
             shader.uniforms.uSnowCover = { value: 0 };
+            shader.uniforms.uSlopeNoise = slopeNoiseUniform;
             this.outerGroundSnowUniform = shader.uniforms.uSnowCover as { value: number };
             shader.uniforms.uAlpineCap = this.outerGroundAlpineUniform;
             shader.uniforms.uDryGrass = summerDryUniform;
@@ -3831,26 +3900,35 @@ export class Scenery {
                 );
 
             const inject = `
+    // no texture out here: tree tops and rubble are this mottling, gone where a grain is under a pixel
+    float grain = 1.0 - smoothstep( 1.5, 5.0, length( fwidth( vWorldXZ ) ) );
+    float mottle = slopeNoise( vWorldXZ / 11.0 );
+    diffuseColor.rgb *= 0.5 + mottle;
+    if ( grain > 0.0 ) diffuseColor.rgb *= 1.0 + grain * ( slopeNoise( vWorldXZ / 3.1 ) - 0.5 );
     float meadowSnowHold = 1.0;
 ${OUTER_MOUNTAIN_SNOW_GLSL}
     snowF = clamp( mix( snowF, 1.0, vSnow ) * ( 1.0 - vGrass * ( 1.0 - smoothstep( 0.25, 0.7, uSnowCover ) ) ) * ( 1.0 - vRock * 0.85 ), 0.0, 1.0 );
     float rockTint = clamp( vRock * ( 1.0 - vGrass ) * ( 1.0 - snowF ), 0.0, 1.0 );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.6, 0.56 ), rockTint );
     diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowF);
+    // the slopes still read under deep snow
+    diffuseColor.rgb *= 1.0 - snowF * mountainZone * ( 0.4 * smoothstep( 0.1, 0.55, vSlope ) + 0.22 * mottle );
 ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             `;
 
             let frag =
                 'varying float vBeach;\nvarying float vGrass;\nvarying float vRock;\nvarying float vSnow;\nvarying float vTerrainH;\nvarying vec2 vWorldXZ;\nvarying float vSlope;\nvarying vec3 vWorldN;\n' +
+                (slopeNoiseUniform.value ? SLOPE_GROUND_FNS_BAKED : SLOPE_GROUND_FNS) +
                 'uniform float uSnowCover;\nuniform float uAlpineCap;\nuniform float uDryGrass;\n' +
-                shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>${inject}`);
+                // after the painted colours (color_fragment), so snow covers them
+                shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${inject}`);
 
             // Keep Three's chunk boundaries stable; only assign once so the compiler
             // sees a single coherent shader.
             shader.fragmentShader = frag;
         };
 
-        material.customProgramCacheKey = () => `outer-meadow-snowonly-v18-${groundDetailCacheKey(
+        material.customProgramCacheKey = () => `outer-meadow-snowonly-v20-${groundDetailCacheKey(
             groundMaterialProfile(),
         )}`;
         material.needsUpdate = true;

@@ -1,8 +1,9 @@
 import {
     AnimationMixer,
     DataTexture,
+    DataUtils,
     DynamicDrawUsage,
-    FloatType,
+    HalfFloatType,
     InstancedBufferAttribute,
     Matrix4,
     Object3D,
@@ -10,7 +11,7 @@ import {
     Vector3,
     MeshDepthMaterial,
     MeshStandardMaterial,
-    NearestFilter,
+    LinearFilter,
     RGBADepthPacking,
     RGBAFormat,
     type AnimationClip,
@@ -27,7 +28,7 @@ import type { ModelAnimation } from './unitAnimated';
 
 /**
  * GPU skinning for instanced packs. Every clip of a rigged GLB is sampled at
- * load into one float texture of bone matrices (rows = frames, 4 texels per
+ * load into one half-float texture of bone matrices (rows = frames, 3 texels per
  * bone), already folded into the normalized model space. Each instance carries
  * which clip it plays and from when; the vertex shader blends the frames, so a
  * whole pack of crows animates in one draw call and the CPU only writes a few
@@ -68,6 +69,8 @@ interface BakedClip {
 
 export interface InstancedSkinData {
     texture: DataTexture;
+    /** the baked matrices at full precision (16 floats per bone, `bones` per row), for followers on the CPU */
+    poses: Float32Array;
     clips: Partial<Record<SkinRole, BakedClip>>;
     /** where the death clip lays the body, holder XZ (rest forward −Z) — see ModelAnimation.death */
     deathFallLocal: { x: number; z: number };
@@ -340,6 +343,7 @@ export function bakeInstancedSkin(
     const mixer = new AnimationMixer(root);
     const out: InstancedSkinData = {
         texture: null!,
+        poses: null!,
         clips: {},
         deathFallLocal: anim.death?.fallLocal ?? { x: 0, z: -1 },
         deathTurn: anim.death?.turn !== false,
@@ -534,9 +538,12 @@ export function bakeInstancedSkin(
         ? namedCoreVertices(mesh.geometry, stickBones.map((name) => mesh.skeleton.bones.findIndex((b) => b.name === name)))
         : measureCoreVertices(mesh.geometry);
 
-    const texture = new DataTexture(data, width, Math.max(rows, 1), RGBAFormat, FloatType);
-    texture.minFilter = NearestFilter;
-    texture.magFilter = NearestFilter;
+    dropFaintBones(mesh.geometry);
+    out.poses = data;
+    const texture = new DataTexture(packPoses(data), bones * 3, Math.max(rows, 1), RGBAFormat, HalfFloatType);
+    // (half floats blend on every device, phones too: the texture unit mixes two baked frames in one read)
+    texture.minFilter = LinearFilter;
+    texture.magFilter = LinearFilter;
     texture.generateMipmaps = false;
     texture.needsUpdate = true;
     out.texture = texture;
@@ -544,6 +551,35 @@ export function bakeInstancedSkin(
         `[instancedSkin] baked ${plan.map((p) => `${p.role}=${p.clip.name}(${p.frames}f)`).join(' ')} · ${bones} bones · ${width}×${rows} texels`,
     );
     return { geometry: mesh.geometry, material, skin: out };
+}
+
+/** a bone carrying less than this share of a vertex is let go: it would move it by a hair */
+const FAINT_WEIGHT = 0.08;
+
+/** The fewer bones a vertex hangs on, the fewer reads per vertex, per figure, per frame. */
+function dropFaintBones(geometry: BufferGeometry): void {
+    const wts = geometry.getAttribute('skinWeight');
+    if (!wts) return;
+    const w = [0, 0, 0, 0];
+    for (let i = 0; i < wts.count; i++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) {
+            const v = wts.getComponent(i, k);
+            w[k] = v < FAINT_WEIGHT ? 0 : v;
+            sum += w[k]!;
+        }
+        if (sum > 0) wts.setXYZW(i, w[0]! / sum, w[1]! / sum, w[2]! / sum, w[3]! / sum);
+    }
+    wts.needsUpdate = true;
+}
+
+/** Column-major 4×4 matrices as three rows of half floats: the last row is always 0 0 0 1. */
+function packPoses(data: Float32Array): Uint16Array {
+    const out = new Uint16Array((data.length / 16) * 12);
+    for (let m = 0, o = 0; m < data.length; m += 16) {
+        for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) out[o++] = DataUtils.toHalfFloat(data[m + col * 4 + row]!);
+    }
+    return out;
 }
 
 /**
@@ -587,31 +623,38 @@ attribute vec4 skinWeight;
 attribute vec4 aSkinA;
 attribute vec4 aSkinB;
 attribute float aSkinFade;
-mat4 iskinBone(float row, float bone) {
-  float x = bone * 4.0;
+// the three rows of a bone's matrix (packPoses); a row between two frames blends them
+mat3x4 iskinBone(float row, float bone) {
+  float x = bone * 3.0;
   float v = (row + 0.5) / uSkinTexSize.y;
   float iw = 1.0 / uSkinTexSize.x;
-  return mat4(
-    texture2D(uSkinTex, vec2((x + 0.5) * iw, v)),
-    texture2D(uSkinTex, vec2((x + 1.5) * iw, v)),
-    texture2D(uSkinTex, vec2((x + 2.5) * iw, v)),
-    texture2D(uSkinTex, vec2((x + 3.5) * iw, v)));
+  return mat3x4(
+    textureLod(uSkinTex, vec2((x + 0.5) * iw, v), 0.0),
+    textureLod(uSkinTex, vec2((x + 1.5) * iw, v), 0.0),
+    textureLod(uSkinTex, vec2((x + 2.5) * iw, v), 0.0));
 }
-mat4 iskinClip(vec4 c) {
+mat4 iskinFull(mat3x4 m) {
+  return mat4(
+    m[0].x, m[1].x, m[2].x, 0.0,
+    m[0].y, m[1].y, m[2].y, 0.0,
+    m[0].z, m[1].z, m[2].z, 0.0,
+    m[0].w, m[1].w, m[2].w, 1.0);
+}
+// a vertex hangs on 1 to 4 bones: only those are read, 3 texels each
+mat3x4 iskinPose(float row) {
+  mat3x4 s = skinWeight.x * iskinBone(row, skinIndex.x);
+  if (skinWeight.y > 0.0) s += skinWeight.y * iskinBone(row, skinIndex.y);
+  if (skinWeight.z > 0.0) s += skinWeight.z * iskinBone(row, skinIndex.z);
+  if (skinWeight.w > 0.0) s += skinWeight.w * iskinBone(row, skinIndex.w);
+  return s;
+}
+mat3x4 iskinClip(vec4 c) {
   float packed = abs(c.x);
   float frames = mod(packed, ${ROW_PACK}.0);
   float row = floor(packed / ${ROW_PACK}.0);
   float f = (c.y + (uSkinTime - c.z) * c.w) * ${BAKE_FPS}.0;
   f = c.x > 0.0 ? mod(f, frames - 1.0) : clamp(f, 0.0, frames - 1.0);
-  float f0 = floor(f);
-  float f1 = min(f0 + 1.0, frames - 1.0);
-  float a = f - f0;
-  mat4 s0 = skinWeight.x * iskinBone(row + f0, skinIndex.x) + skinWeight.y * iskinBone(row + f0, skinIndex.y)
-          + skinWeight.z * iskinBone(row + f0, skinIndex.z) + skinWeight.w * iskinBone(row + f0, skinIndex.w);
-  if (a < 0.001) return s0;
-  mat4 s1 = skinWeight.x * iskinBone(row + f1, skinIndex.x) + skinWeight.y * iskinBone(row + f1, skinIndex.y)
-          + skinWeight.z * iskinBone(row + f1, skinIndex.z) + skinWeight.w * iskinBone(row + f1, skinIndex.w);
-  return s0 * (1.0 - a) + s1 * a;
+  return iskinPose(row + f);
 }
 #ifdef ISKIN_TURRET
 uniform float uSkinTurretBone;
@@ -625,9 +668,7 @@ mat4 iskinOne(vec4 c, float bone) {
   float row = floor(packed / ${ROW_PACK}.0);
   float f = (c.y + (uSkinTime - c.z) * c.w) * ${BAKE_FPS}.0;
   f = c.x > 0.0 ? mod(f, frames - 1.0) : clamp(f, 0.0, frames - 1.0);
-  float f0 = floor(f);
-  float a = f - f0;
-  return iskinBone(row + f0, bone) * (1.0 - a) + iskinBone(row + min(f0 + 1.0, frames - 1.0), bone) * a;
+  return iskinFull(iskinBone(row + f, bone));
 }
 // the turret's own yaw on top of the clip: about its joint, in the turret's posed frame, so
 // recoil and a death clip's flight stay right however far it is turned
@@ -670,9 +711,10 @@ vec3 iskinLoadTint() {
 }
 #endif
 mat4 iskinMatrix() {
-  mat4 s = iskinClip(aSkinA);
+  mat3x4 p = iskinClip(aSkinA);
   float k = clamp((uSkinTime - aSkinFade) / ${FADE_SECONDS.toFixed(3)}, 0.0, 1.0);
-  if (k < 1.0 && aSkinB.x != 0.0) s = s * k + iskinClip(aSkinB) * (1.0 - k);
+  if (k < 1.0 && aSkinB.x != 0.0) p = p * k + iskinClip(aSkinB) * (1.0 - k);
+  mat4 s = iskinFull(p);
 #ifdef ISKIN_TURRET
   s = iskinTurret(s, k);
 #endif
@@ -732,7 +774,7 @@ function patch(material: Material, skin: InstancedSkinData, normals: boolean): v
         }
     };
     material.customProgramCacheKey = function () {
-        return (prevKey ? prevKey.call(this) : '') + `|iskin-v1|${normals ? 'n' : 'd'}${skin.turret ? '|turret' : ''}${skin.alt ? '|alt2' : ''}`;
+        return (prevKey ? prevKey.call(this) : '') + `|iskin-v3|${normals ? 'n' : 'd'}${skin.turret ? '|turret' : ''}${skin.alt ? '|alt2' : ''}`;
     };
     material.needsUpdate = true;
 }
@@ -1208,7 +1250,7 @@ function clipBone(skin: InstancedSkinData, play: ClipPlay, bone: number, t: numb
     const f0 = Math.floor(f);
     const f1 = Math.min(f0 + 1, clip.frames - 1);
     const a = f - f0;
-    const data = skin.texture.image.data as Float32Array;
+    const data = skin.poses;
     const width = skin.bones * 4;
     _m0.fromArray(data, ((clip.row + f0) * width + bone * 4) * 4);
     _m1.fromArray(data, ((clip.row + f1) * width + bone * 4) * 4);
