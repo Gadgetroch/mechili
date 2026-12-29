@@ -70,7 +70,7 @@ import {
 import { isSeaShape } from './terrainShapes';
 import { injectSeaSwell, SEA_DEPTH_SNIPPET, SEA_FRAGMENT_DECLS, SEA_REACH, SEA_SWELL_SNIPPET, SeaWorld, seaWaterGeometry } from './seaWorld';
 import { SLOPE_GROUND_FNS_BAKED, slopeNoiseUniform } from './slopeNoiseTexture';
-import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
+import { GROUND_ORDER, groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
 import {
     barkUrl,
     foliageUrl,
@@ -631,6 +631,30 @@ const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
     ultra: { band: 170, density: 9, size: 1.2, reach: 1, segments: 3 },
     high: { band: 90, density: 8, size: 1.3, reach: 1, segments: 2 },
 };
+
+/** after the ground (GROUND_ORDER), before the overlays on it (1) */
+const SKY_LAST_ORDER = 0.7;
+
+/**
+ * The same sampler, not worked out again for a point asked for lately: the lawn's mask, its slope
+ * and shore tests all land on one grid, each point up to nine times. Exact: only the very same
+ * coordinates count as the same point.
+ */
+function rememberRecent(sample: HeightSampler): HeightSampler {
+    const SIDE = 256;
+    const xs = new Float64Array(SIDE * SIDE).fill(NaN);
+    const zs = new Float64Array(SIDE * SIDE);
+    const heights = new Float64Array(SIDE * SIDE);
+    return (x, z) => {
+        const slot = ((z * 2) & (SIDE - 1)) * SIDE + ((x * 2) & (SIDE - 1));
+        if (xs[slot] !== x || zs[slot] !== z) {
+            heights[slot] = sample(x, z);
+            xs[slot] = x;
+            zs[slot] = z;
+        }
+        return heights[slot]!;
+    };
+}
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
@@ -1148,7 +1172,7 @@ export class Scenery {
         };
         // a static map replaces the procedural ring outright — placement,
         // paint and the gameplay height below all read the same surface
-        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : proceduralHeight;
+        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : rememberRecent(proceduralHeight);
         const boardAtBuild = map.reliefSampler();
         this.buildGround = (x, z) => boardAtBuild(x, z) + this.terrainHeight(x, z);
 
@@ -1167,7 +1191,8 @@ export class Scenery {
         // the camera rig uses this to stay above the mountains
         registerOuterHeight((x, z) => this.terrainHeight(x, z));
 
-        this.skyGroup.add(this.createSkyDome(), this.createSunGlow());
+        this.skyDome = this.createSkyDome();
+        this.skyGroup.add(this.skyDome, this.createSunGlow());
         this.group.add(this.skyGroup);
         this.group.add(this.createOuterGround(map));
         if (sea) {
@@ -1586,8 +1611,11 @@ export class Scenery {
      * piled at cliff bases (stones fall and stock up), not open slopes.
      */
     private screeAccumAt(x: number, z: number, h: number): number {
-        if (h < 14) return 0;
+        // (nor above the band's end, see the last factors below)
+        if (h < 14 || h >= 285) return 0;
         const hAt = (dx: number, dz: number) => this.terrainHeight(x + dx, z + dz);
+        const inBand = (scree: number) =>
+            Math.min(1, scree * (smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85))) * (0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8)));
         // sample at mountain scale — gullies/corners are tens of wu wide, not mesh-sized
         const near = 18;
         const far = 48;
@@ -1602,6 +1630,7 @@ export class Scenery {
                 hAt(near, near)) /
             8;
         const pocket = smooth01((ring8 - h) / 5.5);
+        if (pocket >= 1) return inBand(1); // nothing below can add to it
         const lapFar =
             (hAt(-far, 0) + hAt(far, 0) + hAt(0, -far) + hAt(0, far) - 4 * h) / far;
         const concave = smooth01(Math.max(0, lapFar) * 0.45);
@@ -1620,10 +1649,7 @@ export class Scenery {
         const dhdz = (hAt(0, fine) - hAt(0, -fine)) / (2 * fine);
         const localSlope = Math.hypot(dhdx, dhdz);
         const talusBed = (1 - smooth01((localSlope - 0.28) / 0.42)) * cliffNearby;
-        let scree = Math.max(pocket, concave * 0.88, talusBed * 0.72);
-        scree *= smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85));
-        scree *= 0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8);
-        return Math.min(1, scree);
+        return inBand(Math.max(pocket, concave * 0.88, talusBed * 0.72));
     }
 
     /** 0..1 — moss only on mid-elevation mountains (not foothills or high peaks). */
@@ -1836,6 +1862,8 @@ export class Scenery {
             this.seaWorld.farUniform.value = cameraFar;
         }
         this.weather?.update(dtSeconds, cameraPos);
+        // by day after everything solid, so only the sky that shows is painted; at night before the stars
+        if (this.skyDome) this.skyDome.renderOrder = this.weather?.starsShown ? -2 : SKY_LAST_ORDER;
         updateVegetationSeason(dtSeconds);
         windTimeUniform.value = this.time;
         if (this.weather) {
@@ -3183,6 +3211,8 @@ export class Scenery {
         return this.sea ? this.worldSize * 10 : this.worldSize;
     }
 
+    private skyDome: Mesh | null = null;
+
     /** big back-side sphere with a painted zenith-to-horizon gradient */
     private createSkyDome(): Mesh {
         const s = THEME.scenery;
@@ -3213,11 +3243,13 @@ export class Scenery {
         };
         this.repaintSky(s.skyZenith, s.skyMid, s.skyHorizon);
 
-        const mesh = new Mesh(
-            new SphereGeometry(850, 32, 16),
-            new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false }),
-        );
-        mesh.renderOrder = -2; // very first: the stars (order -1) draw right on top of it
+        const material = new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false });
+        // at the very back of the depth range: some peaks stand further out than the dome
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.999999;');
+        };
+        const mesh = new Mesh(new SphereGeometry(850, 32, 16), material);
+        mesh.renderOrder = -2; // see update: the stars (order -1) draw right on top of it
         return mesh;
     }
 
@@ -3403,6 +3435,7 @@ export class Scenery {
         mesh.position.y = -0.05;
         mesh.receiveShadow = true;
         mesh.name = 'outer-ground';
+        mesh.renderOrder = GROUND_ORDER;
         this.outerGroundMesh = mesh;
         if (this.detailed) this.meadowReady = this.applyMeadowTexture(material, map, SIZE);
         else this.applyOuterGroundSnowOnly(material);

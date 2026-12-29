@@ -36,6 +36,7 @@ import { THEME } from '../theme';
 import { CameraRig, type RigState } from '../engine/cameraRig';
 import { FramePacer } from '../engine/framePacer';
 import { updateMatricesCalm } from '../engine/calmMatrices';
+import { skipEmptyDraws } from '../engine/emptyDraws';
 import { trackGpuMemory } from '../engine/gpuMemory';
 import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
@@ -2285,6 +2286,7 @@ export class Game {
         this.sun = sun;
         this.hemi = hemi;
         this.blobShadows = new BlobShadows(this.scene);
+        skipEmptyDraws(this.renderer);
         bakeSlopeNoise(this.renderer);
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
