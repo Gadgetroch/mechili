@@ -3526,28 +3526,6 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     text-transform: uppercase;
     color: ${u.bronzeLight};
 }
-.mechili-settings .s-advanced {
-    margin-top: 10px;
-    border-top: 1px solid rgba(184, 146, 74, 0.18);
-    padding-top: 6px;
-}
-.mechili-settings .s-advanced > summary {
-    cursor: pointer;
-    list-style: none;
-    padding: 4px 0;
-    font-size: 12px;
-    letter-spacing: 0.4px;
-    color: ${u.creamMuted};
-    user-select: none;
-}
-.mechili-settings .s-advanced > summary::-webkit-details-marker { display: none; }
-.mechili-settings .s-advanced > summary::before {
-    content: '▸ ';
-    color: ${u.bronze};
-}
-:dir(rtl) .mechili-settings .s-advanced > summary::before { content: '◂ '; }
-.mechili-settings .s-advanced[open] > summary::before { content: '▾ '; }
-.mechili-settings .s-advanced > summary:hover { color: ${u.cream}; }
 .mechili-settings .s-row {
     display: flex;
     align-items: center;
@@ -3588,6 +3566,52 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     color: ${u.cream};
     padding: 4px 6px;
 }
+/* the preset leads the graphics tab: a framed band over the groups it sets */
+.mechili-settings .s-preset {
+    flex-wrap: nowrap;
+    padding: 8px 10px;
+    border: 1px solid ${u.bronze};
+    border-radius: 3px;
+    background: rgba(184, 146, 74, 0.14);
+    font-weight: 700;
+}
+.mechili-settings .s-row .s-preset-select {
+    min-width: 150px;
+    padding: 6px 8px;
+    font-weight: 700;
+}
+.mechili-settings .s-row .s-preset-select.custom {
+    border-color: ${u.brassLight};
+    color: ${u.brassLight};
+}
+/* applying: the notice takes the preset's label place, so nothing moves */
+.mechili-settings .s-busy { display: none; align-items: center; gap: 9px; }
+.mechili-settings .s-busy::before {
+    content: '';
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    border: 3px solid rgba(90, 55, 20, 0.3);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: mechili-replay-spin 0.9s linear infinite;
+}
+.mechili-settings .busy .s-busy { display: flex; }
+.mechili-settings .busy .s-preset-label { display: none; }
+.mechili-settings .busy :is(.s-group, .s-group-tabs) { opacity: 0.45; }
+/* one column of controls down each group, the hint under its label */
+.mechili-settings .s-group .s-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+}
+.mechili-settings .s-group .s-row > span { grid-column: 1; }
+.mechili-settings .s-group .s-row > :is(select, input) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: end;
+}
+.mechili-settings .s-group .s-row > select { width: 136px; }
 .mechili-settings .s-row input { width: 16px; height: 16px; accent-color: ${u.bronze}; }
 .mechili-settings .s-hint {
     font-size: 12px;
@@ -3926,7 +3950,7 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
 }
 .mechili-settings .s-row input:focus-visible { outline: 2px solid ${u.bronze}; outline-offset: 1px; }
 /* Phone / narrow: edge-to-edge sheet — more room for tabs + graphics advanced. */
-@media (max-width: 719px) {
+@media (max-width: 719px), (max-height: 500px) {
     .mechili-settings {
         padding: 0;
         align-items: stretch;
@@ -3964,12 +3988,40 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
         flex-shrink: 0;
     }
 }
-@media (min-width: 720px) {
+@media (min-width: 720px) and (min-height: 501px) {
     .mechili-settings .box {
-        width: min(480px, calc(100vw - 48px));
+        width: min(780px, calc(100vw - 48px));
         padding: 22px 24px 18px;
     }
     .mechili-settings .s-title { font-size: 17px; letter-spacing: 0.26em; }
+}
+/* Two columns of sections as soon as they fit. */
+@media (min-width: 720px) {
+    .mechili-settings .s-panel:not([hidden]) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 32px;
+        align-items: start;
+    }
+    .mechili-settings :is(.s-preset, .s-group-tabs) { grid-column: 1 / -1; }
+}
+/* Graphics: every group at once where they fit without scrolling, else the picked one. */
+@media (min-width: 720px) and (min-height: 620px) {
+    .mechili-settings .s-group-tabs { display: none; }
+}
+@media (max-width: 719px), (max-height: 619px) {
+    .mechili-settings .s-group-tabs { flex-wrap: wrap; }
+    .mechili-settings .s-group-tabs .s-tab { flex: 1 1 auto; }
+    .mechili-settings .s-group:not(.active),
+    .mechili-settings .s-group > .s-section-head { display: none; }
+}
+@media (min-width: 720px) and (max-height: 619px) {
+    .mechili-settings .s-group {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 32px;
+    }
 }
 
 /* Shared phone sheet: profile / suggest / pause match settings fullscreen. */

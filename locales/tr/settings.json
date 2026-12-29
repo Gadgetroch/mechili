@@ -267,6 +267,12 @@
     "presetCustom": "Özel",
     "presetOff": "Kapalı",
     "advanced": "Gelişmiş ayarlar",
+    "group": {
+      "picture": "Görüntü",
+      "world": "Dünya",
+      "battle": "Savaş",
+      "interface": "Arayüz"
+    },
     "scenery": "Manzara",
     "sceneryHint": "dünya detayları ve hava durumu",
     "groundEffects": "Yer etkileri",

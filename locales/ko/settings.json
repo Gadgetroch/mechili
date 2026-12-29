@@ -267,6 +267,12 @@
     "presetCustom": "사용자 지정",
     "presetOff": "끔",
     "advanced": "고급 설정",
+    "group": {
+      "picture": "화면",
+      "world": "월드",
+      "battle": "전투",
+      "interface": "인터페이스"
+    },
     "scenery": "풍경",
     "sceneryHint": "월드 디테일 & 날씨",
     "groundEffects": "지상 효과",

@@ -267,6 +267,12 @@
     "presetCustom": "Aangepast",
     "presetOff": "Uit",
     "advanced": "Geavanceerde instellingen",
+    "group": {
+      "picture": "Beeld",
+      "world": "Wereld",
+      "battle": "Veldslag",
+      "interface": "Interface"
+    },
     "scenery": "Landschap",
     "sceneryHint": "Werelddetails en weer",
     "groundEffects": "Grondeffecten",
