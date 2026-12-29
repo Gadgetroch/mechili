@@ -59,7 +59,7 @@ const forest = await server.ssrLoadModule('/src/game/forestTrees.ts');
 const { Texture } = await server.ssrLoadModule('three');
 const out = { gain: Number(forest.SHEET_GAIN), kinds: {} };
 for (const [kind, height] of Object.entries(forest.FOREST_HEIGHTS)) {
-    const geometry = forest.makeForestTree(kind, height, new Texture()).geometries[0];
+    const geometry = forest.makeForestTree(kind, height, new Texture()).geometry;
     const read = (name) => Array.from(geometry.attributes[name].array);
     out.kinds[kind] = { height, leaf: forest.LEAF[kind], position: read('position'), normal: read('normal'), shade: read('leafShade'), uv: read('uv') };
 }

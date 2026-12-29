@@ -67,7 +67,7 @@ export async function bootGameAssets(onProgress?: ProgressFn): Promise<void> {
     ];
 
     const sceneryQ = prefs().scenery;
-    // (ultra and high: the forest + the detailed board bushes and floor pieces; medium: the forest only)
+    // (ultra and high: the forest + the detailed board bushes and floor pieces; medium and low: the forest only)
     if (sceneryQ === 'ultra' || sceneryQ === 'high') {
         jobs.push(
             Promise.all([
@@ -79,7 +79,7 @@ export async function bootGameAssets(onProgress?: ProgressFn): Promise<void> {
                 report(t('menu:bootScenery'));
             }),
         );
-    } else if (sceneryQ === 'medium') {
+    } else if (sceneryQ !== 'off') {
         jobs.push(
             loadSceneryBillboards().then(() => {
                 sceneryFrac = 1;

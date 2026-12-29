@@ -45,8 +45,11 @@ const OAK_TUFTS = [cell(0, 0), cell(1, 0), cell(2, 0)];
 const BUSH_TUFTS = [cell(3, 0), cell(2, 0)];
 const BOUGHS = [cell(0, 1), cell(1, 1), cell(2, 1), cell(3, 1)];
 const BARK = cell(0, 2);
-/** a texel that is always opaque and plain: the dark cores */
-const SOLID: UV = [0.375, 1 / 6];
+/** a triangle out of a cell's dense middle: the dark cores wear leaves too, so one that shows is no bare shape */
+const heart = ([left, bottom, right, top]: Cell): [UV, UV, UV] => {
+    const at = (u: number, v: number): UV => [left + (right - left) * u, bottom + (top - bottom) * v];
+    return [at(0.3, 0.35), at(0.7, 0.35), at(0.5, 0.7)];
+};
 
 /** triangles with, per vertex, the outward direction (for the light), shade, bark flag and uv */
 class Mesher {
@@ -74,7 +77,7 @@ class Mesher {
         return list[Math.floor(this.roll(0, list.length - 0.001))]!;
     }
 
-    tri(points: [V, V, V], out: V, shade: number, bark = 0, uvs: [UV, UV, UV] = [SOLID, SOLID, SOLID]): void {
+    tri(points: [V, V, V], out: V, shade: number, bark: number, uvs: [UV, UV, UV]): void {
         const len = Math.hypot(...out) || 1;
         for (let i = 0; i < 3; i++) {
             const p = points[i]!;
@@ -110,11 +113,11 @@ class Mesher {
     clump(centre: V, radius: number, leaves: number, middle: V, light: number, tufts: readonly Cell[] = OAK_TUFTS): void {
         const from = (p: V): V => [p[0] - middle[0], p[1] - middle[1] + 0.05, p[2] - middle[2]];
         const [x, y, z] = centre;
-        const core = radius * 0.38;
+        const core = radius * 0.32;
         const centreOut = from(centre);
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
             const face: [V, V, V] = [[x + sx * core, y, z], [x, y + sy * core, z], [x, y, z + sz * core]];
-            this.tri(face, [sx * 0.1 + centreOut[0], sy * 0.1 + centreOut[1], sz * 0.1 + centreOut[2]], light * 0.5);
+            this.tri(face, [sx * 0.1 + centreOut[0], sy * 0.1 + centreOut[1], sz * 0.1 + centreOut[2]], light * 0.45, 0, heart(tufts[0]!));
         }
         const spread = Math.hypot(...centreOut) || 1;
         for (let i = 0; i < leaves; i++) {
@@ -151,7 +154,7 @@ class Mesher {
             const a = (i / 6) * Math.PI * 2;
             const b = ((i + 1) / 6) * Math.PI * 2;
             const at = (angle: number): V => [Math.cos(angle) * radius, y, Math.sin(angle) * radius];
-            this.tri([at(a), at(b), [0, y + height, 0]], [Math.cos((a + b) / 2), 0.6, Math.sin((a + b) / 2)], shade);
+            this.tri([at(a), at(b), [0, y + height, 0]], [Math.cos((a + b) / 2), 0.6, Math.sin((a + b) / 2)], shade, 0, heart(BOUGHS[i % BOUGHS.length]!));
         }
     }
 
@@ -238,51 +241,38 @@ function crown(m: Mesher, centre: number, halfWide: number, halfTall: number, cl
 
 const pineReach = (y: number) => 0.285 * (1 - Math.min(1, Math.max(0, (y - 0.13) / 0.855))) ** 0.82 + 0.03;
 
-/** clumps of a crown, tufts per clump and their size; a pine's boughs per tier and the step between tiers */
-interface Detail {
-    clumps: number;
-    leaves: number;
-    radius: number;
-    boughs: number;
-    step: number;
-}
-/** the trees at the board's rim, the lighter ones behind them and those on the horizon (same pictures, fewer and larger) */
-const NEAR: Detail = { clumps: 1, leaves: 1, radius: 1, boughs: 1, step: 0.064 };
-const FAR: Detail = { clumps: 0.45, leaves: 0.6, radius: 1.45, boughs: 0.65, step: 0.1 };
-const HORIZON: Detail = { clumps: 0.3, leaves: 0.45, radius: 1.9, boughs: 0.5, step: 0.17 };
-
-const SHAPES: Record<ForestKind, (m: Mesher, d: Detail) => void> = {
-    oak(m, d) {
+const SHAPES: Record<ForestKind, (m: Mesher) => void> = {
+    oak(m) {
         m.trunk(0.048, 0.6);
-        crown(m, 0.665, 0.33, 0.25, Math.round(22 * d.clumps), 0.098 * d.radius, Math.round(9 * d.leaves));
+        crown(m, 0.665, 0.33, 0.25, 22, 0.098, 9);
     },
-    pine(m, d) {
-        m.trunk(0.036, 0.95);
+    pine(m) {
+        m.trunk(0.036, 0.86);
         m.occlusion = ([x, y, z]) => (0.4 + 0.75 * smooth(0.15, 1.05, Math.hypot(x, z) / pineReach(y))) * (0.8 + 0.35 * y);
         for (let y = 0.14, tier = 0; y < 0.95; tier++) {
             const t = (y - 0.13) / 0.855;
             const reach = pineReach(y);
-            const boughs = Math.round((8 - 3 * t) * d.boughs);
+            const boughs = Math.round(8 - 3 * t);
             for (let i = 0; i < boughs; i++) {
                 const angle = ((i + m.roll(-0.35, 0.35)) / boughs) * Math.PI * 2 + tier * 2.4;
                 m.bough(y + m.roll(-0.028, 0.028), angle, reach * m.roll(0.75, 1.2), 0.1 + 0.5 * t, m.roll(0.8, 1.2));
             }
-            if (tier % 2 === 0) m.cone(y - 0.03, reach * 0.5, 0.17, 0.6);
-            y += d.step * (1 - t * 0.4);
+            if (tier % 2 === 0) m.cone(y - 0.03, reach * 0.42, Math.min(0.17, 0.99 - y), 0.5);
+            y += 0.064 * (1 - t * 0.4);
         }
-        m.clump([0, 0.95, 0], 0.028, Math.round(6 * d.leaves), [0, 0.9, 0], 1.2, BUSH_TUFTS);
+        m.clump([0, 0.95, 0], 0.028, 6, [0, 0.9, 0], 1.2, BUSH_TUFTS);
     },
-    bushRound(m, d) {
-        crown(m, 0.46, 0.38, 0.33, Math.round(14 * d.clumps), 0.13 * d.radius, Math.round(8 * d.leaves), BUSH_TUFTS);
+    bushRound(m) {
+        crown(m, 0.46, 0.38, 0.33, 14, 0.13, 8, BUSH_TUFTS);
     },
-    bushTall(m, d) {
+    bushTall(m) {
         m.occlusion = ([x, y, z]) => (0.55 + 0.55 * smooth(0.02, 0.2, Math.hypot(x, z))) * (0.65 + 0.55 * y);
-        const clumps = Math.round(14 * d.clumps);
+        const clumps = 14;
         for (let i = 0; i < clumps; i++) {
             const y = 0.1 + 0.82 * (i / clumps);
             const a = i * 2.4 + m.roll(-0.4, 0.4);
             const r = 0.2 * (1 - y) ** 0.6 * m.roll(0.55, 1);
-            m.clump([Math.cos(a) * r, y, Math.sin(a) * r], (0.05 + 0.075 * (1 - y)) * d.radius, Math.round(7 * d.leaves), [0, y * 0.8, 0], m.roll(0.85, 1.2), BUSH_TUFTS);
+            m.clump([Math.cos(a) * r, y, Math.sin(a) * r], 0.05 + 0.075 * (1 - y), 7, [0, y * 0.8, 0], m.roll(0.85, 1.2), BUSH_TUFTS);
         }
     },
 };
@@ -348,7 +338,7 @@ uniform vec3 uSceneLight;
 uniform float uDryGrass;
 uniform float uSnowCover;
 varying vec3 vForest;
-// where the pixel is seen from; w: 1 on bark
+// where the pixel is seen from, its leaves at rest: moved by the wind, a slanted tuft would come and go (see KEEP_COVER); w: 1 on bark
 varying vec4 vSeen;
 `;
 
@@ -360,9 +350,9 @@ const VERTEX_COLOUR = /* glsl */ `
 #endif
   vec3 treeBase = treeMatrix[ 3 ].xyz;
   vec3 facing = normalize( mat3( treeMatrix ) * normal );
-  // leaves shiver on top of the tree's own sway (attachWindSway), each tuft in its own time
+  // leaves shiver on top of the tree's own sway (attachWindSway), each tuft in its own time and nearly as one: its corners must not tilt it
   if ( leafShade.y < 0.5 ) {
-    vec2 shiver = sin( uWindTime * vec2( 3.1, 4.3 ) + dot( position, vec3( 2.1, 1.3, 2.7 ) ) + treeBase.xz * 0.5 );
+    vec2 shiver = sin( uWindTime * vec2( 3.1, 4.3 ) + dot( position, vec3( 0.5, 0.3, 0.6 ) ) + treeBase.xz * 0.5 );
     transformed += vec3( shiver.x, shiver.y * 0.6, -shiver.x * 0.7 ) * 0.045 * min( uWindStrength, 2.0 );
   }
   float sun = max( dot( facing, vec3( -0.32, 0.72, 0.62 ) ), 0.0 );
@@ -380,9 +370,9 @@ const VERTEX_COLOUR = /* glsl */ `
 /** far mip levels average the gaps between leaves away: thicken them so distant trees stay dense */
 const KEEP_COVER = /* glsl */ `
   vec2 span = fwidth( vMapUv * vec2( 512.0, 384.0 ) );
-  // a tuft seen edge-on would show as a plank: it thins out and goes (not the bark, not the plain cores)
+  // a tuft seen edge-on would show as a plank: it thins out and goes (not the bark)
   float edgeOn = abs( dot( normalize( cross( dFdx( vSeen.xyz ), dFdy( vSeen.xyz ) ) ), normalize( vSeen.xyz ) ) );
-  float leafy = step( vSeen.w, 0.5 ) * step( 1e-6, span.x + span.y );
+  float leafy = step( vSeen.w, 0.5 );
   diffuseColor.a *= 1.0 + 0.25 * max( 0.0, log2( max( span.x, span.y ) ) ) * mix( 1.0, edgeOn, leafy );
   diffuseColor.a *= mix( 1.0, smoothstep( 0.22, 0.62, edgeOn ), leafy );
 `;
@@ -391,14 +381,13 @@ const KEEP_COVER = /* glsl */ `
 export const SHEET_GAIN = '3.9';
 
 export interface ForestTree {
-    /** near, far, on the horizon */
-    geometries: readonly [BufferGeometry, BufferGeometry, BufferGeometry];
+    geometry: BufferGeometry;
     material: MeshBasicMaterial;
 }
 
-function shape(kind: ForestKind, height: number, detail: Detail): BufferGeometry {
+function shape(kind: ForestKind, height: number): BufferGeometry {
     const mesher = new Mesher(kind.length * 977 + kind.charCodeAt(kind.length - 1));
-    SHAPES[kind](mesher, detail);
+    SHAPES[kind](mesher);
     return mesher.geometry(kind, height);
 }
 
@@ -410,7 +399,7 @@ export function makeForestTree(kind: ForestKind, height: number, map: Texture): 
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, { uLeaf: { value: leaf }, uSceneLight: forestLightUniform, uDryGrass: summerDryUniform, uSnowCover: forestSnowUniform });
         shader.vertexShader = VERTEX_PARS + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_COLOUR}`)
-            .replace('#include <project_vertex>', '#include <project_vertex>\n  vSeen = vec4( mvPosition.xyz, leafShade.y );');
+            .replace('#include <project_vertex>', '#include <project_vertex>\n  vSeen = vec4( ( modelViewMatrix * treeMatrix * vec4( position, 1.0 ) ).xyz, leafShade.y );');
         shader.fragmentShader =
             'varying vec3 vForest;\nvarying vec4 vSeen;\n' +
             shader.fragmentShader
@@ -419,5 +408,5 @@ export function makeForestTree(kind: ForestKind, height: number, map: Texture): 
     };
     attachWindSway(material, height);
     material.customProgramCacheKey = () => 'forest-tree';
-    return { geometries: [shape(kind, height, NEAR), shape(kind, height, FAR), shape(kind, height, HORIZON)], material };
+    return { geometry: shape(kind, height), material };
 }

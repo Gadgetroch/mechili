@@ -1,8 +1,8 @@
 /**
  * The forest's trees and bushes as two crossed pictures: far cheaper than the solid ones
- * (see forestTrees). Unlit, with one picture per season and one under snow.
+ * (see forestTrees): all of it on medium, the far part on high and ultra. Unlit, with one picture per season and one under snow.
  */
-import { DoubleSide, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, TextureLoader, type Texture } from 'three';
+import { DoubleSide, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, TextureLoader, type BufferGeometry, type Texture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assetUrl, onAssetOverlaySwitch } from './assets';
 import { forestLightUniform, forestSnowUniform, type ForestKind, type ForestTree } from './forestTrees';
@@ -53,6 +53,8 @@ const PICTURES: Record<ForestKind, () => Pictures> = {
 };
 
 interface Card {
+    kind: ForestKind;
+    small: boolean;
     tree: ForestTree;
     maps: Record<Season, Texture>;
     snow: Texture;
@@ -63,7 +65,17 @@ interface Card {
     height: number;
 }
 
-const cards = new Map<ForestKind, Card>();
+/** the pine at half the size: all the forest low has (halved from the others, 2 × 2 pixels to one) */
+const SMALL_PINE = (): Pictures => ({
+    spring: assetUrl('textures/scenery/billboard-pine-spring-small.png'),
+    summer: assetUrl('textures/scenery/billboard-pine-small.png'),
+    autumn: assetUrl('textures/scenery/billboard-pine-autumn-small.png'),
+    snow: assetUrl('textures/scenery/billboard-pine-snow-small.png'),
+});
+const picturesOf = (kind: ForestKind, small: boolean): Pictures => (small && kind === 'pine' ? SMALL_PINE() : PICTURES[kind]());
+
+const cards = new Map<string, Card>();
+const cardId = (kind: ForestKind, small: boolean) => (small ? `${kind}-small` : kind);
 
 let shownSeason: Season = 'spring';
 let nextSeason: Season = 'spring';
@@ -90,10 +102,59 @@ export function updateCardSeason(dtSeconds: number): void {
     if (seasonFade.value >= 1) setCardSeason(nextSeason, true);
 }
 
-/** two planes at 90° so it reads from most RTS angles */
-function crossGeometry(height: number) {
-    const a = new PlaneGeometry(height * 1.05, height);
-    a.translate(0, height * 0.5, 0);
+/** the pictures are looked at this small to find their outline */
+const LOOK = 64;
+const BANDS = 6;
+
+/**
+ * How wide a picture is drawn at BANDS + 1 heights, foot to top, as a share of half its width: the
+ * card is cut to it, the empty air round a tree costs as much to draw as its leaves. `alpha`:
+ * LOOK × LOOK, top row first, the fullest of all the pictures the card can show.
+ */
+export function cardOutline(alpha: ArrayLike<number>): { from: number; to: number; half: number[] } {
+    const wide = Array.from({ length: LOOK }, (_, fromFoot) => {
+        const row = (LOOK - 1 - fromFoot) * LOOK;
+        let half = 0;
+        for (let x = 0; x < LOOK; x++) if (alpha[row + x]! > 8) half = Math.max(half, Math.abs(x + 0.5 - LOOK / 2) + 1.5);
+        return Math.min(1, half / (LOOK / 2));
+    });
+    const foot = wide.findIndex((w) => w > 0);
+    if (foot < 0) return { from: 0, to: 1, half: new Array<number>(BANDS + 1).fill(1) };
+    const top = wide.reduce((last, w, i) => (w > 0 ? i : last), foot);
+    const from = Math.max(0, foot - 1), to = Math.min(LOOK, top + 2);
+    const at = (i: number) => from + ((to - from) * i) / BANDS;
+    const band = (i: number) => (i < 0 || i >= BANDS ? 0 : Math.max(...wide.slice(Math.floor(at(i)), Math.ceil(at(i + 1)))));
+    return { from: from / LOOK, to: to / LOOK, half: Array.from({ length: BANDS + 1 }, (_, i) => Math.max(band(i - 1), band(i))) };
+}
+
+/** the opacity of all pictures laid over each other, small; null: they cannot be read */
+function lookAt(pictures: readonly Texture[]): Uint8ClampedArray | null {
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = LOOK;
+        const g = canvas.getContext('2d', { willReadFrequently: true })!;
+        g.imageSmoothingQuality = 'high';
+        for (const picture of pictures) g.drawImage(picture.image as CanvasImageSource, 0, 0, LOOK, LOOK);
+        const { data } = g.getImageData(0, 0, LOOK, LOOK);
+        return new Uint8ClampedArray(LOOK * LOOK).map((_, i) => data[i * 4 + 3]!);
+    } catch (e) {
+        console.warn('[forestCards] picture not readable, drawn uncut', e);
+        return null;
+    }
+}
+
+/** two planes at 90° so it reads from most RTS angles, cut to the pictures' outline */
+function crossGeometry(height: number, pictures: readonly Texture[]): BufferGeometry {
+    const { from, to, half } = cardOutline(lookAt(pictures) ?? new Array<number>(LOOK * LOOK).fill(255));
+    const a = new PlaneGeometry(height * 1.05, height, 1, BANDS);
+    const position = a.getAttribute('position'), uv = a.getAttribute('uv');
+    for (let i = 0; i < position.count; i++) {
+        // rows run from the top down, left then right
+        const row = BANDS - Math.floor(i / 2), side = i % 2 === 0 ? -1 : 1;
+        const u = 0.5 + side * half[row]! * 0.5, v = from + ((to - from) * row) / BANDS;
+        position.setXY(i, (u - 0.5) * height * 1.05, v * height);
+        uv.setXY(i, u, v);
+    }
     const b = a.clone().rotateY(Math.PI / 2);
     const geometry = mergeGeometries([a, b], false)!;
     a.dispose();
@@ -101,18 +162,15 @@ function crossGeometry(height: number) {
     return geometry;
 }
 
-function makeCard(height: number, [spring, summer, autumn, snow]: Texture[], from: string): Card {
+function makeCard(kind: ForestKind, small: boolean, height: number, [spring, summer, autumn, snow]: Texture[], from: string): Card {
     // winter keeps the autumn foliage, snow lies on top
     const maps = { spring: spring!, summer: summer!, autumn: autumn!, winter: autumn! };
     const mapB = { value: maps[nextSeason] };
     const material = new MeshBasicMaterial({
         map: maps[shownSeason],
-        transparent: true,
+        // a hard cut-out, no blending: drawn front to back, a hidden tree costs next to nothing
         alphaTest: 0.28,
         side: DoubleSide,
-        // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
-        forceSinglePass: true,
-        depthWrite: true,
     });
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, { uSeasonFade: seasonFade, uSeasonMapB: mapB, uSnowMap: { value: snow }, uSnowCover: forestSnowUniform, uSceneLight: forestLightUniform, uDryGrass: summerDryUniform });
@@ -140,26 +198,27 @@ ${SUMMER_LIGHT_GLSL}
     };
     attachWindSway(material, height);
     material.customProgramCacheKey = () => 'forest-card';
-    const geometry = crossGeometry(height);
-    return { tree: { geometries: [geometry, geometry, geometry], material }, maps, snow: snow!, mapB, from, height };
+    const geometry = crossGeometry(height, [spring!, summer!, autumn!, snow!]);
+    return { kind, small, tree: { geometry, material }, maps, snow: snow!, mapB, from, height };
 }
 
 /** the card of this kind, once loaded */
-export function forestCard(kind: ForestKind): ForestTree | undefined {
-    return cards.get(kind)?.tree;
+export function forestCard(kind: ForestKind, small = false): ForestTree | undefined {
+    return cards.get(cardId(kind, small))?.tree;
 }
 
 const loader = new TextureLoader();
 
 /** Load a kind's pictures and build its card (once; asked again after a failed load). */
-export async function loadForestCard(kind: ForestKind, height: number): Promise<void> {
-    if (cards.has(kind)) return;
-    const { spring, summer, autumn, snow } = PICTURES[kind]();
+export async function loadForestCard(kind: ForestKind, height: number, small = false): Promise<void> {
+    const id = cardId(kind, small);
+    if (cards.has(id)) return;
+    const { spring, summer, autumn, snow } = picturesOf(kind, small);
     const urls = [spring, summer, autumn, snow];
     try {
         const pictures = await Promise.all(urls.map((url) => loader.loadAsync(url)));
         for (const picture of pictures) picture.colorSpace = SRGBColorSpace;
-        if (!cards.has(kind)) cards.set(kind, makeCard(height, pictures, urls.join('|')));
+        if (!cards.has(id)) cards.set(id, makeCard(kind, small, height, pictures, urls.join('|')));
     } catch (e) {
         console.error(`[forestCards] '${kind}' failed`, e);
     }
@@ -167,12 +226,12 @@ export async function loadForestCard(kind: ForestKind, height: number): Promise<
 
 // A level replaced a picture: reload the cards loaded from another file.
 onAssetOverlaySwitch('forest cards', async () => {
-    const stale = [...cards].filter(([kind, card]) => card.from !== Object.values(PICTURES[kind]()).join('|'));
-    await Promise.all(stale.map(([kind, card]) => {
+    const stale = [...cards].filter(([, card]) => card.from !== Object.values(picturesOf(card.kind, card.small)).join('|'));
+    await Promise.all(stale.map(([id, card]) => {
         for (const picture of new Set([...Object.values(card.maps), card.snow])) picture.dispose();
-        card.tree.geometries[0].dispose();
+        card.tree.geometry.dispose();
         card.tree.material.dispose();
-        cards.delete(kind);
-        return loadForestCard(kind, card.height);
+        cards.delete(id);
+        return loadForestCard(card.kind, card.height, card.small);
     }));
 });

@@ -163,9 +163,14 @@ export function sceneryHqVegetation(quality: SceneryQuality): boolean {
     return quality === 'ultra' || quality === 'high' || quality === 'medium';
 }
 
-/** How a level draws the forest: solid trees, or else crossed pictures. */
+/** How a level draws the forest near the board: solid trees, or else crossed pictures as everywhere beyond. */
 export function solidForest(quality: SceneryQuality = prefs().scenery): boolean {
     return quality === 'ultra' || quality === 'high';
+}
+
+/** low has pines only, from smaller pictures: little to load and to keep */
+export function pinesOnly(quality: SceneryQuality = prefs().scenery): boolean {
+    return quality === 'low';
 }
 
 /** the bushes on the board itself: detailed models on ultra and high, the forest's on medium */
@@ -377,12 +382,14 @@ export async function loadSceneryVegetation(): Promise<void> {
 
 /** Load what this level's forest is made of, and only that (once). */
 export async function loadSceneryBillboards(): Promise<void> {
+    if (pinesOnly()) return loadForestCard('pine', SPECS.pine.height, true);
     const kinds = Object.keys(SPECS) as VegetationKind[];
-    if (!solidForest()) {
-        await Promise.all(kinds.map((kind) => loadForestCard(kind, SPECS[kind]!.height)));
-        return;
-    }
-    const sheet = await loadForestSheet();
+    const solid = solidForest();
+    const [sheet] = await Promise.all([
+        solid ? loadForestSheet() : null,
+        ...kinds.map((kind) => loadForestCard(kind, SPECS[kind]!.height)),
+    ]);
+    if (!sheet) return;
     for (const kind of kinds) {
         if (!solidTrees.has(kind)) solidTrees.set(kind, makeForestTree(kind, SPECS[kind]!.height, sheet));
     }
@@ -404,10 +411,14 @@ export function createVegetationInstances(kind: VegetationKind, capacity: number
     return mesh;
 }
 
-export function createBillboardInstances(kind: VegetationKind, capacity: number, distance: 0 | 1 | 2 = 0): InstancedMesh | null {
-    const asset = solidForest() ? solidTrees.get(kind) : forestCard(kind);
+/** `far`: the crossed pictures on every level */
+export function createBillboardInstances(kind: VegetationKind, capacity: number, far = false): InstancedMesh | null {
+    // (an oak set by hand on a map stands as a pine there, a bush is left out)
+    const asset = pinesOnly()
+        ? (kind === 'pine' || kind === 'oak' ? forestCard('pine', true) : undefined)
+        : solidForest() && !far ? solidTrees.get(kind) : forestCard(kind);
     if (!asset || capacity < 1) return null;
-    const mesh = new InstancedMesh(asset.geometries[distance], asset.material, capacity);
+    const mesh = new InstancedMesh(asset.geometry, asset.material, capacity);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.count = 0;

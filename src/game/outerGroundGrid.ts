@@ -190,3 +190,34 @@ function buildRectilinearXZ(
     geo.userData.lattice = { xs: Float64Array.from(xs), zs: Float64Array.from(zs), keep, vix, viz };
     return geo;
 }
+
+/** the height of the drawn land at a spot (straight across its triangles); undefined where it has none */
+export function drawnGroundHeight(geometry: BufferGeometry, x: number, z: number): number | undefined {
+    const lattice = geometry.userData.lattice as { xs: Float64Array; zs: Float64Array; keep: Int32Array } | undefined;
+    if (!lattice) return undefined;
+    const { xs, zs, keep } = lattice;
+    const ix = cellOf(xs, x), iz = cellOf(zs, z);
+    if (ix < 0 || iz < 0) return undefined;
+    const position = geometry.getAttribute('position');
+    const corner = (i: number, k: number) => {
+        const v = keep[k * xs.length + i]!;
+        return v < 0 ? NaN : position.getY(v);
+    };
+    const a = corner(ix, iz), b = corner(ix + 1, iz), c = corner(ix, iz + 1), d = corner(ix + 1, iz + 1);
+    const u = (x - xs[ix]!) / (xs[ix + 1]! - xs[ix]!), v = (z - zs[iz]!) / (zs[iz + 1]! - zs[iz]!);
+    // a cell with a corner in the board's hole is not drawn
+    if ([a, b, c, d].some(Number.isNaN)) return undefined;
+    return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+
+/** the step of an ascending axis `v` lies in, -1: outside */
+function cellOf(axis: Float64Array, v: number): number {
+    let low = 0, high = axis.length - 1;
+    if (!(v >= axis[0]! && v <= axis[high]!)) return -1;
+    while (high - low > 1) {
+        const mid = (low + high) >> 1;
+        if (axis[mid]! <= v) low = mid;
+        else high = mid;
+    }
+    return low;
+}

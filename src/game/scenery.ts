@@ -99,6 +99,7 @@ import {
     updateBillboardLight,
     widestForestScale,
     sceneryHqVegetation,
+    pinesOnly,
     solidForest,
     snapVegetationSeason,
     setVegetationSeason,
@@ -116,7 +117,7 @@ import {
     type FloorPiecePlacement,
 } from './sceneryFloorPieces';
 import { GrassField } from './grassField';
-import { createOuterGroundGeometry, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
+import { createOuterGroundGeometry, drawnGroundHeight, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
 import { sculptUltraMountainPositions } from './mountainSculpt';
 import { ensureOuterMaterialAttrs } from './landscapeMaterials';
 import { applyLandscapeToOuterGeometry, landscapeOuterSampler, type HeightSampler, type LandscapeData } from './landscape';
@@ -131,6 +132,8 @@ import { BillboardTreeShadows, type BlobShadowSource } from './blobShadows';
 /** Instance / mesh density for scenery tiers (trees stay InstancedMesh). */
 function sceneryDensity(quality: SceneryQuality): {
     outer: number;
+    /** meadow and board flowers */
+    flowers: number;
     field: number;
     meadow: number;
     lake: number;
@@ -150,6 +153,7 @@ function sceneryDensity(quality: SceneryQuality): {
     if (quality === 'ultra') {
         return {
             outer: 10,
+            flowers: 10,
             field: 1.6,
             meadow: 2.2,
             lake: 1.8,
@@ -169,6 +173,7 @@ function sceneryDensity(quality: SceneryQuality): {
         // Same dense forest belt as ultra, but low-poly cones/blobs (no Tripo GLBs).
         return {
             outer: 10,
+            flowers: 10,
             field: 1.6,
             meadow: 2.2,
             lake: 1.8,
@@ -182,10 +187,28 @@ function sceneryDensity(quality: SceneryQuality): {
             peakClouds: 18,
         };
     }
-    // medium — billboard forest (cheaper than high; no blob shadows / Tripo)
+    // medium — billboard forest (no blob shadows / Tripo): two thirds of high's, as near the board
+    if (quality === 'medium') {
+        return {
+            outer: 6.4,
+            flowers: 3.5,
+            field: 1.2,
+            meadow: 1,
+            lake: 1,
+            segs: 300,
+            margin: 400,
+            acceptBase: 0.85,
+            beltNear: 8,
+            beltRamp: 18,
+            beltFar: 360,
+            forestFogCards: 12,
+            peakClouds: 12,
+        };
+    }
+    // low — a thin billboard forest of pines, nothing else (off has none)
     return {
-        // ~3.5× former medium tree counts; still well under high/ultra (outer: 10)
-        outer: 3.5,
+        outer: 1.75,
+        flowers: 0,
         field: 1.2,
         meadow: 1,
         lake: 1,
@@ -307,8 +330,8 @@ const ALM_TILT = 0.26;
  */
 const FOREST_TREES = 0.65;
 
-/** beyond these distances from the playable cells a forest tree takes its lighter mesh, then the lightest */
-const FAR_FOREST = { ultra: [45, 160], other: [8, 90] } as const;
+/** beyond this distance from the playable cells the solid forest goes on as crossed pictures */
+const SOLID_FOREST_REACH = { ultra: 70, other: 45 } as const;
 
 /** how far a spot lies outside the playable cells (the rim not counted) */
 function forestRoom(map: BattleMap, x: number, z: number): number {
@@ -1228,8 +1251,9 @@ export class Scenery {
             const lawn = LAWN[this.quality];
             if (lawn) this.createGrassField(map, seed, lawn);
         } else if (this.quality === 'low') {
-            // no decoration, but the lake basins are real ground: fill them
+            // little decoration, but the lake basins are real ground: fill them
             this.group.add(this.createFlatWater());
+            this.createForest(map, rng);
         }
         this.createCloudAssets(rng);
         if (this.detailed) this.createHorizonCloudMeshes(map, rng);
@@ -3464,7 +3488,7 @@ export class Scenery {
     }
 
     /**
-     * 'low' / 'off': no trees and no textures out here, so the land's look is painted into its
+     * 'low' / 'off': no textures and few or no trees out here, so the land's look is painted into its
      * vertices once: grass like the board's, dark patches of wood on the lower slopes, rock
      * where it is steep or high, snow on the summits.
      */
@@ -3515,7 +3539,7 @@ export class Scenery {
     }
 
     paintAuthoredPlant(kind: VegetationKind, x: number, z: number, sc: number, yaw: number): void {
-        if (!this.detailed) return;
+        if (this.quality === 'off') return;
         this.authoredPlants.push({ kind, x, z, sc, yaw });
         const mesh = this.authoredMeshes.get(kind);
         if (!mesh || mesh.count >= mesh.instanceMatrix.count) {
@@ -3645,7 +3669,7 @@ export class Scenery {
     }
 
     private async rebuildAuthoredPlantMeshes(): Promise<void> {
-        if (!this.detailed) return;
+        if (this.quality === 'off') return;
         // a newer rebuild supersedes this one — only the latest may add meshes
         const gen = ++this.authoredRebuildGen;
         for (const mesh of this.authoredMeshes.values()) {
@@ -4473,6 +4497,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 if (h < -0.4) continue; // no trees in the lakes
                 if (!this.isGrassy(x, z)) continue; // no trees on rock/snow
                 if (this.plantClearedAt(x, z)) continue;
+                if (this.quality === 'low' && groundY(x, z) < -0.4) continue; // the coarse land lies under water here
                 // thin near the field, dense toward foothills, easing out past
                 // beltFar (the crest cut above stops it for good)
                 const belt =
@@ -4519,7 +4544,15 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         // (the undeformed relief: reseatGroundedDecorations measures every instance against it,
         // so placing on ground a spell already reshaped would count that change twice)
         const boardRelief = map.reliefSampler();
-        const groundY = (x: number, z: number) => this.terrainHeight(x, z) + boardRelief(x, z);
+        const land = this.quality === 'low' ? this.outerGroundMesh?.geometry : undefined;
+        // low's land is so coarse that a tree at the true height would hang over it or sink in
+        const groundY = (x: number, z: number) =>
+            ((land && drawnGroundHeight(land, x, z)) ?? this.terrainHeight(x, z)) + boardRelief(x, z);
+
+        if (this.quality === 'low') {
+            void this.addHqVegetation(map, rng, { forestSpot, fieldSpot, groundY }).then(() => this.rebuildAuthoredPlantMeshes());
+            return;
+        }
 
         const dummy = new Object3D();
         const color = new Color();
@@ -4738,7 +4771,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         }
 
         // wildflowers: 3/4 outer meadow, 1/4 playable board
-        const FLOWERS_TOTAL = scaleCount(280, dens.outer); // half of former 560
+        const FLOWERS_TOTAL = scaleCount(280, dens.flowers); // half of former 560
         const MEADOW_FLOWERS = Math.round(FLOWERS_TOTAL * 0.75);
         const FIELD_FLOWERS = FLOWERS_TOTAL - MEADOW_FLOWERS;
         const FLOWERS = MEADOW_FLOWERS + FIELD_FLOWERS;
@@ -5095,13 +5128,15 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const { forestSpot, fieldSpot, groundY } = helpers;
 
         const trees = dens.outer * FOREST_TREES;
-        const OAK = scaleCount(120, trees);
-        const PINE = scaleCount(200, trees);
-        const BUSH_R = scaleCount(50, trees);
-        const BUSH_T = scaleCount(40, trees);
+        // one round tree to three pines
+        const pines = pinesOnly(this.quality);
+        const OAK = pines ? 0 : scaleCount(80, trees);
+        const PINE = scaleCount(pines ? 410 : 240, trees);
+        const BUSH_R = pines ? 0 : scaleCount(50, trees);
+        const BUSH_T = pines ? 0 : scaleCount(40, trees);
         const FIELD_OAK = scaleCount(3, dens.field);
         const FIELD_PINE = scaleCount(3, dens.field);
-        const FIELD_BUSH = scaleCount(22, dens.field);
+        const FIELD_BUSH = pines ? 0 : scaleCount(22, dens.field);
 
         type Plant = { kind: VegetationKind; x: number; z: number; sc: number; near: boolean };
         const plants: Plant[] = [];
@@ -5159,6 +5194,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const kinds: VegetationKind[] = ['oak', 'pine', 'bushRound', 'bushTall'];
         let nearN = 0;
         let farN = 0;
+        let solidN = 0;
         const shadows: BlobShadowSource[] = [];
 
         for (const kind of kinds) {
@@ -5168,7 +5204,11 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const turned = (list: Plant[]) =>
                 list.map((p) => ({ ...p, yaw: rng() * Math.PI * 2 })).filter((p) => !p.near || (kind !== 'oak' && kind !== 'pine'));
             const nearList = turned(open.filter((p) => p.near && boardBushes3d));
-            const farList = turned(open.filter((p) => !p.near || !boardBushes3d));
+            // from the board outwards: seen from over it the front ones are drawn first and hide the rest
+            const farList = turned(open.filter((p) => !p.near || !boardBushes3d))
+                .map((p) => ({ p, room: p.near ? 0 : forestRoom(map, p.x, p.z) }))
+                .sort((a, b) => a.room - b.room)
+                .map(({ p }) => p);
 
             if (nearList.length > 0) {
                 const mesh = createVegetationInstances(kind, nearList.length);
@@ -5195,20 +5235,16 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 }
             }
 
-            // far from the board the lighter mesh does: it is only ever seen small
-            // (the picture cards are as light as can be: one mesh for every distance)
-            const [farFrom, horizonFrom] = !solidForest(this.quality) ? [Infinity, Infinity] : this.quality === 'ultra' ? FAR_FOREST.ultra : FAR_FOREST.other;
-            const distanceOf = (p: Plant) => {
-                const away = p.near ? 0 : forestRoom(map, p.x, p.z);
-                return away > horizonFrom ? 2 : away > farFrom ? 1 : 0;
-            };
-            for (const distance of [0, 1, 2] as const) {
-                const list = farList.filter((p) => distanceOf(p) === distance);
+            // far from the board the pictures do: a tree is only ever seen small there
+            const reach = this.quality === 'ultra' ? SOLID_FOREST_REACH.ultra : SOLID_FOREST_REACH.other;
+            const isFar = (p: Plant) => !p.near && forestRoom(map, p.x, p.z) > reach;
+            for (const far of [false, true]) {
+                const list = farList.filter((p) => isFar(p) === far);
                 if (list.length === 0) continue;
                 // one mesh per sector round the board: the ones out of view are not drawn
                 const inSector = new Array<number>(FOREST_SECTORS).fill(0);
                 for (const p of list) inSector[forestSector(p.x, p.z)]!++;
-                const meshes = inSector.map((n) => createBillboardInstances(kind, n, distance));
+                const meshes = inSector.map((n) => createBillboardInstances(kind, n, far));
                 if (meshes.every((mesh) => !mesh)) {
                     console.warn(`[scenery] billboard '${kind}' missing`);
                 } else {
@@ -5232,15 +5268,16 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                         if (!mesh) continue;
                         mesh.instanceMatrix.needsUpdate = true;
                         this.group.add(mesh);
-                        farN += mesh.count;
+                        if (far || !solidForest(this.quality)) farN += mesh.count;
+                        else solidN += mesh.count;
                     }
                 }
             }
         }
 
-        // medium draws no tree shadows (as before)
-        this.treeShadows.setSources(this.quality === 'medium' ? [] : shadows);
-        console.info(`[scenery] HQ vegetation: board3D=${nearN} outerBillboards=${farN}`);
+        // medium and low draw no tree shadows
+        this.treeShadows.setSources(solidForest(this.quality) ? shadows : []);
+        console.info(`[scenery] HQ vegetation: board3D=${nearN} outer3D=${solidN} outerBillboards=${farN}`);
     }
 
     /**
