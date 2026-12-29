@@ -1,4 +1,6 @@
 import { scriptLesson } from './tutorialScripts';
+import { fitShadowToView } from '../engine/shadowFit';
+import { luminance, SKY_LIGHT_SIZE, SkyLight } from '../engine/skyLight';
 import { komturTalents } from './hordeRoster';
 import { markTutorialLessonDone } from './tutorialProgress';
 import type { Application } from 'pixi.js';
@@ -162,6 +164,7 @@ import { TowerDebuffFx } from './towerDebuffFx';
 import { itemSlotLimit } from './items';
 import { fusedRuneId, nextLevelId, parseElementalId, RUNE_MAX_LEVEL } from './runeMix';
 import { BASE_ANCHORS, BattleMap, CELL, fireLiveUniform, type GroundBenchFeature, groundHeightAt, mulberry32, registerOuterHeight, simGroundSupportAt, worldHeightAt } from './map';
+import { bakeSlopeNoise } from './slopeNoiseTexture';
 import { OilVisuals } from './oilVisuals';
 import { inputMode, noteGamepadActivity, onInputModeChange, touchFirstDevice } from './inputCapabilities';
 import {
@@ -601,6 +604,14 @@ const PAD_VIEWS: readonly { key: string; label: string; heading: number; pitchDe
 
 /** real time a frame may spend stepping the battle (see BattleSim.update): a slow machine lags, it doesn't freeze */
 const BATTLE_STEP_BUDGET_MS = 50;
+
+/** how dark the sun's shadows are (three's own scale: 1 takes away exactly the sun's light) */
+const SHADOW_INTENSITY = 1.85;
+/** ambient light on flat ground, the same in every weather */
+const AMBIENT = 0.83;
+/** the share of it the sun may take over, and at most how much of its own light it gains */
+const SUN_SHARE = 0.45;
+const SUN_LIFT = 0.5;
 
 export class Game {
     private readonly map: BattleMap;
@@ -2249,7 +2260,7 @@ export class Game {
         // to reflect, so give the scene a neutral image-based light. Kept subtle so
         // it lifts the metals without washing out the tuned direct-light look.
         const pmrem = new PMREMGenerator(this.renderer);
-        this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: SKY_LIGHT_SIZE }).texture;
         this.scene.environmentIntensity = 0.55;
         pmrem.dispose();
 
@@ -2274,6 +2285,7 @@ export class Game {
         this.sun = sun;
         this.hemi = hemi;
         this.blobShadows = new BlobShadows(this.scene);
+        bakeSlopeNoise(this.renderer);
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
         // the match seed shapes the mountains too (same on every peer, and in the replay)
@@ -3976,7 +3988,7 @@ export class Game {
                 tier === 'high' || tier === 'ultra' ? shadowSoftRadius(tier) : 1;
             // stronger than the constructor default so unit shadows read
             // clearly on the bright grass (blob discs set the reference look)
-            this.sun.shadow.intensity = 1.85;
+            this.sun.shadow.intensity = SHADOW_INTENSITY;
             // Ortho frustum is huge (~texel 0.8wu on medium) so default bias 0
             // self-shadows building walls. Push along the normal by ~half a texel.
             const extent = Math.max(this.map.halfW, this.map.halfH) + 280;
@@ -4350,6 +4362,7 @@ export class Game {
         this.scenery.disposeWaterReflection();
         disposeScene(this.scene);
         this.postFx.dispose();
+        this.skyLight?.dispose();
         this.renderer.dispose();
     }
 
@@ -4358,6 +4371,13 @@ export class Game {
         // once for every draw of the scene below (mirror, shadows, frame, post passes)
         updateMatricesCalm(this.scene);
         this.syncLookFrame();
+        this.syncSkyLight();
+        if (shadowUsesMap()) {
+            this.rig.camera.updateMatrixWorld();
+            const reach = Math.max(this.map.halfW, this.map.halfH) + 60;
+            // the lower presets redraw the shadow map every few frames only: a moved box can't wait
+            if (fitShadowToView(this.sun, this.rig.camera, reach, this.sun.shadow.mapSize.x)) this.sun.shadow.needsUpdate = true;
+        }
         // the stats count the whole frame — reflection, shadows, scene, post passes — not only
         // its last pass (autoReset off, see the renderer setup)
         this.renderer.info.reset();
@@ -4377,6 +4397,34 @@ export class Game {
             this.postFx.setHeatHaze(haze, this.map.halfW, this.map.halfH, this.time);
             this.postFx.render();
         } else this.renderer.render(this.scene, this.rig.camera);
+    }
+
+    private skyLight: SkyLight | null = null;
+    private skyLightAt = 0;
+
+    /** ambient light and reflections from the sky of the moment, not from a fixed indoor room */
+    private syncSkyLight(): void {
+        if (!this.weather) return;
+        this.skyLight ??= new SkyLight(this.renderer);
+        const s = this.weather.skyNow;
+        const now = performance.now();
+        const env = this.skyLight.update({ zenith: s.skyZenith, mid: s.skyMid, horizon: s.skyHorizon, ground: s.hemiGround, sun: s.sun, sunIntensity: s.sunIntensity, sunPos: s.sunPos }, (now - this.skyLightAt) / 1000);
+        this.skyLightAt = now;
+        if (env) this.scene.environment = env;
+        // flat ground keeps the light it had: what the sun gains, the ambient gives up. Same brightness
+        // in every weather, but the light has a direction and the shadows a depth
+        const height = Math.max(0.05, s.sunPos.y / s.sunPos.length());
+        const sunOnGround = (s.sunIntensity * luminance(s.sun) * height) / Math.PI;
+        // a red dusk or a blue moon would dye the picture, and snow is bright enough
+        const pale = Math.min(s.sun.r, s.sun.g, s.sun.b) / Math.max(s.sun.r, s.sun.g, s.sun.b, 1e-3);
+        const wanted = SUN_SHARE * AMBIENT * Math.min(1, pale / 0.35) * (1 - this.scenery.groundSnowCover);
+        const moved = Math.min(wanted, sunOnGround * SUN_LIFT);
+        this.sun.intensity = s.sunIntensity * (1 + moved / Math.max(sunOnGround, 1e-4));
+        this.scene.environmentIntensity = (AMBIENT - moved) / Math.max(0.005, this.skyLight.brightness);
+        // the shadows were dug below zero light, which turns pale things in them navy: what the ambient
+        // gives up already darkens them, only the rest is still dug
+        const dug = Math.max(0, (SHADOW_INTENSITY - 1) * sunOnGround - moved);
+        this.sun.shadow.intensity = 1 + dug / Math.max(sunOnGround + moved, 1e-4);
     }
 
     /** the picture's look for this frame (lookFx.ts): the low sun, the grade and the rim always —

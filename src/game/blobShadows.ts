@@ -76,6 +76,8 @@ export class BlobShadows {
             opacity: 0.38,
             depthWrite: false,
             side: DoubleSide,
+            // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+            forceSinglePass: true,
         });
         this.mesh = new InstancedMesh(geo, mat, MAX_BLOBS);
         this.mesh.frustumCulled = false;
@@ -297,6 +299,7 @@ export class BillboardTreeShadows {
             opacity: 0.85,
             depthWrite: false,
             side: DoubleSide,
+            forceSinglePass: true,
         });
         this.mesh = new InstancedMesh(geo, mat, n);
         this.mesh.frustumCulled = false;

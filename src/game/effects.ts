@@ -3326,7 +3326,8 @@ class BoltStreaks {
         this.geo.setIndex(index);
         this.mesh = new Mesh(
             this.geo,
-            new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide }),
+            // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+            new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true }),
         );
         this.mesh.frustumCulled = false;
         this.mesh.renderOrder = 4;

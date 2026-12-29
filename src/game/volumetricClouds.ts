@@ -24,6 +24,10 @@
 import {
     Color,
     BackSide,
+    Data3DTexture,
+    LinearFilter,
+    RedFormat,
+    RepeatWrapping,
     ShaderMaterial,
     Vector2,
     Vector3,
@@ -67,6 +71,7 @@ void main() {
 const FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 
+uniform sampler3D uNoise;
 uniform vec3  uSunDir;
 uniform vec3  uSunColor;
 uniform vec3  uAmbientTop;
@@ -97,22 +102,13 @@ const int   STEPS = 20;
 const int   LIGHT_STEPS = 3;
 const float LIGHT_STEP = 7.0;
 
-float hash3(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.x + p.y) * p.z);
-}
-
+// value noise: the random lattice sits in a small texture, and the hardware blends its eight
+// corners in one read (the smooth curve is applied to the position). Repeats every 64 cells.
 float vnoise(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(mix(hash3(i),                 hash3(i + vec3(1, 0, 0)), u.x),
-            mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), u.x), u.y),
-        mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), u.x),
-            mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), u.x), u.y),
-        u.z);
+    return texture(uNoise, (i + u + 0.5) / 64.0).r;
 }
 
 float fbm3(vec3 p) {
@@ -169,7 +165,7 @@ float density(vec3 wp, vec3 seed, bool detail) {
 }
 
 void main() {
-    if (uCloudOpacity <= 0.005) discard;
+    if (uCloudOpacity * uAlphaK <= 0.005 || uCloudBoardK < 0.01) discard;
 
     // the ray from the camera through this pixel, clipped to the box (drawn from the box's back
     // faces, so it still works when the camera is inside or close to it)
@@ -264,8 +260,29 @@ export interface VolumetricCloudMaterialOptions {
     boardDensity?: number;
 }
 
+/** 64³ random values (256 KB), shared by every cloud and match */
+let noise: Data3DTexture | null = null;
+function cloudNoise(): Data3DTexture {
+    if (noise) return noise;
+    const size = 64;
+    const data = new Uint8Array(size ** 3);
+    let s = 20407;
+    for (let i = 0; i < data.length; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) | 0;
+        data[i] = s >>> 24;
+    }
+    noise = new Data3DTexture(data, size, size, size);
+    noise.format = RedFormat;
+    noise.minFilter = noise.magFilter = LinearFilter;
+    noise.wrapS = noise.wrapT = noise.wrapR = RepeatWrapping;
+    noise.unpackAlignment = 1;
+    noise.needsUpdate = true;
+    return noise;
+}
+
 export function createVolumetricCloudMaterial(opts: VolumetricCloudMaterialOptions = {}): VolumetricCloudMaterial {
     const uniforms: VolumetricCloudUniforms = {
+        uNoise: { value: cloudNoise() },
         uSunDir: { value: new Vector3(0.5, 0.8, 0.3).normalize() },
         uSunColor: { value: new Color(0xfff5e6) },
         uAmbientTop: { value: new Color(0.68, 0.80, 0.98) },

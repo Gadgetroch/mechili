@@ -617,6 +617,8 @@ function prepareClone(scene: Object3D): Object3D {
             const c = (m as MeshStandardMaterial).clone();
             if (typeof c.metalness === 'number') c.metalness = Math.min(c.metalness, 0.6);
             c.envMapIntensity = 1.1;
+            // seen from above at an angle: without it the skins blur (not uploaded yet, so this is free)
+            if (c.map) c.map.anisotropy = 4;
             return c;
         });
         mesh.material = Array.isArray(mesh.material) ? prepared : prepared[0]!;
