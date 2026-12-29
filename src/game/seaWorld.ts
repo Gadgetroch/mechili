@@ -148,6 +148,7 @@ export class SeaWorld {
     private readonly islands: Island[] = [];
     private readonly noise: (x: number, z: number) => number;
     private mainlandMaterials: MeshBasicMaterial[] = [];
+    private readonly mainlandMeshes: Mesh[] = [];
 
     /**
      * @param relief the board's relief sampler (it runs on past the board: the sea floor)
@@ -304,7 +305,8 @@ export class SeaWorld {
             };
             material.customProgramCacheKey = () => 'mainland-far';
             const mesh = new Mesh(geo, material);
-            mesh.renderOrder = order; // after the sky (−2) and its stars (−1)
+            mesh.renderOrder = order; // see orderMainland
+            this.mainlandMeshes.push(mesh);
             mesh.frustumCulled = false;
             group.add(mesh);
             return material;
@@ -317,6 +319,13 @@ export class SeaWorld {
         this.mainlandMaterials = [far, near];
         this.tintMainland(horizon);
         return group;
+    }
+
+    /** the mainland is painted right over the sky dome, wherever that is in the order (at night its stars come between) */
+    orderMainland(skyOrder: number, starsShown: boolean): void {
+        const [far, near] = this.mainlandMeshes;
+        if (far) far.renderOrder = starsShown ? -0.6 : skyOrder + 0.01;
+        if (near) near.renderOrder = starsShown ? -0.5 : skyOrder + 0.02;
     }
 
     /** the far land is the horizon's haze: the ranges paler (further), the coast darker */

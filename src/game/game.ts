@@ -3756,24 +3756,28 @@ export class Game {
         // Compiled at "End deployment" instead, they froze the game for a second or more.
         this.syncPostFx('battle');
         const wrecks: { wreck: Object3D; free: () => void }[] = [];
-        for (const root of this.buildingRoots()) {
-            for (const one of wrecksToWarm(root, this.renderer)) {
-                wrecks.push(one);
-                this.scene.add(one.wreck);
-                await new Promise<void>((r) => requestAnimationFrame(() => r()));
-                if (this.disposed) return;
+        try {
+            for (const root of this.buildingRoots()) {
+                for (const one of wrecksToWarm(root, this.renderer)) {
+                    wrecks.push(one);
+                    this.scene.add(one.wreck);
+                    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+                    if (this.disposed) return;
+                }
             }
-        }
-        await compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
-        if (this.disposed) return;
-        report(0.75, 'textures');
-        await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
-        if (this.disposed) return;
-        this.sun.shadow.needsUpdate = true;
-        this.renderFrame();
-        for (const { wreck, free } of wrecks) {
-            wreck.removeFromParent();
-            free();
+            await compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
+            if (this.disposed) return;
+            report(0.75, 'textures');
+            await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
+            if (this.disposed) return;
+            this.sun.shadow.needsUpdate = true;
+            this.renderFrame();
+        } finally {
+            // (also when the match was left while it loaded)
+            for (const { wreck, free } of wrecks) {
+                wreck.removeFromParent();
+                free();
+            }
         }
         this.syncPostFx();
         this.restoreAfterWarm();

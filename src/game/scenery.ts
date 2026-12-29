@@ -1863,7 +1863,11 @@ export class Scenery {
         }
         this.weather?.update(dtSeconds, cameraPos);
         // by day after everything solid, so only the sky that shows is painted; at night before the stars
-        if (this.skyDome) this.skyDome.renderOrder = this.weather?.starsShown ? -2 : SKY_LAST_ORDER;
+        if (this.skyDome) {
+            const stars = this.weather?.starsShown ?? false;
+            this.skyDome.renderOrder = stars ? -2 : SKY_LAST_ORDER;
+            this.seaWorld?.orderMainland(this.skyDome.renderOrder, stars);
+        }
         updateVegetationSeason(dtSeconds);
         windTimeUniform.value = this.time;
         if (this.weather) {
