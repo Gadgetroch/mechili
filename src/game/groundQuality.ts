@@ -44,12 +44,14 @@ export const PHOTO_BLEND = {
     },
 } as const;
 
-/**
- * How far ground units sit relative to terrain height. Negative sinks feet
- * into the grass (kills the hover look when normals make the lawn read high).
- * Try -0.05 … -0.15 if dwarfs still float or clip.
- */
+/** How far buildings and what stands on them sit relative to terrain height. The sim reads it too. */
 export const GROUND_UNIT_Y = -0.08;
+
+/**
+ * How far the feet of units on the ground are drawn below terrain height (render only). Just
+ * enough for no light under a sole: at -0.08 a footman's boots were gone, a goblin's feet too.
+ */
+export const UNIT_FEET_Y = -0.02;
 
 /**
  * Footprint / wear dirt (`dirt-albedo-hq` on high/ultra, sand otherwise).

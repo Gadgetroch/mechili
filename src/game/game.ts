@@ -218,7 +218,7 @@ import {
     type BuildingCollapseState,
 } from './buildingCollapse';
 import { freezeAllCrowWingRates, crowWingDeathSplay, setCrowWingDeathSplay } from './crowWingFlap';
-import { GROUND_UNIT_Y } from './groundQuality';
+import { GROUND_UNIT_Y, UNIT_FEET_Y } from './groundQuality';
 import { reachToward } from './terrainCombat';
 import { BattleOverlays, type BattleOverlaysHost } from './battleOverlays';
 import { HudViews, type EnemyIntelSnapshot, type HudViewsHost } from './hudViews';
@@ -12878,7 +12878,7 @@ export class Game {
                     if (
                         !tickDeathFall(mesh, fall, this.time, (wx, wz) =>
                             // a big body (UnitType.corpseSink) lies sunk in — as the sim's dead loop has it
-                            worldHeightAt(wx, wz) + GROUND_UNIT_Y - ((mesh.userData.corpseSink as number | undefined) ?? 0),
+                            worldHeightAt(wx, wz) + UNIT_FEET_Y - ((mesh.userData.corpseSink as number | undefined) ?? 0),
                         )
                     ) {
                         // bake here too: this ticker runs BEFORE the sim's own
@@ -12896,7 +12896,7 @@ export class Game {
                 } else if (deathClip) {
                     const wx = unit.world.x + mesh.position.x;
                     const wz = unit.world.z + mesh.position.z;
-                    deathClip.groundY = worldHeightAt(wx, wz) + GROUND_UNIT_Y;
+                    deathClip.groundY = worldHeightAt(wx, wz) + UNIT_FEET_Y;
                     if (!tickDeathClip(mesh, deathClip, this.time)) {
                         // flat from the clip — see the sim's own dead loop
                         settleCorpseFlat(mesh);
@@ -12908,7 +12908,7 @@ export class Game {
                     // settled out here (the sim's own dead loop is gone) — hug terrain + slope, once
                     const wx = unit.world.x + mesh.position.x;
                     const wz = unit.world.z + mesh.position.z;
-                    alignSettledCorpse(mesh, wx, wz, worldHeightAt(wx, wz) + GROUND_UNIT_Y - ((mesh.userData.corpseSink as number | undefined) ?? 0));
+                    alignSettledCorpse(mesh, wx, wz, worldHeightAt(wx, wz) + UNIT_FEET_Y - ((mesh.userData.corpseSink as number | undefined) ?? 0));
                     mesh.userData.corpseFitted = true;
                 }
                 if (usesWingFlapModel(unit.type.modelId ?? unit.type.id) && mesh.userData.instanced) {

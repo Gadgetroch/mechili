@@ -28,7 +28,7 @@ import { detAtan2, detCos, detPow2, detSin, hypot, wrapPi } from './detMath';
 import { escortHosts } from './escort';
 import { FLAME_JET_SPEED, FLAME_MOUTH_R, flameLandRadius, flameSplashRadius, inFlame, STATIC_MOUTH_AHEAD } from './flameShape';
 import { mulberry32, simGroundHeightAt, simGroundSupportAt, worldHeightAt } from './map';
-import { GROUND_UNIT_Y } from './groundQuality';
+import { GROUND_UNIT_Y, UNIT_FEET_Y } from './groundQuality';
 import {
     effectiveWeaponReach,
     RANGE_ELEV_MAX_BONUS,
@@ -4959,7 +4959,7 @@ export class BattleSim {
             if (fall) {
                 // a big body (corpseSink) comes down sunk in already
                 const sink = this.corpseSinkOf(a);
-                if (!tickDeathFall(a.mesh, fall, timeSeconds, (wx, wz) => worldHeightAt(wx, wz) + GROUND_UNIT_Y - sink)) {
+                if (!tickDeathFall(a.mesh, fall, timeSeconds, (wx, wz) => worldHeightAt(wx, wz) + UNIT_FEET_Y - sink)) {
                     crashLands.push(crashLandFromFall(fall));
                     settleCorpsePose(a.mesh);
                     clearDeathFall(a.mesh);
@@ -4973,7 +4973,7 @@ export class BattleSim {
             } else if (deathClip) {
                 const wx = a.unit.world.x + a.mesh.position.x;
                 const wz = a.unit.world.z + a.mesh.position.z;
-                deathClip.groundY = worldHeightAt(wx, wz) + GROUND_UNIT_Y;
+                deathClip.groundY = worldHeightAt(wx, wz) + UNIT_FEET_Y;
                 if (!tickDeathClip(a.mesh, deathClip, timeSeconds)) {
                     // Flat from the clip; hills only via alignSettledCorpse.
                     settleCorpseFlat(a.mesh);
@@ -4997,7 +4997,7 @@ export class BattleSim {
                 const sink = this.corpseSinkOf(a);
                 const from = (a.mesh.userData.sinkFrom as number | undefined) ?? (a.mesh.userData.sinkFrom = timeSeconds);
                 const k = sink > 0 ? Math.min(1, Math.max(0, (timeSeconds - from) / CORPSE_SINK_SECONDS)) : 1;
-                alignSettledCorpse(a.mesh, wx, wz, worldHeightAt(wx, wz) + GROUND_UNIT_Y - sink * k * (2 - k));
+                alignSettledCorpse(a.mesh, wx, wz, worldHeightAt(wx, wz) + UNIT_FEET_Y - sink * k * (2 - k));
                 if (k >= 1) {
                     a.mesh.userData.corpseFitted = true;
                     delete a.mesh.userData.sinkFrom;
@@ -5109,7 +5109,8 @@ export class BattleSim {
             // the board renders flat against sloped/hilly outer terrain. Purely
             // cosmetic (mesh.position.y only): the sim itself walks the flat
             // plane (see feetY), so this can't affect determinism.
-            let groundY = worldHeightAt(a.rx, a.rz) + GROUND_UNIT_Y;
+            const seat = a.unit.type.structure ? GROUND_UNIT_Y : UNIT_FEET_Y;
+            let groundY = worldHeightAt(a.rx, a.rz) + seat;
             // flung out of a bursting body: on its arc over the ground
             const burst = a.burst && a.alive ? a.burst : null;
             if (burst) groundY += Math.max(0, burst.prevY + (burst.y - burst.prevY) * this.alpha);
@@ -5125,7 +5126,7 @@ export class BattleSim {
             if (!crawl && !burst && shown !== undefined && (groundY < shown - FALL_FROM || (a.fallSpeed ?? 0) > 0) && groundY < shown) {
                 a.fallSpeed = (a.fallSpeed ?? 0) + FALL_GRAVITY * fallDt;
                 groundY = Math.max(groundY, shown - a.fallSpeed * fallDt);
-                if (groundY <= worldHeightAt(a.rx, a.rz) + GROUND_UNIT_Y) a.fallSpeed = 0;
+                if (groundY <= worldHeightAt(a.rx, a.rz) + seat) a.fallSpeed = 0;
             } else a.fallSpeed = 0;
             a.shownGroundY = groundY;
             a.fallClock = timeSeconds;
@@ -5154,7 +5155,7 @@ export class BattleSim {
                     a.mesh.position.y = groundY;
                     a.mesh.rotation.order = 'YXZ';
                     a.mesh.rotation.x = crawl.pitch;
-                } else if (conform && skin && a.alive && !(a.fallSpeed ?? 0)) conformToGround(a.mesh, conform, skin, a.rx, a.rz, GROUND_UNIT_Y);
+                } else if (conform && skin && a.alive && !(a.fallSpeed ?? 0)) conformToGround(a.mesh, conform, skin, a.rx, a.rz, seat);
                 else a.mesh.position.y = groundY;
             }
             if (a.climb) {
@@ -5199,7 +5200,7 @@ export class BattleSim {
                 ? a.prevAltitude + (a.altitude - a.prevAltitude) * this.alpha
                 : a.altitude;
             const hoverY = fromY + (alt - fromY) * lift;
-            const groundY = worldHeightAt(a.rx, a.rz) + GROUND_UNIT_Y;
+            const groundY = worldHeightAt(a.rx, a.rz) + UNIT_FEET_Y;
             // age uses leftover-step alpha so the dive is smooth between sim ticks.
             // Do not treat age≈0 as “done” — that used to clear the slam on the
             // same frame it started, so the mesh never left hover height.
@@ -5808,7 +5809,7 @@ export class BattleSim {
                       };
             // drowned: its height is drownedBodyY's (sinks from where it stood, then floats up)
             if (this.drowningKill) target.mesh.userData.drownStartY = target.mesh.position.y;
-            const groundY = this.drowningKill ? ICE_TOP_Y - DROWNED_FLOAT : worldHeightAt(target.x, target.z) + GROUND_UNIT_Y;
+            const groundY = this.drowningKill ? ICE_TOP_Y - DROWNED_FLOAT : worldHeightAt(target.x, target.z) + UNIT_FEET_Y;
             const dropHeight = target.mesh.position.y - groundY;
             // Any unit currently aloft (crow, rocket, Sky Lift wizard, …) tumbles
             // down — do not key only on UnitType.flying or Sky Lift deaths snap
