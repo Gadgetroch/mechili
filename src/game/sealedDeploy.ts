@@ -1,14 +1,16 @@
 /**
- * Sealed deployment (`GameSettings.sealedDeploy`, star 1v1): the player facing
- * the host sends each build action as an envelope the host stores but cannot
- * read, and hands over the round's key once the host has committed to its own
- * deployment. No DOM, no network — Game carries the messages.
+ * Sealed deployment (`GameSettings.sealedDeploy`, star matches): the players
+ * facing the host send each build action as an envelope the host stores but
+ * cannot read, and hand over the round's key once the host's side has committed
+ * to its own deployment. Two allies share their secrets (`shareSecret`), so each
+ * reads the other's envelopes live. No DOM, no network — Game carries the messages.
  *
  * Nothing is ever held back by the sender, and every envelope keeps its place
  * in the seat's `seq`: that is what makes a lost connection harmless. No path
  * here may stall a round: whatever cannot be opened is played without.
  */
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { x25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
@@ -28,6 +30,12 @@ export interface SealedEnvelope {
     box: string;
     /** the sender's lock-in: nothing of this round may follow it */
     lock?: boolean;
+}
+
+/** what a seat facing the host is missing after a reconnect: envelopes, or a lock-in the host added */
+export interface SealedEntry {
+    seat: SeatId;
+    item: SealedEnvelope | BuildMessage;
 }
 
 /** envelopes are padded, so their size says little about their content */
@@ -71,6 +79,35 @@ export function openEnvelope(key: string, seat: SeatId, env: SealedEnvelope): { 
     }
 }
 
+// ---- between allies: the host relays this, and only sees public keys and boxes
+
+const allyKey = (secret: string): Uint8Array => hkdf(sha256, hexToBytes(secret), undefined, utf8ToBytes('melodan.deploy.ally'), 32);
+export const allyPublic = (secret: string): string => bytesToHex(x25519.getPublicKey(allyKey(secret)));
+
+function shareCipher(secret: string, peerPublic: string, from: SeatId, nonce: Uint8Array) {
+    const shared = x25519.getSharedSecret(allyKey(secret), hexToBytes(peerPublic));
+    return xchacha20poly1305(hkdf(sha256, shared, undefined, utf8ToBytes('melodan.deploy.share'), 32), nonce, utf8ToBytes(`${from}`));
+}
+
+export function shareSecret(secret: string, peerPublic: string, from: SeatId): string | null {
+    try {
+        const nonce = randomBytes(24);
+        return bytesToHex(nonce) + bytesToHex(shareCipher(secret, peerPublic, from, nonce).encrypt(hexToBytes(secret)));
+    } catch {
+        return null;
+    }
+}
+
+export function openShare(secret: string, peerPublic: string, from: SeatId, box: string): string | null {
+    try {
+        const raw = hexToBytes(box);
+        const opened = shareCipher(secret, peerPublic, from, raw.subarray(0, 24)).decrypt(raw.subarray(24));
+        return opened.length === 32 ? bytesToHex(opened) : null;
+    } catch {
+        return null;
+    }
+}
+
 /** key order and the `team` label (local to each machine) out of the way */
 function canonical(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(canonical);
@@ -85,14 +122,16 @@ export function sideDigest(salt: string, log: readonly LoggedAction[], seats: re
     return bytesToHex(sha256(utf8ToBytes(salt + JSON.stringify(seats.map(of)))));
 }
 
-/** host: what has arrived from the sealed seat for one round and is not applied yet */
+/** host: what has arrived from one sealed seat for one round and is not applied yet */
 export class SealStore {
     round = 0;
     /** the seat locked in: nothing more is taken from it this round */
     locked = false;
-    private queue: (SealedEnvelope | BuildMessage)[] = [];
+    private queue: { at: number; item: SealedEnvelope | BuildMessage }[] = [];
     private commit: string | null = null;
     private key: string | null = null;
+    /** a key that came ahead of its first envelope, after others were opened with another */
+    private nextKey: string | null = null;
     private lastSeq: number | null = null;
     /** an envelope did not open: the rest of the round is dropped */
     private broken = false;
@@ -101,7 +140,7 @@ export class SealStore {
     private waited = 0;
     private reminded = false;
 
-    constructor(private readonly seat: SeatId) {}
+    constructor(readonly seat: SeatId) {}
 
     /** move on to `round`; false for one already past */
     private at(round: number): boolean {
@@ -113,24 +152,29 @@ export class SealStore {
     clear(round: number): void {
         this.round = round;
         this.queue = [];
-        this.commit = this.key = this.lastSeq = this.lockSeq = null;
+        this.commit = this.key = this.nextKey = this.lastSeq = this.lockSeq = null;
         this.locked = this.broken = this.lockGiven = this.reminded = false;
         this.waited = 0;
     }
 
-    add(env: SealedEnvelope): boolean {
+    /** `at`: its place among everything sealed on that side (allies depend on each other's order) */
+    add(env: SealedEnvelope, at: number): boolean {
         if (!this.at(env.round) || this.locked || typeof env.commit !== 'string') return false;
-        if (this.commit !== null && env.commit !== this.commit) return false;
+        // another key only once all before it was opened (the sender lost its secret on the way)
+        if (this.commit !== null && env.commit !== this.commit) {
+            if (this.pending || this.broken) return false;
+            this.key = this.nextKey;
+        }
         this.commit = env.commit;
-        this.queue.push(env);
+        this.queue.push({ at, item: env });
         this.note(env.seq, !!env.lock);
         return true;
     }
 
     /** a cleartext message behind pending envelopes waits its turn */
-    addPlain(msg: BuildMessage): boolean {
+    addPlain(msg: BuildMessage, at: number): boolean {
         if (!this.at(msg.round) || this.locked) return false;
-        this.queue.push(msg);
+        this.queue.push({ at, item: msg });
         this.note(msg.seq, isLock(msg));
         return true;
     }
@@ -141,9 +185,14 @@ export class SealStore {
         this.lockSeq = seq;
     }
 
-    setKey(round: number, key: string): boolean {
+    /** `fromAlly`: only taken when an envelope proves it right */
+    setKey(round: number, key: string, fromAlly = false): boolean {
         if (!this.at(round) || typeof key !== 'string' || key.length !== 64) return false;
-        if (this.commit !== null && keyCommit(key) !== this.commit) return false;
+        if (this.commit === null ? fromAlly : keyCommit(key) !== this.commit) {
+            if (fromAlly || this.pending) return false;
+            this.nextKey = key;
+            return true;
+        }
         this.key = key;
         return true;
     }
@@ -153,18 +202,27 @@ export class SealStore {
         return this.queue.length > 0;
     }
 
-    /** the envelopes the sender may need back after a reconnect */
-    envelopes(round: number): SealedEnvelope[] {
-        return round === this.round ? this.queue.filter((q): q is SealedEnvelope => 'box' in q) : [];
+    get size(): number {
+        return this.queue.length;
     }
 
-    /** what can be applied now, in order of arrival */
-    take(): BuildMessage[] {
+    /** place of the first message still waiting, or null */
+    get head(): number | null {
+        return this.queue[0]?.at ?? null;
+    }
+
+    /** what its side may need back after a reconnect */
+    entries(round: number): { at: number; entry: SealedEntry }[] {
+        return round === this.round ? this.queue.map(({ at, item }) => ({ at, entry: { seat: this.seat, item } })) : [];
+    }
+
+    /** what can be applied now, in order of arrival, up to the place `until` */
+    take(until = Infinity): BuildMessage[] {
         const out: BuildMessage[] = [];
         // a key that came before the first envelope was not checked yet
         if (this.key !== null && this.commit !== null && keyCommit(this.key) !== this.commit) this.key = null;
-        while (this.queue.length > 0) {
-            const item = this.queue[0]!;
+        while (this.queue.length > 0 && this.queue[0]!.at < until) {
+            const { item } = this.queue[0]!;
             if (this.broken) {
                 this.queue = [];
             } else if (!('box' in item)) {
@@ -210,7 +268,8 @@ export class SealStore {
 
     /** the host's commitment is out: count how long the key is missing */
     wait(dtSeconds: number): 'remind' | 'give-up' | null {
-        if (!this.locked || !this.pending) return null;
+        // (with the key here, it is the ally's envelopes that hold this seat up)
+        if (!this.locked || !this.pending || this.key !== null) return null;
         this.waited += dtSeconds;
         if (this.waited >= KEY_GIVE_UP_S) return 'give-up';
         if (this.waited < KEY_REMIND_S || this.reminded) return null;
@@ -221,20 +280,62 @@ export class SealStore {
 
 const SECRET_KEY = 'melodan.sealSecret';
 
-/** sender: this match's secret, kept across a reload (one match at a time) */
-export function sealSecret(seed: number, seat: SeatId): string {
-    const id = `${seed}:${seat}`;
+/** an ally's public key (the first one seen counts) and, once shared, its secret */
+export interface AllySeal {
+    pub: string;
+    secret?: string;
+}
+
+interface SavedSeal {
+    id: string;
+    secret: string;
+    allies?: Record<number, AllySeal>;
+}
+
+function savedSeal(id: string): SavedSeal | null {
     try {
         const saved = JSON.parse(localStorage.getItem(SECRET_KEY) ?? 'null');
-        if (saved?.id === id && typeof saved.secret === 'string') return saved.secret;
+        return saved?.id === id && typeof saved.secret === 'string' ? saved : null;
     } catch {
-        // unreadable: a new one below
+        return null;
     }
-    const secret = randomHex(32);
+}
+
+/** no storage: a reload loses the secret, and the host is told to reset */
+function saveSeal(seal: SavedSeal): void {
     try {
-        localStorage.setItem(SECRET_KEY, JSON.stringify({ id, secret }));
+        localStorage.setItem(SECRET_KEY, JSON.stringify(seal));
     } catch {
-        // no storage: a reload loses the secret, and the host is told to reset
+        // kept by the running Game only
     }
-    return secret;
+}
+
+/** sender: this match's secrets, kept across a reload (one match at a time) */
+export class SealSecrets {
+    private readonly seal: SavedSeal;
+
+    constructor(seed: number, seat: SeatId) {
+        const id = `${seed}:${seat}`;
+        this.seal = savedSeal(id) ?? { id, secret: randomHex(32) };
+        saveSeal(this.seal);
+    }
+
+    get own(): string {
+        return this.seal.secret;
+    }
+
+    ally(seat: SeatId): AllySeal | undefined {
+        return this.seal.allies?.[seat];
+    }
+
+    setAlly(seat: SeatId, ally: AllySeal): void {
+        this.seal.allies = { ...this.seal.allies, [seat]: ally };
+        saveSeal(this.seal);
+    }
+
+    /** every key this player holds for `round`, its own first */
+    keys(round: number, own: SeatId): { seat: SeatId; key: string }[] {
+        const allies = Object.entries(this.seal.allies ?? {}).flatMap(([seat, a]) => (a.secret ? [{ seat: Number(seat), key: roundKey(a.secret, round) }] : []));
+        return [{ seat: own, key: roundKey(this.own, round) }, ...allies];
+    }
 }

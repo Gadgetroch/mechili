@@ -1,4 +1,4 @@
-import type { SealedEnvelope } from './sealedDeploy';
+import type { SealedEntry, SealedEnvelope } from './sealedDeploy';
 import Peer, { type DataConnection } from 'peerjs';
 import { lan } from 'steam-electron-build/native';
 import type { Action, LoggedAction } from './actions';
@@ -704,8 +704,8 @@ export type NetMessage =
            *  seq but removes its action from the log, so every later message looked like a gap
            *  and asked for a resync that reseeded the same wrong count — an endless loop. */
           seqs?: number[];
-          /** the rejoining seat's own envelopes the host could not open yet */
-          seal?: { round: number; envelopes: SealedEnvelope[] };
+          /** its side's sealed actions the host could not open yet, in order of arrival */
+          seal?: { round: number; entries: SealedEntry[] };
       }
     /** host declines a starRejoin (seat not actually pending, version
      *  mismatch, or the seat was already reclaimed by a race winner) */
@@ -720,12 +720,15 @@ export type NetMessage =
      */
     | { type: 'starForfeit'; team: Team }
     // ---- sealed deployment (sealedDeploy.ts; GameSettings.sealedDeploy) -----
-    /** guest to host: a build message the host stores but cannot read yet */
-    | { type: 'sealed'; envelope: SealedEnvelope }
+    /** guest to host: a build message the host stores but cannot read yet; passed on to its ally with its `seat` */
+    | { type: 'sealed'; envelope: SealedEnvelope; seat?: SeatId }
     /** host to guest: our side of `round` is locked in, and this is its commitment */
     | { type: 'sealLock'; round: number; digest: string }
-    /** guest to host: the key of its envelopes of `round` */
-    | { type: 'sealKey'; round: number; key: string }
+    /** guest to host: the key of its envelopes of `round`, or of its ally's (`seat`) */
+    | { type: 'sealKey'; round: number; key: string; seat?: SeatId }
+    /** between allies, through the host: a public key, then a secret only the other can open */
+    | { type: 'sealHello'; pub: string; seat?: SeatId }
+    | { type: 'sealShare'; to: SeatId; box: string; seat?: SeatId }
     /** guest to host, after a reload that lost its secret */
     | { type: 'sealReset'; round: number }
     /** host to guest, at battle start: what opens the commitment */

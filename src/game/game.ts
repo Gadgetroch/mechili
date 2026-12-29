@@ -48,7 +48,7 @@ import { openPadKeyboard } from '../engine/padKeyboard';
 import { GamepadHints } from '../ui/gamepadHints';
 import { disposeScene } from '../engine/disposeScene';
 import { ActionDispatcher, buildingUpgradeFor, nextTacticId, spawnGarrisonPost, type ActionContext, garrisonFovYaw, postSize, postedLoad, prepareHazardPours, resetOilFieldToBaseline, levelCost, quantizeWorld, quantizeYaw, xpThresholdFor, type Action, type LoggedAction, type RuneWorksState, type TacticIdSource } from './actions';
-import { openEnvelope, randomHex, roundKey, sealMessage, sealSecret, SealStore, sideDigest, type SealedEnvelope } from './sealedDeploy';
+import { allyPublic, openEnvelope, openShare, randomHex, roundKey, sealMessage, SealSecrets, SealStore, shareSecret, sideDigest, type BuildMessage, type SealedEntry, type SealedEnvelope } from './sealedDeploy';
 import { isBuildMessage, remoteActionFault } from './actionCheck';
 import {
     emptyForgeSlots,
@@ -6043,6 +6043,8 @@ export class Game {
 
     private aiThinkHost(seat: SeatId, difficulty: AiDifficulty): AiThinkHost | undefined {
         if (difficulty !== 'learner' || this.editorMode || this.watching || (this.star && !this.runsAi(seat))) return undefined;
+        // it plans while its ally deploys: beside a sealed one it would plan on cells already taken
+        if (this.sealedSeats().some((s) => this.seats[s]!.team === this.seats[seat]!.team)) return undefined;
         this.aiThinkMatch ??= new AiThinkMatch({
             placement: this.placement,
             dispatcher: this.dispatcher,
@@ -6052,7 +6054,7 @@ export class Game {
             map: this.map,
             settings: this.settings,
             seats: () => this.seats,
-            seatReady: () => this.seatReady,
+            seatReady: () => this.seatReady.map((ready, s) => ready || this.sealLockedIn(s)),
             flankSpawnMult: () => this.flankSpawnMult,
             tacticIds: [this.spellStampIds, this.rallyRouteIds, this.oilStampIds],
             round: () => this.round,
@@ -6273,7 +6275,7 @@ export class Game {
         if (!this.hydrating) {
             this.star.hub.flushAllBuffers();
             this.revealSealLock();
-            this.star.hub.broadcast({ type: 'starBattleStart', round: this.round });
+            for (const seat of this.star.hub.connectedSeats()) this.sendWhenCaughtUp(seat, { type: 'starBattleStart', round: this.round });
         }
         this.spectatorHub?.flushBuildBuffers();
         this.startBattlePhase();
@@ -7642,6 +7644,10 @@ export class Game {
             const from = entry.action.seat;
             if (from !== undefined) seqs[from] = Math.max(0, (seqs[from] ?? 0) - 1);
         }
+        const seal = this.sealCatchUp(seat);
+        // sealed messages count as seen: only its own side gets them with the snapshot
+        if (!seal.seal) for (const [from, store] of this.sealStores) seqs[from] = Math.max(0, (seqs[from] ?? 0) - store.size);
+        this.heldForSeat.set(seat, []);
         const next = seqs.slice();
         hub.send(seat, {
             type: 'matchCatchUp',
@@ -7666,7 +7672,7 @@ export class Game {
             speedMultiplier: this.speedSteps[this.speedIndex]!,
             viewer: { kind: 'seat', seat },
             seqs,
-            ...this.sealCatchUp(seat),
+            ...seal,
         });
         // backfill whatever the snapshot just excluded (see
         // excludedActionsForSeatResume's own doc comment for why this is
@@ -7899,7 +7905,7 @@ export class Game {
             ai.chooseStarter(this.starterOfferFor(def.team, rng, seat));
             this.afterStarterPick();
         } else if (this.phase === 'build' && !this.seatReady[seat]) {
-            ai.onBuildPhase(this.round);
+            if (!this.closeSealedSeat(seat)) ai.onBuildPhase(this.round);
         } else if (this.phase === 'battle' && !this.starBattleReadySeats.has(seat)) {
             // same reasoning, one phase later: markStarBattleReady's
             // allReady check treats AI seats as vacuously ready, but that
@@ -9512,6 +9518,7 @@ export class Game {
             return;
         }
         if (this.onSealMessage(msg, fromSeat)) return;
+        if (!isHost && (msg.type === 'action' || msg.type === 'undo') && this.knownFromEnvelope(msg)) return;
         if (msg.type === 'action') {
             // host: stamp the CONNECTION's seat, never the sender's claim.
             // Relay happens AFTER dispatch (inside drainStarRemoteQueue), not
@@ -9732,9 +9739,16 @@ export class Game {
             // in flight — and each needs its own resolution/announcement.
             if (isHost && fromSeat !== undefined) {
                 // its new Game is listening now: release what was held since the snapshot
+                if (this.catchUpAgain.delete(fromSeat)) {
+                    this.starSeatReconnected(fromSeat);
+                    return;
+                }
                 if (star.role === 'host') {
+                    const battleStart = this.releaseHeld(fromSeat);
                     star.hub.releaseSeat(fromSeat, (side) => !this.fogOfWar || this.starSideLocked(side));
                     this.resendSealLock(fromSeat);
+                    // only now: what was held above still belongs to the round before the battle
+                    for (const held of battleStart) star.hub.send(fromSeat, held);
                 }
                 if (this.pendingStarSeats.has(fromSeat)) this.starSeatReady(fromSeat);
                 if (this.pendingSyncSeats.has(fromSeat)) {
@@ -9947,173 +9961,356 @@ export class Game {
 
     // ---- sealed deployment (see sealedDeploy.ts) ---------------------------
 
-    /** 1v1 between two machines with a live host and fog; off everywhere else */
+    /** star match with a live host and fog; off everywhere else */
     private get sealingOn(): boolean {
-        return !!this.settings.sealedDeploy && !!this.star && this.seats.length === 2 && this.fogOfWar && !this.watching;
+        return !!this.settings.sealedDeploy && !!this.star && this.fogOfWar && !this.watching;
     }
 
-    /** host: the seat whose actions arrive sealed — the human facing us */
-    private sealedSeat(): SeatId | null {
-        if (!this.sealingOn || this.star?.role !== 'host') return null;
-        const seat = this.seats.findIndex((s, i) => i !== this.humanSeat && s.controller === 'human');
-        return seat >= 0 && this.star.hub.sideOf(seat) !== this.star.hub.sideOf(this.humanSeat) ? seat : null;
+    /** host: the seats whose actions arrive sealed — the humans facing us */
+    private sealedSeats(): SeatId[] {
+        if (!this.sealingOn || this.star?.role !== 'host') return [];
+        const hub = this.star.hub;
+        const ours = hub.sideOf(this.humanSeat);
+        return this.seats.flatMap((s, seat) => (s.controller === 'human' && hub.sideOf(seat) !== ours ? [seat] : []));
     }
 
-    private sealStore: SealStore | null = null;
-    /** host: our commitment of this round */
+    /** host: what each of them sent and we have not applied yet */
+    private readonly sealStores = new Map<SeatId, SealStore>();
+    private sealArrivals = 0;
+    /** host: public keys the allies facing us exchange through us */
+    private readonly sealPublics = new Map<SeatId, string>();
+    /** host: messages for a seat whose rebuilt Game is not listening yet */
+    private readonly heldForSeat = new Map<SeatId, NetMessage[]>();
+    /** host: seats whose rebuilt Game needs another catch-up as soon as it listens */
+    private readonly catchUpAgain = new Set<SeatId>();
+    /** host: our side's commitment of this round */
     private sealLock: { round: number; salt: string; digest: string } | null = null;
     /** guest: the host's commitment, checked at battle start */
     private sealPromise: { round: number; digest: string; salt?: string } | null = null;
+    /** guest: this match's secrets, its own and its ally's */
+    private sealSecrets: SealSecrets | null = null;
+    private sealGreeted = false;
+    /** guest: an ally's envelopes, until its secret or the cleartext is here */
+    private allySealed: { seat: SeatId; env: SealedEnvelope }[] = [];
 
     private get guestSeals(): boolean {
         return this.sealingOn && this.star?.role === 'guest' && !this.star.session.hostless && this.side === 'b';
     }
 
-    private sealOutgoing(msg: Extract<NetMessage, { type: 'action' | 'undo' }>): NetMessage {
+    private mySecrets(): SealSecrets {
+        return (this.sealSecrets ??= new SealSecrets(this.seed, this.humanSeat));
+    }
+
+    private isAlly(seat: SeatId | undefined): seat is SeatId {
+        return seat !== undefined && seat !== this.humanSeat && this.seats[seat]?.team === 'player';
+    }
+
+    private sealOutgoing(msg: BuildMessage): NetMessage {
         if (!this.guestSeals || msg.round < 1) return msg;
         const t = msg.type === 'action' ? this.dispatcher.serializable().at(-1)?.t : undefined;
-        return { type: 'sealed', envelope: sealMessage(sealSecret(this.seed, this.humanSeat), this.humanSeat, msg, t) };
+        return { type: 'sealed', envelope: sealMessage(this.mySecrets().own, this.humanSeat, msg, t) };
     }
 
     /** the sealed-deployment messages; true = handled */
     private onSealMessage(msg: NetMessage, fromSeat?: SeatId): boolean {
-        if (msg.type !== 'sealed' && msg.type !== 'sealKey' && msg.type !== 'sealReset' && msg.type !== 'sealLock' && msg.type !== 'sealReveal') return false;
-        if (this.star?.role === 'guest') {
-            if (!this.guestSeals) return true;
-            // never a past round; for a round we have not reached, nothing is sealed yet
-            if (msg.type === 'sealLock' && msg.round >= this.round) {
-                if (this.sealPromise?.round !== msg.round) this.sealPromise = { round: msg.round, digest: msg.digest };
-                const key = roundKey(sealSecret(this.seed, this.humanSeat), msg.round);
-                this.star.session.send({ type: 'sealKey', round: msg.round, key });
-            } else if (msg.type === 'sealReveal' && this.sealPromise?.round === msg.round) {
-                this.sealPromise.salt = msg.salt;
-            }
-            return true;
+        switch (msg.type) {
+            case 'sealed':
+            case 'sealKey':
+            case 'sealReset':
+            case 'sealHello':
+            case 'sealShare':
+                if (this.star?.role === 'guest') this.onSealFromHost(msg);
+                else if (fromSeat !== undefined && this.sealedSeats().includes(fromSeat)) this.onSealFromGuest(msg, fromSeat);
+                return true;
+            case 'sealLock':
+            case 'sealReveal':
+                if (this.star?.role === 'guest') this.onSealFromHost(msg);
+                return true;
+            default:
+                return false;
         }
-        const seat = this.sealedSeat();
-        if (seat === null || seat !== fromSeat) return true;
-        const store = (this.sealStore ??= new SealStore(seat));
+    }
+
+    private onSealFromHost(msg: NetMessage): void {
+        if (!this.guestSeals || this.star?.role !== 'guest') return;
+        const session = this.star.session;
+        // never a past round; for a round we have not reached, nothing is sealed yet
+        if (msg.type === 'sealLock' && msg.round >= this.round) {
+            if (this.sealPromise?.round !== msg.round) this.sealPromise = { round: msg.round, digest: msg.digest };
+            for (const { seat, key } of this.mySecrets().keys(msg.round, this.humanSeat)) session.send({ type: 'sealKey', round: msg.round, key, seat });
+        } else if (msg.type === 'sealReveal' && this.sealPromise?.round === msg.round) {
+            this.sealPromise.salt = msg.salt;
+        } else if (msg.type === 'sealHello' && this.isAlly(msg.seat)) {
+            const secrets = this.mySecrets();
+            const known = secrets.ally(msg.seat);
+            // the first key counts: a later one could be the host's own
+            if (known && known.pub !== msg.pub) {
+                this.debugLog.log('seal.allyKeyChanged', { seat: msg.seat });
+                return;
+            }
+            this.greetAlly();
+            const box = shareSecret(secrets.own, msg.pub, this.humanSeat);
+            if (!box) return;
+            if (!known) secrets.setAlly(msg.seat, { pub: msg.pub });
+            session.send({ type: 'sealShare', to: msg.seat, box });
+        } else if (msg.type === 'sealShare' && this.isAlly(msg.seat)) {
+            const secrets = this.mySecrets();
+            const known = secrets.ally(msg.seat);
+            const secret = known && !known.secret ? openShare(secrets.own, known.pub, msg.seat, msg.box) : null;
+            if (!known || !secret) return;
+            secrets.setAlly(msg.seat, { ...known, secret });
+            this.openAllySealed();
+        } else if (msg.type === 'sealed' && this.isAlly(msg.seat)) {
+            const env = msg.envelope;
+            if (env.seq <= (this.lastSeqSeen[msg.seat] ?? 0) || !this.checkStarSeq(msg.seat, env.seq, false)) return;
+            this.allySealed.push({ seat: msg.seat, env });
+            this.openAllySealed();
+        }
+    }
+
+    private openAllySealed(): void {
+        this.allySealed = this.allySealed.filter(({ seat, env }) => {
+            if (env.round < this.round) return false;
+            const secret = this.mySecrets().ally(seat)?.secret;
+            const open = secret ? openEnvelope(roundKey(secret, env.round), seat, env) : null;
+            if (open) this.queueRemote(seat, open.msg);
+            return !open;
+        });
+        this.drainStarRemoteQueue();
+    }
+
+    /** guest: the host's cleartext of something the ally's envelope already brought */
+    private knownFromEnvelope(msg: BuildMessage): boolean {
+        const seat = msg.type === 'action' ? msg.action.seat : msg.seat;
+        if (!this.guestSeals || !this.isAlly(seat) || msg.seq > (this.lastSeqSeen[seat] ?? 0)) return false;
+        const waiting = this.allySealed.findIndex((e) => e.seat === seat && e.env.seq === msg.seq);
+        if (waiting >= 0) {
+            this.allySealed.splice(waiting, 1);
+            this.queueRemote(seat, msg);
+            this.drainStarRemoteQueue();
+        }
+        return true;
+    }
+
+    private queueRemote(seat: SeatId, m: BuildMessage): void {
+        this.starRemoteQueue.push(
+            m.type === 'action'
+                ? { round: m.round, seat, action: { ...m.action, seat }, seq: m.seq }
+                : { round: m.round, seat, undo: true, seq: m.seq },
+        );
+    }
+
+    private onSealFromGuest(msg: NetMessage, seat: SeatId): void {
+        if (msg.type === 'sealHello') {
+            if (typeof msg.pub !== 'string' || msg.pub.length !== 64) return;
+            this.sealPublics.set(seat, msg.pub);
+            for (const ally of this.sealedSeats()) if (ally !== seat) this.sendWhenCaughtUp(ally, { type: 'sealHello', pub: msg.pub, seat });
+            return;
+        }
+        if (msg.type === 'sealShare') {
+            if (typeof msg.box !== 'string' || msg.box.length > 400) return;
+            if (msg.to !== seat && this.sealedSeats().includes(msg.to)) this.sendWhenCaughtUp(msg.to, { ...msg, seat });
+            return;
+        }
         // one round ahead at most: further would park the store where no timer looks
         const round = msg.type === 'sealed' ? msg.envelope?.round : msg.type === 'sealKey' || msg.type === 'sealReset' ? msg.round : undefined;
-        if (round === undefined || !Number.isInteger(round) || round < this.round) return true;
+        if (round === undefined || !Number.isInteger(round) || round < this.round) return;
         if (round > this.round + 1) {
             this.refuseRemote(seat, 'round out of reach');
-            return true;
+            return;
         }
         if (msg.type === 'sealed') {
             const env = msg.envelope;
             // a number already used is a replay
             if (!Number.isInteger(env.seq) || env.seq <= (this.lastSeqSeen[seat] ?? 0)) {
                 this.refuseRemote(seat, 'bad or repeated envelope');
-                return true;
+                return;
             }
             this.lastSeqSeen[seat] = env.seq;
-            if (!store.add(env)) this.refuseRemote(seat, 'envelope out of place');
+            if (this.sealStoreOf(seat).add(env, ++this.sealArrivals)) {
+                for (const ally of this.sealedSeats()) if (ally !== seat) this.sendWhenCaughtUp(ally, { type: 'sealed', envelope: env, seat });
+            } else this.refuseRemote(seat, 'envelope out of place');
         } else if (msg.type === 'sealKey') {
-            if (!store.setKey(msg.round, msg.key)) this.refuseRemote(seat, 'wrong deploy key');
-        } else if (msg.type === 'sealReset' && msg.round === this.round && store.round === this.round) {
-            // our side is only relayed once its lock-in is applied here: before that it
-            // has seen nothing, and may deploy again
-            if (!this.seatReady[seat]) store.clear(this.round);
+            const owner = msg.seat ?? seat;
+            const store = owner === seat ? this.sealStoreOf(seat) : this.sealStores.get(owner);
+            // an ally may hold this key while the envelopes never came: nothing to refuse
+            if (store && !store.setKey(msg.round, msg.key, owner !== seat) && owner === seat) this.refuseRemote(seat, 'wrong deploy key');
+        } else if (msg.type === 'sealReset') {
+            this.resetSealedSeat(seat, msg.round);
         }
-        this.releaseSealed(seat, store.take());
+        this.releaseSealed();
+    }
+
+    private sealStoreOf(seat: SeatId): SealStore {
+        let store = this.sealStores.get(seat);
+        if (!store) this.sealStores.set(seat, (store = new SealStore(seat)));
+        return store;
+    }
+
+    private sealLockedIn(seat: SeatId): boolean {
+        const store = this.sealStores.get(seat);
+        return !!store && store.round === this.round && store.locked;
+    }
+
+    /** a guest that lost its secret deploys this round again */
+    private resetSealedSeat(seat: SeatId, round: number): void {
+        const store = this.sealStores.get(seat);
+        // our side is only relayed once theirs is applied here: before that it has seen nothing.
+        // Nothing left to clear: its ally's key opened them meanwhile, and they count.
+        if (round === this.round && store?.round === round && store.pending && !this.seatReady[seat]) {
+            store.clear(round);
+            // its ally has the lost actions on its board
+            for (const ally of this.sealedSeats()) if (ally !== seat) this.beginStarSeatResync(ally);
+        }
+        // it waits for this second catch-up before it plays
+        this.catchUpAgain.add(seat);
+    }
+
+    private sendWhenCaughtUp(seat: SeatId, msg: NetMessage): void {
+        if (this.star?.role !== 'host') return;
+        const held = this.heldForSeat.get(seat);
+        if (held) held.push(msg);
+        else this.star.hub.send(seat, msg);
+    }
+
+    /** host: a seat's rebuilt Game is listening; returns what must wait for the hub's own backlog */
+    private releaseHeld(seat: SeatId): NetMessage[] {
+        const held = this.heldForSeat.get(seat) ?? [];
+        this.heldForSeat.delete(seat);
+        const afterBacklog = (m: NetMessage): boolean => m.type === 'sealReveal' || m.type === 'starBattleStart';
+        for (const msg of held) if (!afterBacklog(msg)) this.sendWhenCaughtUp(seat, msg);
+        if (this.sealedSeats().includes(seat)) {
+            for (const [ally, pub] of this.sealPublics) if (ally !== seat) this.sendWhenCaughtUp(seat, { type: 'sealHello', pub, seat: ally });
+        }
+        return held.filter(afterBacklog);
+    }
+
+    /** host: a cleartext message of a sealed seat that must queue behind its envelopes */
+    private holdBehindSeal(seat: SeatId, msg: BuildMessage): boolean {
+        const store = this.sealStores.get(seat);
+        if (!store || !this.sealedSeats().includes(seat) || store.round !== msg.round || (!store.pending && !store.locked)) return false;
+        if (!store.addPlain(msg, ++this.sealArrivals)) this.refuseRemote(seat, 'sent after lock-in', msg.type);
+        this.releaseSealed();
         return true;
     }
 
-    /** host: a cleartext message of the sealed seat that must queue behind its envelopes */
-    private holdBehindSeal(seat: SeatId, msg: Extract<NetMessage, { type: 'action' | 'undo' }>): boolean {
-        const store = this.sealStore;
-        if (!store || seat !== this.sealedSeat() || store.round !== msg.round || (!store.pending && !store.locked)) return false;
-        if (!store.addPlain(msg)) this.refuseRemote(seat, 'sent after lock-in', msg.type);
-        this.releaseSealed(seat, store.take());
+    /** host: a player facing us left mid-deployment: what it placed counts, and its AI plays from the next round on */
+    private closeSealedSeat(seat: SeatId): boolean {
+        if (this.star?.role !== 'host' || this.round < 1 || this.sealedSeats().length === 0) return false;
+        if (this.star.hub.sideOf(seat) === this.star.hub.sideOf(this.humanSeat)) return false;
+        const store = this.sealStoreOf(seat);
+        if (store.round !== this.round) store.clear(this.round);
+        if (store.locked) return true;
+        const seq = (this.seatSendSeq[seat] = (this.seatSendSeq[seat] ?? 0) + 1);
+        this.lastSeqSeen[seat] = seq;
+        store.addPlain({ type: 'action', round: this.round, seq, action: { kind: 'endDeployment', team: 'enemy', seat } }, ++this.sealArrivals);
+        this.releaseSealed();
         return true;
     }
 
-    /** host: opened messages join the ordinary queue (same checks, same relay) */
-    private releaseSealed(seat: SeatId, messages: Extract<NetMessage, { type: 'action' | 'undo' }>[]): void {
-        if (messages.length === 0) return;
-        if (this.sealStore?.isBroken) this.debugLog.log('seal.unreadable', { seat, round: this.sealStore.round });
-        for (const m of messages) {
-            this.starRemoteQueue.push(
-                m.type === 'action'
-                    ? { round: m.round, seat, action: { ...m.action, seat }, seq: m.seq }
-                    : { round: m.round, seat, undo: true, seq: m.seq },
-            );
+    /** host: opened messages join the ordinary queue (same checks, same relay), allies in the order they played */
+    private releaseSealed(): void {
+        const stores = [...this.sealStores.values()];
+        for (;;) {
+            const [first, next] = stores.filter((s) => s.pending).sort((a, b) => a.head! - b.head!);
+            if (!first) break;
+            const head = first.head;
+            for (const m of first.take(next?.head ?? Infinity)) this.queueRemote(first.seat, m);
+            if (first.isBroken) this.debugLog.log('seal.unreadable', { seat: first.seat, round: first.round });
+            if (first.head === head) break;
         }
         this.drainStarRemoteQueue();
     }
 
-    /** host: once our side is locked in, commit to it and ask for the key */
+    /** host: once our whole side is locked in, commit to it and ask for the keys */
     private syncSealLock(): void {
-        const seat = this.sealedSeat();
-        if (seat === null || this.hydrating || this.phase !== 'build' || this.round < 1) return;
-        if (this.sealLock?.round === this.round || !this.seatReady[this.humanSeat]) return;
+        const facing = this.sealedSeats();
+        if (facing.length === 0 || this.hydrating || this.phase !== 'build' || this.round < 1 || this.sealLock?.round === this.round) return;
+        const ours = seatIdsOf(this.seats, 'player');
+        if (!ours.every((seat) => this.seatReady[seat])) return;
         const salt = randomHex(16);
-        const digest = sideDigest(salt, this.dispatcher.serializable(), [this.humanSeat], this.round);
+        const digest = sideDigest(salt, this.dispatcher.serializable(), ours, this.round);
         this.sealLock = { round: this.round, salt, digest };
-        this.resendSealLock(seat);
+        for (const seat of facing) this.resendSealLock(seat);
     }
 
     private resendSealLock(seat: SeatId): void {
-        if (this.star?.role !== 'host' || seat !== this.sealedSeat() || this.sealLock?.round !== this.round) return;
-        this.star.hub.send(seat, { type: 'sealLock', round: this.round, digest: this.sealLock.digest });
+        if (this.sealLock?.round !== this.round || !this.sealedSeats().includes(seat)) return;
+        this.sendWhenCaughtUp(seat, { type: 'sealLock', round: this.round, digest: this.sealLock.digest });
     }
 
     private revealSealLock(): void {
-        const seat = this.sealedSeat();
-        if (this.star?.role !== 'host' || seat === null || this.sealLock?.round !== this.round) return;
-        this.star.hub.send(seat, { type: 'sealReveal', round: this.round, salt: this.sealLock.salt });
+        if (this.sealLock?.round !== this.round) return;
+        for (const seat of this.sealedSeats()) this.sendWhenCaughtUp(seat, { type: 'sealReveal', round: this.round, salt: this.sealLock.salt });
     }
 
-    /** host, each frame: a key that never comes must not hold the match (stopped while reconnecting) */
+    /** guest: our public key, before anything we box for the ally */
+    private greetAlly(): void {
+        if (this.sealGreeted || this.star?.role !== 'guest') return;
+        this.sealGreeted = true;
+        if (this.seats.some((_, seat) => this.isAlly(seat))) this.star.session.send({ type: 'sealHello', pub: allyPublic(this.mySecrets().own) });
+    }
+
+    /** each frame: greet the ally, and never let a missing key hold the match (stopped while reconnecting) */
     private tickSeal(dtSeconds: number): void {
-        if (this.suspended || this.matchOver || this.phase !== 'build') return;
-        const seat = this.sealedSeat();
-        if (seat === null) return;
+        if (this.suspended || this.matchOver || !this.sealingOn) return;
+        if (this.guestSeals) this.greetAlly();
+        if (this.phase !== 'build' || this.star?.role !== 'host') return;
         this.syncSealLock();
-        const store = this.sealStore;
-        if (!store || store.round !== this.round || this.sealLock?.round !== this.round) return;
-        const due = store.wait(dtSeconds);
-        if (due === 'remind') this.resendSealLock(seat);
-        else if (due === 'give-up') {
-            this.refuseRemote(seat, 'deploy key never came');
-            this.releaseSealed(seat, store.abandon());
+        if (this.sealLock?.round !== this.round) return;
+        for (const [seat, store] of this.sealStores) {
+            if (store.round !== this.round) continue;
+            const due = store.wait(dtSeconds);
+            if (due === 'remind') for (const facing of this.sealedSeats()) this.resendSealLock(facing);
+            else if (due === 'give-up') {
+                this.refuseRemote(seat, 'deploy key never came');
+                for (const m of store.abandon()) this.queueRemote(seat, m);
+                this.releaseSealed();
+            }
         }
     }
 
-    /** guest: did the host play what it had committed to before reading our deployment? */
+    /** guest: did the host's side play what it had committed to before reading our deployment? */
     private checkSealCommitment(): void {
         const promise = this.sealPromise;
         if (!promise || promise.round !== this.round) return;
-        const host = this.seats.map((_, i) => i).filter((i) => i !== this.humanSeat);
-        if (promise.salt && sideDigest(promise.salt, this.dispatcher.serializable(), host, this.round) === promise.digest) return;
+        const theirs = seatIdsOf(this.seats, 'enemy');
+        if (promise.salt && sideDigest(promise.salt, this.dispatcher.serializable(), theirs, this.round) === promise.digest) return;
         this.debugLog.log('seal.commitmentBroken', { round: this.round });
         console.warn(`[seal] round ${this.round}: the host's deployment is not the one it committed to`);
     }
 
-    private sealCatchUp(seat: SeatId): { seal?: { round: number; envelopes: SealedEnvelope[] } } {
-        if (seat !== this.sealedSeat() || this.phase !== 'build') return {};
-        const envelopes = this.sealStore?.envelopes(this.round) ?? [];
-        return envelopes.length > 0 ? { seal: { round: this.round, envelopes } } : {};
+    private sealCatchUp(seat: SeatId): { seal?: { round: number; entries: SealedEntry[] } } {
+        if (!this.sealedSeats().includes(seat) || this.phase !== 'build') return {};
+        const waiting = [...this.sealStores.values()].flatMap((s) => s.entries(this.round));
+        return { seal: { round: this.round, entries: waiting.sort((a, b) => a.at - b.at).map((w) => w.entry) } };
     }
 
-    /** guest rebuilt after a reconnect: our own actions the host still holds sealed */
+    /** guest rebuilt after a reconnect: its side's actions the host still holds sealed */
     private restoreSealed(seal: Extract<NetMessage, { type: 'matchCatchUp' }>['seal']): void {
         if (!seal || !this.guestSeals || this.star?.role !== 'guest') return;
         if (seal.round !== this.round || this.phase !== 'build') return;
-        const seat = this.humanSeat;
-        const key = roundKey(sealSecret(this.seed, seat), seal.round);
-        const opened = seal.envelopes.map((env) => openEnvelope(key, seat, env)).filter((o) => o !== null);
-        if (opened.length !== seal.envelopes.length) {
-            // secret lost (other device, cleared storage): all of it or nothing
+        const secrets = this.mySecrets();
+        const opened = seal.entries.map(({ seat, item }) => {
+            if (!('box' in item)) return { seat, msg: item, t: undefined };
+            const secret = seat === this.humanSeat ? secrets.own : secrets.ally(seat)?.secret;
+            const open = secret ? openEnvelope(roundKey(secret, item.round), seat, item) : null;
+            return open ? { seat, ...open } : { seat, env: item };
+        });
+        // secret lost (other device, cleared storage): all of our own or nothing
+        const lost = opened.some((o) => 'env' in o && o.seat === this.humanSeat);
+        if (lost) {
+            this.suspended = true;
             this.star.session.send({ type: 'sealReset', round: seal.round });
-            return;
         }
-        for (const { msg, t } of opened) {
-            if (msg.type === 'undo') this.dispatcher.undoLast(msg.round, seat);
+        for (const o of opened) {
+            if (lost && o.seat === this.humanSeat) continue;
+            if ('env' in o && o.env) this.allySealed.push({ seat: o.seat, env: o.env });
+            else if (!o.msg) continue;
+            else if (o.msg.type === 'undo') this.dispatcher.undoLast(o.msg.round, o.seat);
             else {
-                this.loggedTOverride = t ?? null;
-                this.dispatcher.dispatch({ ...msg.action, team: 'player', seat });
+                this.loggedTOverride = o.t ?? null;
+                this.dispatcher.dispatch({ ...o.msg.action, team: 'player', seat: o.seat });
                 this.loggedTOverride = null;
             }
         }
