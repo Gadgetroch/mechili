@@ -10,6 +10,8 @@
 backend/players/open/**/*.json
 backend/players/results/*.json
 backend/players/sessions/*.json
+backend/players/*.sqlite*
+backend/mechili-rooms.json
 backend/stats/matches/*.json
 backend/stats/matches/.*.tmp
 dist-electron/
