@@ -79,6 +79,7 @@ jobs:
     needs: build
     if: |
       github.event_name != 'delete' &&
+      github.ref_name != 'gadgetroch' &&
       (
         github.event_name == 'workflow_dispatch' ||
         !contains(fromJSON('["backend"]'), github.ref_name)
@@ -159,6 +160,50 @@ jobs:
             --stats \
             -e "ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" \
             ./dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_ROOT/$folder/"
+
+  # The branch `gadgetroch` goes to its own All-Inkl account, https://gadgetroch.melodan.com/,
+  # and never to ours. Its login is in the environment `gadgetroch` (that branch only), under
+  # names of its own: a missing one stops the job instead of falling back to our account.
+  deploy-gadgetroch:
+    name: Deploy to gadgetroch.melodan.com (rsync)
+    needs: build
+    if: github.event_name != 'delete' && github.ref == 'refs/heads/gadgetroch'
+    runs-on: ubuntu-latest
+    environment:
+      name: gadgetroch
+      url: https://gadgetroch.melodan.com/
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Deploy with rsync
+        env:
+          SITE_HOST: ${{ secrets.SITE_HOST }}
+          SITE_USER: ${{ secrets.SITE_USER }}
+          SITE_PATH: ${{ secrets.SITE_PATH }}
+          SITE_SSH_KEY: ${{ secrets.SITE_SSH_KEY }}
+          SITE_KNOWN_HOSTS: ${{ secrets.SITE_KNOWN_HOSTS }}
+        run: |
+          : "${SITE_HOST:?missing}" "${SITE_USER:?missing}" "${SITE_PATH:?missing}" "${SITE_SSH_KEY:?missing}" "${SITE_KNOWN_HOSTS:?missing}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          (umask 077; printf '%s\n' "$SITE_SSH_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$SITE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # (the same data folders are left alone as in the deploy above)
+          rsync -rlz --checksum --delete \
+            --chmod=D755,F644 \
+            --exclude '.htaccess' \
+            --exclude '.htpasswd' \
+            --exclude 'stats/' \
+            --exclude 'players/' \
+            --exclude 'suggestions/' \
+            --exclude 'mechili-rooms.json' \
+            --stats \
+            -e "ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" \
+            ./dist/ "$SITE_USER@$SITE_HOST:$SITE_PATH/"
 
   cleanup:
     name: Remove branch preview folder
