@@ -187,7 +187,7 @@ const SHAFT_FRAG = /* glsl */ `
     void main() {
         float across = 1.0 - vCard.x * vCard.x;
         float streaks = 0.72 + 0.16 * sin(vCard.x * 9.0 + uTime * 0.7 + vSeed) + 0.12 * sin(vCard.x * 21.0 - uTime * 1.1);
-        float a = across * across * streaks * smoothstep(0.0, 0.06, vCard.y) * pow(1.0 - vCard.y, 1.4) * vStrength;
+        float a = across * across * streaks * smoothstep(0.0, 0.06, vCard.y) * pow(max(1.0 - vCard.y, 0.0), 1.4) * vStrength;
         if (a < 0.006) discard;
         gl_FragColor = vec4(vec3(1.15, 0.95, 0.6) * uGain, a);
     }
@@ -517,6 +517,8 @@ export class HolyFx {
             transparent: true,
             depthWrite: false,
             side: DoubleSide,
+            // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+            forceSinglePass: true,
             blending: AdditiveBlending,
             fog: false,
             toneMapped: false,

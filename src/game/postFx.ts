@@ -35,6 +35,22 @@ export type SharpenQuality = 'off' | 'high' | 'ultra';
 const AA_SAMPLES = 4;
 
 /**
+ * A copy that drops pixels that are no number. With several samples a varying can come out a little
+ * beyond its range at an edge (1.02 for a 0..1), pow() of a negative base is NaN, and the bloom
+ * smears one such pixel over the whole frame: a black screen. Tested on the bits, because a
+ * compiler may assume that isnan() is never true.
+ */
+const FINITE_COPY = /* glsl */ `
+uniform sampler2D tDiffuse;
+varying vec2 vUv;
+void main() {
+	vec4 c = texture2D( tDiffuse, vUv );
+	bvec4 broken = equal( floatBitsToUint( c ) & 0x7f800000u, uvec4( 0x7f800000u ) );
+	gl_FragColor = any( broken ) ? vec4( 0.0, 0.0, 0.0, 1.0 ) : c;
+}
+`;
+
+/**
  * The scene, drawn with antialiasing into a target of its own and handed on as a plain copy.
  * The canvas's antialiasing does not reach render targets, so with the stack on every edge was a
  * staircase. Only the scene needs the samples: on the composer's two buffers every later pass
@@ -43,7 +59,7 @@ const AA_SAMPLES = 4;
 class SmoothScenePass extends RenderPass {
     readonly target: WebGLRenderTarget;
     private readonly copy = new FullScreenQuad(
-        new ShaderMaterial({ ...CopyShader, uniforms: { tDiffuse: { value: null }, opacity: { value: 1 } }, depthTest: false, depthWrite: false }),
+        new ShaderMaterial({ vertexShader: CopyShader.vertexShader, fragmentShader: FINITE_COPY, uniforms: { tDiffuse: { value: null } }, depthTest: false, depthWrite: false }),
     );
 
     constructor(scene: Scene, camera: Camera, width: number, height: number) {

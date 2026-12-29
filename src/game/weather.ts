@@ -1096,6 +1096,11 @@ export class Weather {
         this.setScene(scene.atmosphere, i, immediate);
     }
 
+    /** the sky as it is drawn now (for the ambient light, see skyLight.ts) */
+    get skyNow(): WeatherState {
+        return this.state;
+    }
+
     /** Jump visual state to the current target (sky + season callback). */
     private settle(notifySeason: boolean): void {
         this.state.set(this.target);

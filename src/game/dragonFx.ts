@@ -891,6 +891,8 @@ function makeBreathMaterial(map: Texture, opacity: number): MeshBasicMaterial {
         opacity,
         depthWrite: false,
         side: DoubleSide,
+        // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+        forceSinglePass: true,
         blending: AdditiveBlending,
     });
 }

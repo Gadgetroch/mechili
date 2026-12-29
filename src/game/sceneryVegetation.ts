@@ -577,6 +577,8 @@ function makeCrossCard(
         transparent: true,
         alphaTest: 0.28,
         side: DoubleSide,
+        // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+        forceSinglePass: true,
         depthWrite: true,
     });
     attachVegetationSnow(material, { snowMap: snowTex, strength: 1 });

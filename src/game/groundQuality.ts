@@ -253,8 +253,9 @@ export function groundDetailCacheKey(profile: GroundMaterialProfile): string {
 export function closeTileInjectGlsl(profile: GroundMaterialProfile, hex = false, lawn = 'hexTileRGB( map, '): string {
     if (profile.closeRepeat <= 1.01) return '';
     // `lawn` opens the hex read of the lawn ("fn( " + uv + " )"): lawnSample( where grass variants are on
-    const closeSample = hex && profile.hexClose ? `${lawn}( vMapUv + uHexShift ) * uCloseRepeat )` : 'texture2D( map, closeUv ).rgb';
-    const planarSample = hex ? `${lawn}vMapUv + uHexShift )` : 'texture2D( map, vMapUv ).rgb';
+    const lawnGrad = lawn.replace('( ', 'Grad( ');
+    const closeSample = hex && profile.hexClose ? `${lawnGrad}closeUv, closeDx, closeDy )` : 'textureGrad( map, closeUv, closeDx, closeDy ).rgb';
+    const planarSample = hex ? 'lawnTexel' : 'texture2D( map, vMapUv ).rgb';
     return `
 	float closeW = 1.0 - smoothstep( uCloseNear, uCloseFar, distance( cameraPosition, vCloseWorld ) );
 	vec3 closeWorldN = normalize( transformDirectionByInverseViewMatrix( normalize( vNormal ), viewMatrix ) );
@@ -262,9 +263,12 @@ export function closeTileInjectGlsl(profile: GroundMaterialProfile, hex = false,
 	// in the board's lawn UV (uHexShift: the meadow's UV mapped onto it), so the
 	// finer tile runs on across the border — scaled, the meadow's own UV would jump there
 	vec2 closeUv = ${hex ? '( vMapUv + uHexShift )' : 'vMapUv'} * uCloseRepeat;
-	vec3 closeAlb = ${closeSample};
-	// derivatives and texture reads stay outside any branch: inside one the GPU's
-	// mip level (and dFdx) is undefined and neighbouring pixel blocks disagree
+	// derivatives stay outside any branch (undefined inside one); the reads in a branch are
+	// handed theirs, and only run where they show: near the camera, and on steep ground
+	vec2 closeDx = dFdx( closeUv );
+	vec2 closeDy = dFdy( closeUv );
+	vec3 closeAlb = vec3( 0.0 );
+	if ( closeW > 0.0 ) closeAlb = ${closeSample};
 	// lawn UV per world unit along x and z (the UV is a planar xz projection)
 	float closeKx = ( abs( dFdx( vMapUv.x ) ) + abs( dFdy( vMapUv.x ) ) ) / max( abs( dFdx( vCloseWorld.x ) ) + abs( dFdy( vCloseWorld.x ) ), 1e-4 );
 	float closeKz = ( abs( dFdx( vMapUv.y ) ) + abs( dFdy( vMapUv.y ) ) ) / max( abs( dFdx( vCloseWorld.z ) ) + abs( dFdy( vCloseWorld.z ) ), 1e-4 );
@@ -273,12 +277,22 @@ export function closeTileInjectGlsl(profile: GroundMaterialProfile, hex = false,
 	tw /= max( tw.x + tw.y + tw.z, 1e-4 );
 	vec2 uvX = vec2( vCloseWorld.z, vCloseWorld.y ) * closeK;
 	vec2 uvZ = vec2( vCloseWorld.x, vCloseWorld.y ) * closeK;
+	vec2 sideXdx = dFdx( uvX );
+	vec2 sideXdy = dFdy( uvX );
+	vec2 sideZdx = dFdx( uvZ );
+	vec2 sideZdy = dFdy( uvZ );
 	vec3 planar = ${planarSample};
-	vec3 tri = planar * tw.y + texture2D( map, uvX ).rgb * tw.x + texture2D( map, uvZ ).rgb * tw.z;
-	// swap the stretched sample for the side-projected one (keeps any tint already applied)
-	diffuseColor.rgb *= mix( vec3( 1.0 ), ( tri + 0.04 ) / ( planar + 0.04 ), steepT );
-	vec3 closeTri = closeAlb * tw.y + texture2D( map, uvX * uCloseRepeat ).rgb * tw.x + texture2D( map, uvZ * uCloseRepeat ).rgb * tw.z;
-	closeAlb = mix( closeAlb, closeTri, steepT );
+	if ( steepT > 0.0 ) {
+		vec3 tri = planar * tw.y + textureGrad( map, uvX, sideXdx, sideXdy ).rgb * tw.x + textureGrad( map, uvZ, sideZdx, sideZdy ).rgb * tw.z;
+		// swap the stretched sample for the side-projected one (keeps any tint already applied)
+		diffuseColor.rgb *= mix( vec3( 1.0 ), ( tri + 0.04 ) / ( planar + 0.04 ), steepT );
+		if ( closeW > 0.0 ) {
+			vec3 closeTri = closeAlb * tw.y
+				+ textureGrad( map, uvX * uCloseRepeat, sideXdx * uCloseRepeat, sideXdy * uCloseRepeat ).rgb * tw.x
+				+ textureGrad( map, uvZ * uCloseRepeat, sideZdx * uCloseRepeat, sideZdy * uCloseRepeat ).rgb * tw.z;
+			closeAlb = mix( closeAlb, closeTri, steepT );
+		}
+	}
 	diffuseColor.rgb = mix( diffuseColor.rgb, closeAlb, closeW );
 `;
 }
@@ -357,12 +371,10 @@ vec3 hexTileRGB( sampler2D tex, vec2 uv ) {
 }
 // a tangent-space normal map at uv, hex-tiled; each cell's xy is turned back
 // by its rotation so the bumps still face the light the right way
-vec3 hexTileNormal( sampler2D tex, vec2 uv ) {
+vec3 hexTileNormalGrad( sampler2D tex, vec2 uv, vec2 dx, vec2 dy ) {
 	vec3 w;
 	vec2 v1, v2, v3;
 	hexGrid( uv, w, v1, v2, v3 );
-	vec2 dx = dFdx( uv );
-	vec2 dy = dFdy( uv );
 	mat2 r1 = hexRot( v1 );
 	mat2 r2 = hexRot( v2 );
 	mat2 r3 = hexRot( v3 );
@@ -375,6 +387,9 @@ vec3 hexTileNormal( sampler2D tex, vec2 uv ) {
 	vec3 ww = pow( max( w, 0.0 ), vec3( ${HEX_TILE.normalSharpness.toFixed(1)} ) );
 	ww /= max( ww.x + ww.y + ww.z, 1e-6 );
 	return n1 * ww.x + n2 * ww.y + n3 * ww.z;
+}
+vec3 hexTileNormal( sampler2D tex, vec2 uv ) {
+	return hexTileNormalGrad( tex, uv, dFdx( uv ), dFdy( uv ) );
 }
 `;
 
@@ -430,14 +445,15 @@ void grassVariantWeights( vec3 p ) {
 		smoothstep( ${f(g.sparse.from)}, ${f(g.sparse.to)}, earthN ) * ${f(g.sparse.amount)}
 	) * edge;
 }
-vec3 lawnSample( vec2 uv ) {
-	vec2 dx = dFdx( uv );
-	vec2 dy = dFdy( uv );
+vec3 lawnSampleGrad( vec2 uv, vec2 dx, vec2 dy ) {
 	vec3 c = hexTileRGBGrad( map, uv, dx, dy );
 	if ( gvW.x > 0.003 ) c = mix( c, hexTileRGBGrad( uGrassLush, uv, dx, dy ), gvW.x );
 	if ( gvW.y > 0.003 ) c = mix( c, hexTileRGBGrad( uGrassDry, uv, dx, dy ), gvW.y );
 	if ( gvW.z > 0.003 ) c = mix( c, hexTileRGBGrad( uGrassSparse, uv, dx, dy ), gvW.z );
 	return c;
+}
+vec3 lawnSample( vec2 uv ) {
+	return lawnSampleGrad( uv, dFdx( uv ), dFdy( uv ) );
 }
 `;
 }
@@ -447,7 +463,8 @@ export function grassVariantsMapFragment(worldPos: string): string {
     return `
 	grassVariantWeights( ${worldPos} );
 #ifdef USE_MAP
-	diffuseColor.rgb *= lawnSample( vMapUv + uHexShift );
+	vec3 lawnTexel = lawnSample( vMapUv + uHexShift );
+	diffuseColor.rgb *= lawnTexel;
 #endif
 `;
 }
@@ -465,6 +482,20 @@ export function texRGB(sampler: string, uv: string, hex: boolean): string {
 }
 
 /**
+ * GLSL statement: sets `target` (a vec3) to a texture read ({@link texRGB}) only where `when` holds.
+ * The derivatives are taken outside the branch, so the mip level is right inside it.
+ */
+export function texRGBWhere(target: string, when: string, sampler: string, uv: string, hex: boolean): string {
+    const read = hex ? 'hexTileRGBGrad' : 'textureGrad';
+    return `	vec2 ${target}Uv = ${uv};
+	vec2 ${target}Dx = dFdx( ${target}Uv );
+	vec2 ${target}Dy = dFdy( ${target}Uv );
+	vec3 ${target} = vec3( 0.0 );
+	if ( ${when} ) ${target} = ${read}( ${sampler}, ${target}Uv, ${target}Dx, ${target}Dy )${hex ? '' : '.rgb'};
+`;
+}
+
+/**
  * Hex-grid origin shift, in lawn UV: the board's own UV is the reference
  * (shift 0); the outer meadow passes the offset that maps its UV onto the
  * board's, so the hex cells run on across the border without a seam.
@@ -474,7 +505,8 @@ export const HEX_TILE_UNIFORM_DECL = 'uniform vec2 uHexShift;\n';
 /** `#include <map_fragment>` with the colour map read hex-tiled. */
 export const HEX_MAP_FRAGMENT_GLSL = `
 #ifdef USE_MAP
-	diffuseColor.rgb *= hexTileRGB( map, vMapUv + uHexShift );
+	vec3 lawnTexel = hexTileRGB( map, vMapUv + uHexShift );
+	diffuseColor.rgb *= lawnTexel;
 #endif
 `;
 
@@ -650,7 +682,7 @@ export function groundZonesGlsl(opts: {
 	float earthN = slopeNoise( zoneP.xz / 27.0 + 47.0 ) * 0.65 + slopeNoise( zoneP.xz / 8.0 + 2.9 ) * 0.35;
 	// a wide, soft ramp so the patch feathers into the lawn instead of ending in an edge
 	float earthT = smoothstep( 0.62, 0.92, earthN ) * zoneEdge * ${k} * 0.32;
-	vec3 earthTex = ${texRGB(earth, 'zoneP.xz / 9.0', hex)} * vec3( 0.95, 0.90, 0.84 );
+${texRGBWhere('earthTex', 'earthT > 0.0', earth, 'zoneP.xz / 9.0', hex)}	earthTex *= vec3( 0.95, 0.90, 0.84 );
 	// the earth's colour, but half of the grass's own light and grain, so the lawn shows through
 	float earthGl = max( dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) ), 0.05 );
 	float earthEl = max( dot( earthTex, vec3( 0.299, 0.587, 0.114 ) ), 0.05 );
@@ -713,7 +745,7 @@ export function slopeGroundGlsl(opts: {
 	vec3 slopeEarth = vec3( 0.34, 0.26, 0.17 ) * clamp( slopeLum / 0.3, 0.7, 1.3 );
 `;
     if (earth) {
-        glsl += `	slopeEarth = mix( slopeEarth, ${texRGB(earth.sampler, earth.uv, hex)} * vec3( 0.9, 0.82, 0.72 ), 0.55 );
+        glsl += `${texRGBWhere('slopeEarthTex', 'slopeEarthT > 0.0', earth.sampler, earth.uv, hex)}	slopeEarth = mix( slopeEarth, slopeEarthTex * vec3( 0.9, 0.82, 0.72 ), 0.55 );
 `;
     }
     glsl += `	vec3 slopeCol = mix( slopeBase, slopeDry, slopeDryT * 0.7 );
@@ -729,17 +761,30 @@ export function slopeGroundGlsl(opts: {
 	vec2 slopeQX = vec2( -slopeP.z * slopeRs.x, slopeP.y ) / ${tile};
 	vec2 slopeQY = vec2( -slopeP.x * slopeRs.y, slopeP.z ) / ${tile};
 	vec2 slopeQZ = vec2( slopeP.x * slopeRs.z, slopeP.y ) / ${tile};
-	vec3 slopeRock =
-		texture2D( ${rock}, slopeQY ).rgb * slopeRw.y +
-		texture2D( ${rock}, slopeQX ).rgb * slopeRw.x +
-		texture2D( ${rock}, slopeQZ ).rgb * slopeRw.z;
-	slopeCol = mix( slopeCol, slopeRock * vec3( 0.95, 0.9, 0.85 ), slopeRockT * ${SLOPE_ROCK_STRENGTH.toFixed(2)} );
+	vec2 slopeQXdx = dFdx( slopeQX );
+	vec2 slopeQXdy = dFdy( slopeQX );
+	vec2 slopeQYdx = dFdx( slopeQY );
+	vec2 slopeQYdy = dFdy( slopeQY );
+	vec2 slopeQZdx = dFdx( slopeQZ );
+	vec2 slopeQZdy = dFdy( slopeQZ );
+	if ( slopeRockT > 0.0 ) {
+		vec3 slopeRock =
+			textureGrad( ${rock}, slopeQY, slopeQYdx, slopeQYdy ).rgb * slopeRw.y +
+			textureGrad( ${rock}, slopeQX, slopeQXdx, slopeQXdy ).rgb * slopeRw.x +
+			textureGrad( ${rock}, slopeQZ, slopeQZdx, slopeQZdy ).rgb * slopeRw.z;
+		slopeCol = mix( slopeCol, slopeRock * vec3( 0.95, 0.9, 0.85 ), slopeRockT * ${SLOPE_ROCK_STRENGTH.toFixed(2)} );
+	}
 `;
         if (rockNormal) {
             const k = SLOPE_ROCK_NORMAL.toFixed(2);
-            glsl += `	vec2 slopeNX = ( texture2D( ${rockNormal}, slopeQX ).xy * 2.0 - 1.0 ) * ${k};
-	vec2 slopeNY = ( texture2D( ${rockNormal}, slopeQY ).xy * 2.0 - 1.0 ) * ${k};
-	vec2 slopeNZ = ( texture2D( ${rockNormal}, slopeQZ ).xy * 2.0 - 1.0 ) * ${k};
+            glsl += `	vec2 slopeNX = vec2( 0.0 );
+	vec2 slopeNY = vec2( 0.0 );
+	vec2 slopeNZ = vec2( 0.0 );
+	if ( slopeRockT > 0.0 ) {
+		slopeNX = ( textureGrad( ${rockNormal}, slopeQX, slopeQXdx, slopeQXdy ).xy * 2.0 - 1.0 ) * ${k};
+		slopeNY = ( textureGrad( ${rockNormal}, slopeQY, slopeQYdx, slopeQYdy ).xy * 2.0 - 1.0 ) * ${k};
+		slopeNZ = ( textureGrad( ${rockNormal}, slopeQZ, slopeQZdx, slopeQZdy ).xy * 2.0 - 1.0 ) * ${k};
+	}
 	vec3 slopeRockN = normalize( slopeN
 		+ ( slopeNX.x * vec3( 0.0, 0.0, -slopeRs.x ) + slopeNX.y * vec3( 0.0, 1.0, 0.0 ) ) * slopeRw.x
 		+ ( slopeNY.x * vec3( -slopeRs.y, 0.0, 0.0 ) + slopeNY.y * vec3( 0.0, 0.0, 1.0 ) ) * slopeRw.y

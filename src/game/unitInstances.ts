@@ -10,6 +10,7 @@ import {
     type Object3D,
     type Scene,
 } from 'three';
+import { attachUnitSurface } from './unitSurface';
 import { HORDE_COLOR, LEVEL_TINT_COLORS, applyLevelTintColor, levelTintMultiplier } from './colors';
 import {
     attachInstancedWingFlap,
@@ -244,6 +245,10 @@ export class UnitInstanceRenderer {
             _color.setRGB(1, 1, 1);
         }
 
+        // a tower's fall weakens a whole army for seconds: it has to stay readable, so the colour
+        // is a red cast over the unit's own skin (the glow below pulses), not a near-black dye
+        if (tint === 'debuff') _color.setRGB(1.15, 0.72, 0.78);
+
         // Level hue and battle FX share one per-instance colour, so the FX
         // multiplies the veterancy tint rather than erasing it.
         levelTintMultiplier(_levelMul, levelOf(proxy));
@@ -267,6 +272,9 @@ export class UnitInstanceRenderer {
             // the escort's colour (escort.ts ESCORT_COLOR), pulsing from a glimmer to a glow
             const k = 0.12 + 0.5 * (0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE));
             _glow.setHex(ESCORT_COLOR).multiplyScalar(k);
+        } else if (tint === 'debuff') {
+            const k = 0.03 + 0.07 * (0.5 + 0.5 * Math.sin(timeSeconds * 7));
+            _glow.setRGB(1.0 * k, 0.12 * k, 0.3 * k);
         } else {
             _glow.setRGB(0, 0, 0);
         }
@@ -582,6 +590,7 @@ function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): In
         setupInstancedSkinAttributes(mesh, POOL_CAPACITY);
         attachInstancedSkin(mesh, mat, part.skin);
     }
+    attachUnitSurface(mat, typeId);
     attachInstanceGlow(mesh, mat, POOL_CAPACITY);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.frustumCulled = false;
