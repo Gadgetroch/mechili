@@ -4328,6 +4328,7 @@ export class Game {
         this.onStarRematch = null;
         this.onStarRematchStart = null;
         (window as unknown as { mechiliHorde?: (() => unknown) | undefined }).mechiliHorde = undefined;
+        (window as unknown as { mechiliBenchmark?: unknown }).mechiliBenchmark = undefined;
         if ((window as unknown as { mechiliGame?: Game }).mechiliGame === this) (window as unknown as { mechiliGame?: Game }).mechiliGame = undefined;
         this.editorSession?.dispose();
         this.editorSession = null;
