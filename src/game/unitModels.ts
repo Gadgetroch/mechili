@@ -1,3 +1,4 @@
+import { CLIP_VARIANTS } from './clipVariants';
 import type { GroundConformSpec } from './groundConform';
 import {
     AnimationMixer,
@@ -1070,7 +1071,7 @@ async function loadUnitModelsNow(
             if (!spec.skinned) {
                 const skinned =
                     spec.instancedSkin && spec.animation
-                        ? bakeInstancedSkin(root, gltf.animations ?? [], spec.animation, spec.hoofprints, spec.stickBones, spec.turret, spec.beamBones, spec.altLoad, spec.goreBone, spec.clutchBones, spec.shieldBone)
+                        ? bakeInstancedSkin(root, gltf.animations ?? [], spec.animation, spec.hoofprints, spec.stickBones, spec.turret, spec.beamBones, spec.altLoad, spec.goreBone, spec.clutchBones, spec.shieldBone, CLIP_VARIANTS[id])
                         : null;
                 const baked: InstanceAsset = skinned ? { parts: [skinned] } : bakeInstanceAsset(root);
                 if (isStructureModel(id)) {
