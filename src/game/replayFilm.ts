@@ -11,9 +11,9 @@
  * canvas; no sound. Saved to the downloads.
  *
  * Two kinds ({@link FILM_SPECS}): the film (4K, 60 fps, Ultra graphics) and a
- * quick preview (540p, 15 fps, the player's own graphics — it looks like the
- * screen). The film's preset is set by main.ts around the take (a rebuild,
- * not saved to the player's settings).
+ * quick preview (320p, 10 fps, Minimal graphics: it only picks the part and the
+ * frame). The preset is set by main.ts around the take (a rebuild, not saved
+ * to the player's settings).
  */
 
 import {
@@ -71,7 +71,7 @@ const CAMERA_NAMES = ['Own side', 'Flank right', 'Flank left', 'Field', 'Auto'];
 /** the one a multi preview opens on */
 const AUTO_CAMERA = 4;
 /** each camera's picture in a multi preview, lines — the one knob for its speed against its sharpness */
-const MULTI_HEIGHT = 360;
+const MULTI_HEIGHT = 320;
 
 /** a preview's soundtrack apart: the player mixes it live, as the SFX / Music buttons say */
 export type FilmSoundParts = { sfx: AudioBuffer; music: AudioBuffer };
@@ -115,7 +115,7 @@ export const FILM_SPECS: Record<
     short: { height: 3840, fallbackHeight: 1920, aspect: SHORT_ASPECT, fps: 60, preset: 'ultra' },
     '2k': { height: 1080, aspect: TWO_K_ASPECT, fps: 60, preset: 'ultra', maxBitrate: 12_000_000, oneSoundTrack: true },
     // the preview only picks the part to film: few frames, no sound — quick
-    preview: { height: 540, aspect: null, fps: 10, preset: null, oneSoundTrack: true },
+    preview: { height: 320, aspect: null, fps: 10, preset: 'minimal', oneSoundTrack: true },
 };
 
 /** about 0.1 bits per pixel per frame — crisp for a busy battlefield (4K60: ~50 Mbit/s) */

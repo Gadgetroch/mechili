@@ -1301,6 +1301,8 @@ export class Game {
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
 
+        // a film runs on its own clock: no key pauses it, speeds it up or cheats in it
+        if (this.filmDt !== null) return;
         if (this.replayKey(e)) return;
 
         // cheats / debug hotkeys (visual or single-player only) — all Shift+
@@ -9213,6 +9215,7 @@ export class Game {
     }
 
     private applySpeedIndex(index: number): void {
+        if (this.filmDt !== null) return; // a film runs at 1×, whatever is pressed meanwhile
         const clamped = Math.max(0, Math.min(index, this.speedSteps.length - 1));
         if (clamped === this.speedIndex) return;
         this.speedIndex = clamped;
@@ -9263,7 +9266,7 @@ export class Game {
 
     /** a replay just opened: it waits on Pause until the viewer starts it (the speed button) */
     pauseReplay(): void {
-        if (!this.watching || !this.replayLog) return;
+        if (!this.watching || !this.replayLog || this.filmDt !== null) return;
         const pause = this.speedSteps.indexOf(0);
         if (pause < 0) return;
         this.applySpeedIndex(pause);

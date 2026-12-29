@@ -3601,9 +3601,8 @@ function rebuildReplay(target: number | 'end'): void {
 /**
  * "Preview Round N", and from its player the film (wide or a Short): the round's battle rendered into an .mp4,
  * frame by frame (replayFilm.ts — loaded only here, with its encoder
- * library). The film is taken in a rebuild at Ultra (in effect for the take
- * only, never saved); the preview right away, with the player's own
- * graphics. Afterwards the replay is rebuilt at that round again, ready for
+ * library). The film is taken in a rebuild at Ultra, the preview in one at
+ * Minimal (in effect for the take only, never saved). Afterwards the replay is rebuilt at that round again, ready for
  * another take, from the same shot.
  */
 /** the last preview taken: after a film it opens again, as it was set, to film once more */
@@ -3646,7 +3645,7 @@ async function shootReplayFilm(
         const game = activeGame as Game | null;
         if (game) game.filmCamera = camera;
     };
-    // the film draws at its preset (a rebuild with it, not saved); the preview as the screen does
+    // film and preview draw at their preset (a rebuild with it, not saved)
     const preset = film.FILM_SPECS[kind].preset;
     const restorePrefs = preset ? overridePrefs(GRAPHICS_PRESETS[preset]) : () => undefined;
     let result: Awaited<ReturnType<typeof film.filmBattle>>;
