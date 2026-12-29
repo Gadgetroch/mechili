@@ -352,6 +352,7 @@
   },
   "input": "Sterowanie",
   "packPickup": "Przenieś Pack",
+  "packPickupEditor": "Przenieś Pack (Edytor)",
   "packPickupMode": {
     "fast": "Szybko (jedno kliknięcie)",
     "classic": "Klasycznie (dwuklik)",

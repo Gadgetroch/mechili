@@ -352,6 +352,7 @@
   },
   "input": "Input",
   "packPickup": "Alihkan Pack",
+  "packPickupEditor": "Alihkan Pack (Editor)",
   "packPickupMode": {
     "fast": "Pantas (satu klik)",
     "classic": "Klasik (klik dua kali)",

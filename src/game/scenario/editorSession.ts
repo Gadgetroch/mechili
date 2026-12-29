@@ -16,6 +16,7 @@
  */
 import type { Camera, Mesh, PerspectiveCamera, Scene } from 'three';
 import { t } from '../../i18n';
+import type { PauseExtra } from '../../ui/hud';
 import type { LevelRef } from '../level';
 import { rotateLandscape180, type LandscapeData } from '../landscape';
 import type { AuthoredPlant, PlantClearDisk } from '../landscapePlants';
@@ -82,6 +83,8 @@ export interface EditorSessionHost {
     quit(): void;
     /** a test battle straight to its result */
     skipTest(): void;
+    /** the Escape menu's extra buttons (empty: none) */
+    pauseExtras(extras: readonly PauseExtra[]): void;
     // ---- the Terrain tool (author mode)
     readonly scene: Scene;
     readonly camera: PerspectiveCamera & Camera;
@@ -120,15 +123,8 @@ export class EditorSession {
     constructor(private readonly host: EditorSessionHost) {
         const draft = host.draft;
         if (host.mode === 'test') {
-            this.testBar = new TestBattleBar(
-                host.board.wrapper,
-                {
-                    onBack: () => host.links()?.open('author', draft),
-                    onSkip: () => host.skipTest(),
-                    onRestart: () => host.links()?.open('test', draft),
-                },
-                JSON.stringify(draft.scene) + JSON.stringify(draft.rules),
-            );
+            this.testBar = new TestBattleBar(host.board.wrapper, JSON.stringify(draft.scene) + JSON.stringify(draft.rules));
+            this.setTestExtras(true);
             return;
         }
         const { outer, ground } = host.meshes();
@@ -173,8 +169,19 @@ export class EditorSession {
         );
     }
 
+    /** a test battle's buttons in the Escape menu: back to the editor, restart, and (while it runs) skip */
+    private setTestExtras(running: boolean): void {
+        const draft = this.host.draft;
+        this.host.pauseExtras([
+            { label: t('editor:backToEditor', { defaultValue: 'Back to editor' }), onClick: () => this.host.links()?.open('author', draft) },
+            { label: t('editor:restartTest', { defaultValue: 'Restart' }), onClick: () => this.host.links()?.open('test', draft) },
+            ...(running ? [{ label: t('editor:skipToResult', { defaultValue: 'Skip to result' }), onClick: () => this.host.skipTest() }] : []),
+        ]);
+    }
+
     dispose(): void {
         if (this.testReturnTimer) clearTimeout(this.testReturnTimer);
+        if (this.testBar) this.host.pauseExtras([]);
         // leaving the editor (menu, test battle): the last edits are kept too
         this.persistNow();
         this.editor?.destroy();
@@ -252,6 +259,7 @@ export class EditorSession {
     showTestResult(summary: TestBattleSummary): void {
         this.testBar?.showResult(summary);
         if (this.host.mode !== 'test') return;
+        this.setTestExtras(false);
         const draft = this.host.draft;
         this.testReturnTimer = setTimeout(() => this.host.links()?.open('author', draft), TEST_RETURN_DELAY_MS);
     }

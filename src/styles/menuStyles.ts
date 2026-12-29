@@ -2511,6 +2511,46 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-scenario-editor .te-sliders input[type='range'] { width: 100%; }
 .mechili-scenario-editor .te-status { min-height: 1em; font-size: 11px; color: ${u.brassLight}; }
 .mechili-scenario-editor .se-collapse { padding: 0 6px; border: none; background: none; font-size: 14px; }
+.mechili-scenario-editor .se-collapse :is(.se-fold-ico, .se-fold-x) { display: none; }
+/* phone (as the HUD's phone chrome): folded, the window is a small ✎ button like the ☰;
+   open, a sheet over everything (test battle result, the HUD's strips) — not dragged */
+@media (pointer: coarse), (max-width: 599px), (max-height: 540px) {
+    .mechili-scenario-editor.collapsed {
+        top: calc(64px + env(safe-area-inset-top)) !important;
+        left: calc(10px + env(safe-area-inset-left)) !important;
+        width: auto;
+        background: none;
+        border: none;
+        box-shadow: none;
+    }
+    .mechili-scenario-editor.collapsed .se-head { padding: 0; cursor: default; }
+    .mechili-scenario-editor.collapsed .se-title { display: none; }
+    .mechili-scenario-editor.collapsed .se-collapse {
+        min-width: 44px;
+        min-height: 40px;
+        padding: 6px 12px;
+        font-size: 20px;
+        line-height: 1;
+        ${WOOD_BUTTON}
+        border-radius: 3px;
+    }
+    .mechili-scenario-editor .se-collapse .se-fold-arrow { display: none; }
+    .mechili-scenario-editor.collapsed .se-collapse .se-fold-ico { display: inline; }
+    .mechili-scenario-editor:not(.collapsed) .se-collapse .se-fold-x { display: inline; }
+    .mechili-scenario-editor:not(.collapsed) .se-collapse { font-size: 18px; min-width: 40px; min-height: 36px; }
+    .mechili-scenario-editor:not(.collapsed) {
+        position: fixed;
+        z-index: 12500;
+        top: env(safe-area-inset-top) !important;
+        left: env(safe-area-inset-left) !important;
+        width: min(440px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)));
+        height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        max-height: none;
+        border-radius: 0;
+    }
+    .mechili-scenario-editor:not(.collapsed) .se-head { cursor: default; }
+    .mechili-scenario-editor:not(.collapsed) .se-body { flex: 1; min-height: 0; }
+}
 .mechili-scenario-editor .se-sel-name { font-weight: 600; }
 .mechili-scenario-editor .se-level { min-width: 1.6em; text-align: center; font-weight: 700; }
 /* the editor shop's tabs (Units · Horde · Buildings), between the header and the grid */
@@ -2592,7 +2632,7 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-scenario-editor .se-rule input[type='checkbox'] { margin-inline-start: auto; }
 .mechili-scenario-editor .se-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; font-size: 12px; }
 
-/* scenario editor test battle strip */
+/* scenario editor test battle result (shown once it is done) */
 .mechili-test-battle {
     position: absolute;
     top: calc(10px + env(safe-area-inset-top));
@@ -2612,12 +2652,9 @@ html.m-site-pointing { cursor: pointer; }
     color: ${u.text};
     pointer-events: auto;
 }
-.mechili-test-battle .tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.mechili-test-battle .tb-title { font-weight: 700; color: ${u.brassLight}; }
 .mechili-test-battle .tb-headline { font-size: 16px; font-weight: 700; }
 .mechili-test-battle .tb-side { border-inline-start: 4px solid var(--se-team); padding-inline-start: 6px; }
-.mechili-test-battle:not(.done) .tb-result { display: none; }
-.mechili-test-battle.done .tb-skip { display: none; }
+.mechili-test-battle:not(.done) { display: none; }
 .mechili-test-battle .tb-earlier-head { margin-top: 4px; font-size: 11px; color: ${u.textMuted}; }
 .mechili-test-battle .tb-earlier { font-size: 12px; color: ${u.text}; }
 .mechili-test-battle .tb-earlier.other { color: ${u.textMuted}; font-style: italic; }

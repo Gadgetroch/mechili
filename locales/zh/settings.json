@@ -352,6 +352,7 @@
   },
   "input": "输入",
   "packPickup": "移动编队",
+  "packPickupEditor": "移动编队 (编辑器)",
   "packPickupMode": {
     "fast": "快速（单击）",
     "classic": "经典（双击）",

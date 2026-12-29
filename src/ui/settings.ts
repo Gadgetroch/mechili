@@ -15,6 +15,7 @@ import {
     updatePrefs,
     VOICE_LANGUAGES,
     type GraphicsPreset,
+    type PackPickup,
     type Prefs,
     type VoiceLanguage,
 } from '../game/prefs';
@@ -32,6 +33,10 @@ import { applyLanguageFont } from '../theme';
 import { removeWithDialogFade, withDialogFade } from './dialogFade';
 import { audio, LOGO_LINE_COUNT } from '../game/audio';
 import { escapeHtml as esc } from './escapeHtml';
+
+/** the two Move a pack choices (Settings → Input): the game's, the editor's */
+const PICKUP_PREFS = ['packPickup', 'packPickupEditor'] as const;
+type PickupPref = (typeof PICKUP_PREFS)[number];
 
 const STEAM_URL = 'https://steam.melodan.com';
 
@@ -92,7 +97,12 @@ export function openSettings(parent: HTMLElement): void {
             opt.textContent = t(`settings:smoothing.${opt.value}`);
         }
         overlay.querySelector('[data-act="controls-help"]')!.textContent = t('settings:controlsHelp');
-        overlay.querySelector('.s-pickup-label')!.textContent = t('settings:packPickup', { defaultValue: 'Move a pack' });
+        for (const label of overlay.querySelectorAll<HTMLElement>('.s-pickup-label')) {
+            label.textContent =
+                label.dataset.pref === 'packPickupEditor'
+                    ? t('settings:packPickupEditor', { defaultValue: 'Move a pack (Editor)' })
+                    : t('settings:packPickup', { defaultValue: 'Move a pack' });
+        }
         for (const opt of overlay.querySelectorAll<HTMLOptionElement>('.s-pickup option')) {
             opt.textContent = t(`settings:packPickupMode.${opt.value}`, {
                 defaultValue:
@@ -288,9 +298,12 @@ export function openSettings(parent: HTMLElement): void {
         `</div>` +
         `<div class="s-panel" data-panel="input" role="tabpanel" hidden>` +
         `<section class="s-section">` +
-        `<label class="s-row"><span class="s-pickup-label"></span> <select class="s-pickup">` +
-        PACK_PICKUPS.map((id) => `<option value="${id}"></option>`).join('') +
-        `</select></label>` +
+        PICKUP_PREFS.map(
+            (pref) =>
+                `<label class="s-row"><span class="s-pickup-label" data-pref="${pref}"></span> <select class="s-pickup" data-pref="${pref}">` +
+                PACK_PICKUPS.map((id) => `<option value="${id}"></option>`).join('') +
+                `</select></label>`,
+        ).join('') +
         `</section>` +
         `</div>` +
         `<div class="s-panel" data-panel="graphics" role="tabpanel" hidden>` +
@@ -432,7 +445,7 @@ export function openSettings(parent: HTMLElement): void {
     const langSel = overlay.querySelector<HTMLSelectElement>('.s-lang')!;
     const shakeSel = overlay.querySelector<HTMLSelectElement>('.s-shake')!;
     const smoothSel = overlay.querySelector<HTMLSelectElement>('.s-smooth')!;
-    const pickupSel = overlay.querySelector<HTMLSelectElement>('.s-pickup')!;
+    const pickupSels = [...overlay.querySelectorAll<HTMLSelectElement>('.s-pickup')];
     const scenery = overlay.querySelector<HTMLSelectElement>('.s-scenery')!;
     const ground = overlay.querySelector<HTMLSelectElement>('.s-ground')!;
     const fire = overlay.querySelector<HTMLSelectElement>('.s-fire')!;
@@ -472,7 +485,7 @@ export function openSettings(parent: HTMLElement): void {
         langSel.value = p.language;
         shakeSel.value = p.cameraShake;
         smoothSel.value = p.cameraSmoothing;
-        pickupSel.value = p.packPickup;
+        for (const sel of pickupSels) sel.value = p[sel.dataset.pref as PickupPref];
         scenery.value = p.scenery;
         ground.value = p.groundEffects;
         fire.value = p.fireVfx;
@@ -562,9 +575,9 @@ export function openSettings(parent: HTMLElement): void {
     shakeSel.addEventListener('change', () => {
         updatePrefs({ cameraShake: shakeSel.value as Prefs['cameraShake'] });
     });
-    pickupSel.addEventListener('change', () => {
-        updatePrefs({ packPickup: pickupSel.value as Prefs['packPickup'] });
-    });
+    for (const sel of pickupSels) {
+        sel.addEventListener('change', () => updatePrefs({ [sel.dataset.pref as PickupPref]: sel.value as PackPickup }));
+    }
     smoothSel.addEventListener('change', () => {
         updatePrefs({ cameraSmoothing: smoothSel.value as Prefs['cameraSmoothing'] });
     });

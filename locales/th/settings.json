@@ -352,6 +352,7 @@
   },
   "input": "อินพุต",
   "packPickup": "ย้ายแพ็ก",
+  "packPickupEditor": "ย้ายแพ็ก (ตัวแก้ไข)",
   "packPickupMode": {
     "fast": "เร็ว (คลิกเดียว)",
     "classic": "คลาสสิก (ดับเบิลคลิก)",

@@ -158,6 +158,9 @@ function storedWindowPos(): { x: number; y: number } | null {
     }
 }
 
+/** where the editor's window turns into a small button / a full sheet (as the HUD's phone chrome: hudStyles) */
+const COMPACT_EDITOR_MEDIA = '(pointer: coarse), (max-width: 599px), (max-height: 540px)';
+
 export class ScenarioEditor {
     private readonly history: DraftHistory;
     /** the board as built — `units[i]` is `view.scene.units[i]` */
@@ -270,6 +273,8 @@ export class ScenarioEditor {
     private wireWindowDrag(head: HTMLElement): void {
         head.addEventListener('pointerdown', (e) => {
             if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+            // on a phone the window is a full sheet (or a small button): nothing to drag
+            if (matchMedia(COMPACT_EDITOR_MEDIA).matches) return;
             const start = { x: e.clientX, y: e.clientY, left: this.root.offsetLeft, top: this.root.offsetTop };
             head.setPointerCapture(e.pointerId);
             const move = (ev: PointerEvent) => this.moveWindowTo(start.left + ev.clientX - start.x, start.top + ev.clientY - start.y);
@@ -804,7 +809,8 @@ export class ScenarioEditor {
         this.root.innerHTML =
             `<div class="se-head">` +
             `<span class="se-title">${t('editor:title', { defaultValue: 'Scenario editor' })}</span>` +
-            `<button type="button" class="se-collapse" title="${esc(t('editor:collapse', { defaultValue: 'Fold the window' }))}">${this.collapsed ? '▸' : '▾'}</button>` +
+            `<button type="button" class="se-collapse" title="${esc(t('editor:collapse', { defaultValue: 'Fold the window' }))}">` +
+            `<span class="se-fold-arrow">${this.collapsed ? '▸' : '▾'}</span><span class="se-fold-ico" aria-hidden="true">✎</span><span class="se-fold-x" aria-hidden="true">✕</span></button>` +
             `</div>`;
         const head = this.root.querySelector<HTMLElement>('.se-head')!;
         this.wireWindowDrag(head);
@@ -1119,28 +1125,22 @@ export function lastTestResult(): string | null {
 const testResults: { line: string; board: string }[] = [];
 const TEST_RESULTS_KEPT = 6;
 
-/** The strip over a test battle: back to the editor any time, the result at the end. */
+/**
+ * A test battle's result, over the battle when it is done. (Back to the editor, restart and
+ * skip are in the Escape menu: EditorSession sets them as its extra buttons.)
+ */
 export class TestBattleBar {
     private readonly root: HTMLDivElement;
 
     constructor(
         wrapper: HTMLElement,
-        cb: { onBack(): void; onSkip(): void; onRestart(): void },
         /** the board being tested (to mark results of other boards) */
         private readonly board: string = '',
     ) {
         this.root = document.createElement('div');
         this.root.className = 'mechili-test-battle';
         this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
-        this.root.innerHTML =
-            `<div class="tb-row"><span class="tb-title">${t('editor:testBattle', { defaultValue: 'Test battle' })}</span>` +
-            `<button type="button" class="tb-restart">${t('editor:restartTest', { defaultValue: 'Restart' })}</button>` +
-            `<button type="button" class="tb-skip">${t('editor:skipToResult', { defaultValue: 'Skip to result' })}</button>` +
-            `<button type="button" class="tb-back">${t('editor:backToEditor', { defaultValue: 'Back to editor' })}</button></div>` +
-            `<div class="tb-result"></div>`;
-        this.root.querySelector('.tb-back')!.addEventListener('click', () => cb.onBack());
-        this.root.querySelector('.tb-restart')!.addEventListener('click', () => cb.onRestart());
-        this.root.querySelector('.tb-skip')!.addEventListener('click', () => cb.onSkip());
+        this.root.innerHTML = `<div class="tb-result"></div>`;
         wrapper.appendChild(this.root);
     }
 

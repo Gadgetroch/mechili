@@ -352,6 +352,7 @@
   },
   "input": "Điều khiển",
   "packPickup": "Di chuyển Pack",
+  "packPickupEditor": "Di chuyển Pack (Trình chỉnh sửa)",
   "packPickupMode": {
     "fast": "Nhanh (một cú nhấp)",
     "classic": "Cổ điển (nhấp đúp)",

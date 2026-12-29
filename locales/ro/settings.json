@@ -352,6 +352,7 @@
   },
   "input": "Intrare",
   "packPickup": "Mută un Pack",
+  "packPickupEditor": "Mută un Pack (Editor)",
   "packPickupMode": {
     "fast": "Rapid (un clic)",
     "classic": "Clasic (dublu clic)",

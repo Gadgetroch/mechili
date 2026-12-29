@@ -2439,12 +2439,13 @@ export class Game {
         this.gamepad.onActivity = () => noteGamepadActivity();
         // one left click / A on a pack selects and picks it up (a right click only selects)
         // (Settings → Input: 'classic' keeps the two clicks, 'mixed' keeps them for buildings)
+        // (the editor and its test battles have their own: Move a pack (Editor))
+        const pickup = () => (this.editorMode ? prefs().packPickupEditor : prefs().packPickup);
         this.placement.selectPicksUp = (unit) => {
-            const mode = prefs().packPickup;
+            const mode = pickup();
             return inputMode() !== 'touch' && (mode === 'fast' || (mode === 'mixed' && !unit.type.structure));
         };
-        this.placement.pickUpNeedsTwoClicks = (unit) =>
-            inputMode() !== 'touch' && prefs().packPickup === 'mixed' && !!unit.type.structure;
+        this.placement.pickUpNeedsTwoClicks = (unit) => inputMode() !== 'touch' && pickup() === 'mixed' && !!unit.type.structure;
         this.gamepad.onRotate = () => this.placement.rotateSelected();
         this.gamepad.onMenu = () => this.togglePauseMenu();
         // Y held: End deployment (the editor's Test battle) — as its button
@@ -4630,6 +4631,7 @@ export class Game {
             links: () => this.editorLinks,
             quit: () => this.quitToMenu(),
             skipTest: () => this.skipTestBattle(),
+            pauseExtras: (extras) => this.hud.setPauseExtras(extras),
             scene: this.scene,
             camera: this.rig.camera,
             map: this.map,

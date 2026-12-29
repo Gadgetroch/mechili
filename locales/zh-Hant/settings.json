@@ -352,6 +352,7 @@
   },
   "input": "輸入",
   "packPickup": "移動編隊",
+  "packPickupEditor": "移動編隊 (編輯器)",
   "packPickupMode": {
     "fast": "快速（單擊）",
     "classic": "經典（雙擊）",

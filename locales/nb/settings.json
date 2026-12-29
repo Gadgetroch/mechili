@@ -352,6 +352,7 @@
   },
   "input": "Inndata",
   "packPickup": "Flytt et Pack",
+  "packPickupEditor": "Flytt et Pack (Editor)",
   "packPickupMode": {
     "fast": "Rask (ett klikk)",
     "classic": "Klassisk (dobbeltklikk)",

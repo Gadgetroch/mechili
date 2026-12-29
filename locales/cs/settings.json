@@ -352,6 +352,7 @@
   },
   "input": "Vstup",
   "packPickup": "Přesunout Pack",
+  "packPickupEditor": "Přesunout Pack (Editor)",
   "packPickupMode": {
     "fast": "Rychle (jedno kliknutí)",
     "classic": "Klasicky (dvojklik)",

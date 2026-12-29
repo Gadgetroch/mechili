@@ -353,6 +353,7 @@
   },
   "input": "Eingabe",
   "packPickup": "Einheit bewegen",
+  "packPickupEditor": "Einheit bewegen (Editor)",
   "packPickupMode": {
     "mixed": "Einheiten ein Klick, Gebäude Doppelklick",
     "fast": "Schnell (ein Klick)",

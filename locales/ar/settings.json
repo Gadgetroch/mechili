@@ -352,6 +352,7 @@
   },
   "input": "الإدخال",
   "packPickup": "نقل Pack",
+  "packPickupEditor": "نقل Pack (المحرر)",
   "packPickupMode": {
     "fast": "سريع (نقرة واحدة)",
     "classic": "كلاسيكي (نقرة مزدوجة)",

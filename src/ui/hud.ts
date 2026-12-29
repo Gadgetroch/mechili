@@ -427,6 +427,12 @@ export function setMatchChatExtra(fn: (() => HTMLElement | null) | null, side: (
     matchChatSide = side;
 }
 
+/** a button the Escape menu shows besides its own (Hud.setPauseExtras) */
+export interface PauseExtra {
+    label: string;
+    onClick(): void;
+}
+
 export class Hud {
     onEndDeployment: (() => void) | null = null;
     /** the scenario editor's 🎥: its test battle as a replay */
@@ -540,6 +546,8 @@ export class Hud {
     private spectatorListEl: HTMLDivElement | null = null;
     private lastSpectatorNames: string[] = [];
     private pauseMenu: HTMLDivElement | null = null;
+    /** extra buttons in the Escape menu, under Continue (a test battle's: back to the editor, …) */
+    private pauseExtras: readonly PauseExtra[] = [];
     private cardOverlay: HTMLDivElement | null = null;
     private cardIntroFading = false;
     private introChromeHidden = false;
@@ -4956,6 +4964,12 @@ export class Hud {
         return this.pauseMenu !== null;
     }
 
+    /** the Escape menu's extra buttons (empty: none); an open menu shows them at once */
+    setPauseExtras(extras: readonly PauseExtra[]): void {
+        this.pauseExtras = extras;
+        if (this.pauseMenu) this.showPauseMenu();
+    }
+
     togglePauseMenu(): void {
         if (this.pauseMenu) this.hidePauseMenu();
         else this.showPauseMenu();
@@ -5329,10 +5343,19 @@ export class Hud {
             `<div class="pause-box">` +
             `<div class="pause-title">${t('hud:menu')}</div>` +
             `<button type="button" class="pause-resume">${t('hud:continue')}</button>` +
+            this.pauseExtras.map((_, i) => `<button type="button" class="pause-extra" data-extra="${i}"></button>`).join('') +
             `<button type="button" class="pause-settings">${t('hud:settings')}</button>` +
             `<button type="button" class="pause-quit">${t('hud:quitToMenu')}</button>` +
             `</div>`;
         el.querySelector('.pause-resume')!.addEventListener('click', () => this.hidePauseMenu());
+        el.querySelectorAll<HTMLButtonElement>('.pause-extra').forEach((b) => {
+            const extra = this.pauseExtras[Number(b.dataset.extra)]!;
+            b.textContent = extra.label;
+            b.addEventListener('click', () => {
+                this.hidePauseMenu(true);
+                extra.onClick();
+            });
+        });
         el.querySelector('.pause-settings')!.addEventListener('click', () => openSettings(this.overlayParent));
         el.querySelector('.pause-quit')!.addEventListener('click', () => {
             this.hidePauseMenu(true);

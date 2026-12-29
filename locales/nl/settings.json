@@ -352,6 +352,7 @@
   },
   "input": "Invoer",
   "packPickup": "Een Pack verplaatsen",
+  "packPickupEditor": "Een Pack verplaatsen (Editor)",
   "packPickupMode": {
     "fast": "Snel (één klik)",
     "classic": "Klassiek (dubbelklik)",

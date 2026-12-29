@@ -718,7 +718,6 @@ html .mechili-test-battle {
 }
 html .mechili-scenario-editor :is(.se-head, .se-section) { border-color: rgba(90, 55, 20, 0.3); }
 html .mechili-scenario-editor :is(.se-title, .te-status, .se-status, .se-rules > summary, .se-grants > summary),
-html .mechili-test-battle .tb-title { color: ${INK_RUST}; }
 html .mechili-scenario-editor :is(.se-muted, .se-hint, .se-label, .se-rule > span),
 html .mechili-test-battle :is(.tb-earlier-head, .tb-earlier.other) { color: ${INK_MUTED}; }
 html .mechili-test-battle .tb-earlier { color: ${INK}; }

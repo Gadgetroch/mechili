@@ -352,6 +352,7 @@
   },
   "input": "Entrée",
   "packPickup": "Déplacer un Pack",
+  "packPickupEditor": "Déplacer un Pack (Éditeur)",
   "packPickupMode": {
     "fast": "Rapide (un clic)",
     "classic": "Classique (double clic)",

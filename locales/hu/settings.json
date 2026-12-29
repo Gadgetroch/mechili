@@ -352,6 +352,7 @@
   },
   "input": "Bevitel",
   "packPickup": "Pack mozgatása",
+  "packPickupEditor": "Pack mozgatása (Szerkesztő)",
   "packPickupMode": {
     "fast": "Gyors (egy kattintás)",
     "classic": "Klasszikus (dupla kattintás)",
