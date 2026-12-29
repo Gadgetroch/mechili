@@ -69,6 +69,7 @@ import {
 } from './map';
 import { isSeaShape } from './terrainShapes';
 import { injectSeaSwell, SEA_DEPTH_SNIPPET, SEA_FRAGMENT_DECLS, SEA_REACH, SEA_SWELL_SNIPPET, SeaWorld, seaWaterGeometry } from './seaWorld';
+import { SLOPE_GROUND_FNS_BAKED, slopeNoiseUniform } from './slopeNoiseTexture';
 import { GROUND_ORDER, groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
 import {
     barkUrl,
@@ -3863,6 +3864,7 @@ export class Scenery {
         material.onBeforeCompile = (shader) => {
             // Drive this uniform from the weather system (see update loop).
             shader.uniforms.uSnowCover = { value: 0 };
+            shader.uniforms.uSlopeNoise = slopeNoiseUniform;
             this.outerGroundSnowUniform = shader.uniforms.uSnowCover as { value: number };
             shader.uniforms.uAlpineCap = this.outerGroundAlpineUniform;
             shader.uniforms.uDryGrass = summerDryUniform;
@@ -3877,7 +3879,9 @@ export class Scenery {
             const inject = `
     // no texture out here: tree tops and rubble are this mottling, gone where a grain is under a pixel
     float grain = 1.0 - smoothstep( 1.5, 5.0, length( fwidth( vWorldXZ ) ) );
-    diffuseColor.rgb *= 1.0 + ( slopeNoise( vWorldXZ / 11.0 ) * 1.0 - 0.5 ) + grain * ( slopeNoise( vWorldXZ / 3.1 ) - 0.5 );
+    float mottle = slopeNoise( vWorldXZ / 11.0 );
+    diffuseColor.rgb *= 0.5 + mottle;
+    if ( grain > 0.0 ) diffuseColor.rgb *= 1.0 + grain * ( slopeNoise( vWorldXZ / 3.1 ) - 0.5 );
     float meadowSnowHold = 1.0;
 ${OUTER_MOUNTAIN_SNOW_GLSL}
     snowF = clamp( mix( snowF, 1.0, vSnow ) * ( 1.0 - vGrass * ( 1.0 - smoothstep( 0.25, 0.7, uSnowCover ) ) ) * ( 1.0 - vRock * 0.85 ), 0.0, 1.0 );
@@ -3885,13 +3889,13 @@ ${OUTER_MOUNTAIN_SNOW_GLSL}
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.6, 0.56 ), rockTint );
     diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowF);
     // the slopes still read under deep snow
-    diffuseColor.rgb *= 1.0 - snowF * mountainZone * ( 0.4 * smoothstep( 0.1, 0.55, vSlope ) + 0.22 * slopeNoise( vWorldXZ / 11.0 ) );
+    diffuseColor.rgb *= 1.0 - snowF * mountainZone * ( 0.4 * smoothstep( 0.1, 0.55, vSlope ) + 0.22 * mottle );
 ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             `;
 
             let frag =
                 'varying float vBeach;\nvarying float vGrass;\nvarying float vRock;\nvarying float vSnow;\nvarying float vTerrainH;\nvarying vec2 vWorldXZ;\nvarying float vSlope;\nvarying vec3 vWorldN;\n' +
-                SLOPE_GROUND_FNS +
+                (slopeNoiseUniform.value ? SLOPE_GROUND_FNS_BAKED : SLOPE_GROUND_FNS) +
                 'uniform float uSnowCover;\nuniform float uAlpineCap;\nuniform float uDryGrass;\n' +
                 // after the painted colours (color_fragment), so snow covers them
                 shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${inject}`);
@@ -3901,7 +3905,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             shader.fragmentShader = frag;
         };
 
-        material.customProgramCacheKey = () => `outer-meadow-snowonly-v19-${groundDetailCacheKey(
+        material.customProgramCacheKey = () => `outer-meadow-snowonly-v20-${groundDetailCacheKey(
             groundMaterialProfile(),
         )}`;
         material.needsUpdate = true;
