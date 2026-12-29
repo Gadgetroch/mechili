@@ -6,6 +6,7 @@ import {
     Matrix4,
     type BufferAttribute,
     type Group,
+    type Material,
     type MeshStandardMaterial,
     type Object3D,
     type Scene,
@@ -109,6 +110,8 @@ export class UnitInstanceRenderer {
     private readonly ownerPool = new WeakMap<Group, PoolMeta>();
     private readonly scene: Scene;
     private needsColor = false;
+    /** a model's materials, one set for all its pools (both sides, alive and dead); the pink horde has its own */
+    private readonly looks = new Map<string, Look>();
 
     constructor(scene: Scene) {
         this.scene = scene;
@@ -546,7 +549,12 @@ export class UnitInstanceRenderer {
         const asset = getUnitInstanceAsset(typeId);
         if (!asset) throw new Error(`[unitInstances] no asset for ${typeId}`);
 
-        const parts = asset.parts.map((part) => makeInstanced(part, typeId, team));
+        const parts = asset.parts.map((part, i) => {
+            const lookKey = `${typeId}|${i}|${team === 'horde' ? 'horde' : 'own'}`;
+            const mesh = makeInstanced(part, typeId, team, this.looks.get(lookKey));
+            this.looks.set(lookKey, { lit: mesh.material as MeshStandardMaterial, depth: mesh.customDepthMaterial });
+            return mesh;
+        });
         for (const mesh of parts) this.scene.add(mesh);
         pool = { parts, owners: [], skin: asset.parts[0]?.skin };
         this.pools.set(key, pool);
@@ -570,7 +578,13 @@ function unitShadowCast(typeId: string, tier: Prefs['shadows']): boolean {
     return true;
 }
 
-function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): InstancedMesh {
+/** drawn one after the other, pools with the same material spare three.js setting its uniforms again */
+interface Look {
+    lit: MeshStandardMaterial;
+    depth: Material | undefined;
+}
+
+function makeLitMaterial(part: InstancePart, typeId: string, team: BattleTeam): MeshStandardMaterial {
     const mat = part.material.clone();
     if (part.material.userData.wantsBuildingSnow) attachBuildingSnow(mat);
     const wingFlap = part.material.userData.wantsCrowWingFlap ? wingFlapOf(typeId) : null;
@@ -584,14 +598,23 @@ function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): In
         _base.copy(mat.color);
         applyLevelTintColor(mat, _base, HORDE_COLOR.hex, 0.55);
     }
+    return mat;
+}
+
+function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam, look?: Look): InstancedMesh {
+    const mat = look?.lit ?? makeLitMaterial(part, typeId, team);
     const mesh = new InstancedMesh(part.geometry.clone(), mat, POOL_CAPACITY);
     if (usesWingFlapModel(typeId)) setupCrowWingInstanceAttributes(mesh, POOL_CAPACITY);
     if (part.skin) {
         setupInstancedSkinAttributes(mesh, POOL_CAPACITY);
-        attachInstancedSkin(mesh, mat, part.skin);
+        if (look) mesh.customDepthMaterial = look.depth;
+        else attachInstancedSkin(mesh, mat, part.skin);
     }
-    attachUnitSurface(mat, typeId);
-    attachInstanceGlow(mesh, mat, POOL_CAPACITY);
+    addGlowAttribute(mesh, POOL_CAPACITY);
+    if (!look) {
+        attachUnitSurface(mat, typeId);
+        attachInstanceGlow(mat);
+    }
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.castShadow = unitShadowCast(typeId, prefs().shadows);
@@ -604,14 +627,17 @@ function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): In
 const GLOW_ATTR = 'aInstanceGlow';
 const _glow = new Color();
 
+function addGlowAttribute(mesh: InstancedMesh, capacity: number): void {
+    const attr = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    attr.setUsage(DynamicDrawUsage);
+    mesh.geometry.setAttribute(GLOW_ATTR, attr);
+}
+
 /**
  * Per-instance added light (emissive) for battle FX — a tint can only multiply the
  * texture, which leaves dark units dark. Chained after the other shader hooks.
  */
-function attachInstanceGlow(mesh: InstancedMesh, material: MeshStandardMaterial, capacity: number): void {
-    const attr = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    attr.setUsage(DynamicDrawUsage);
-    mesh.geometry.setAttribute(GLOW_ATTR, attr);
+function attachInstanceGlow(material: MeshStandardMaterial): void {
     const prevCompile = material.onBeforeCompile;
     const prevKey = material.customProgramCacheKey;
     material.onBeforeCompile = (shader, renderer) => {

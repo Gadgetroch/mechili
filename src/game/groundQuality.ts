@@ -47,6 +47,9 @@ export const PHOTO_BLEND = {
 /** How far buildings and what stands on them sit relative to terrain height. The sim reads it too. */
 export const GROUND_UNIT_Y = -0.08;
 
+/** the ground costs the most per pixel: drawn after the other solid things, what they cover is skipped */
+export const GROUND_ORDER = 0.5;
+
 /**
  * How far the feet of units on the ground are drawn below terrain height (render only). Just
  * enough for no light under a sole: at -0.08 a footman's boots were gone, a goblin's feet too.
