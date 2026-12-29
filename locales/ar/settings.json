@@ -267,6 +267,12 @@
     "presetCustom": "مخصص",
     "presetOff": "إيقاف",
     "advanced": "إعدادات متقدمة",
+    "group": {
+      "picture": "الصورة",
+      "world": "العالم",
+      "battle": "المعركة",
+      "interface": "الواجهة"
+    },
     "scenery": "المشهد",
     "sceneryHint": "تفاصيل العالم والطقس",
     "groundEffects": "تأثيرات الأرض",

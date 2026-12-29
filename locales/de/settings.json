@@ -268,6 +268,12 @@
     "presetLabel": "Voreinstellung",
     "presetOff": "Aus",
     "advanced": "Erweiterte Einstellungen",
+    "group": {
+      "picture": "Bild",
+      "world": "Welt",
+      "battle": "Schlacht",
+      "interface": "Oberfläche"
+    },
     "scenery": "Landschaft",
     "sceneryHint": "Weltdetails & Wetter",
     "groundEffects": "Bodeneffekte",

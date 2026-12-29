@@ -267,6 +267,12 @@
     "presetCustom": "自定義",
     "presetOff": "關",
     "advanced": "進階設定",
+    "group": {
+      "picture": "畫面",
+      "world": "世界",
+      "battle": "戰鬥",
+      "interface": "介面"
+    },
     "scenery": "場景",
     "sceneryHint": "世界細節與天氣",
     "groundEffects": "地面效果",

@@ -87,6 +87,18 @@ npm run build:mac    # depot-ready build (mac | win | linux)
 Dev URL params: `?hp=100&build=20` overrides starting HP / build timer.  
 Localhost matchmaking defaults to [play.melodan.com](https://play.melodan.com); use `?branch=<name>` for a branch preview backend.
 
+### Hosting your own copy
+
+Upload `dist/`. Built files carry a hash of their content in their name, so browsers may keep them:
+on Apache the build brings the rule along (`assets/.htaccess`, needs `mod_headers` and `AllowOverride`).
+nginx ignores that file; add this to the site:
+
+```nginx
+location ~ "^/assets/.+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$" {
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+```
+
 ### Branches & deployment
 
 Every branch mirrors to feuerware under `/<branch>/`. Steam ships on a `v*` tag:

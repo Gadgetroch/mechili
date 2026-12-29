@@ -410,8 +410,8 @@ function probedGraphics(preset: GraphicsPreset): Partial<Prefs> {
     return { ...GRAPHICS_PRESETS[preset], maxResolution: PRESET_MAX_RESOLUTION[preset] };
 }
 
-export function applyGraphicsPreset(preset: GraphicsPreset): void {
-    updatePrefs(GRAPHICS_PRESETS[preset]);
+export function applyGraphicsPreset(preset: GraphicsPreset): Promise<void> {
+    return updatePrefs(GRAPHICS_PRESETS[preset]);
 }
 
 const KEY = 'mechili-prefs';
@@ -464,7 +464,7 @@ const DEFAULTS: Prefs = {
 };
 
 let cached: Prefs | null = null;
-const listeners: (() => void)[] = [];
+const listeners: (() => void | Promise<void>)[] = [];
 
 function migrateScenery(raw: unknown): SceneryQuality {
     if (raw === 'ultra' || raw === 'high' || raw === 'medium' || raw === 'low' || raw === 'off') {
@@ -1001,7 +1001,8 @@ export function overridePrefs(patch: Partial<Prefs>): () => void {
     return () => updatePrefs(before);
 }
 
-export function updatePrefs(patch: Partial<Prefs>): void {
+/** Settles once every listener is done with the change (a running match rebuilds its scenery). */
+export function updatePrefs(patch: Partial<Prefs>): Promise<void> {
     Object.assign(prefs(), patch);
     normalizePrefs(prefs());
     if (patch.language !== undefined && isLanguageId(prefs().language)) {
@@ -1012,7 +1013,7 @@ export function updatePrefs(patch: Partial<Prefs>): void {
     } catch {
         /* ignore */
     }
-    for (const listener of [...listeners]) listener();
+    return Promise.all([...listeners].map((listener) => listener())).then(() => {});
 }
 
 /**
@@ -1086,7 +1087,7 @@ export function resetSettingsStorage(): void {
 }
 
 /** notified after every change; returns the unsubscribe function */
-export function onPrefsChange(listener: () => void): () => void {
+export function onPrefsChange(listener: () => void | Promise<void>): () => void {
     listeners.push(listener);
     return () => {
         const i = listeners.indexOf(listener);

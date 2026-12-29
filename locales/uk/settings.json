@@ -267,6 +267,12 @@
     "presetCustom": "Користувацька",
     "presetOff": "Вимкнено",
     "advanced": "Розширені налаштування",
+    "group": {
+      "picture": "Зображення",
+      "world": "Світ",
+      "battle": "Битва",
+      "interface": "Інтерфейс"
+    },
     "scenery": "Пейзаж",
     "sceneryHint": "деталі світу та погода",
     "groundEffects": "Вплив на землю",

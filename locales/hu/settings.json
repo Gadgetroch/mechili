@@ -267,6 +267,12 @@
     "presetCustom": "Egyéni",
     "presetOff": "Le",
     "advanced": "Speciális beállítások",
+    "group": {
+      "picture": "Kép",
+      "world": "Világ",
+      "battle": "Csata",
+      "interface": "Felület"
+    },
     "scenery": "Táj",
     "sceneryHint": "világ részletei és időjárás",
     "groundEffects": "Talajhatások",

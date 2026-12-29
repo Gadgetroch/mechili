@@ -267,6 +267,12 @@
     "presetCustom": "Anpassad",
     "presetOff": "Av",
     "advanced": "Avancerade inställningar",
+    "group": {
+      "picture": "Bild",
+      "world": "Värld",
+      "battle": "Strid",
+      "interface": "Gränssnitt"
+    },
     "scenery": "Landskap",
     "sceneryHint": "världsdetaljer och väder",
     "groundEffects": "Markeffekter",

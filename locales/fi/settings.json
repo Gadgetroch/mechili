@@ -267,6 +267,12 @@
     "presetCustom": "Mukautettu",
     "presetOff": "Pois",
     "advanced": "Lisäasetukset",
+    "group": {
+      "picture": "Kuva",
+      "world": "Maailma",
+      "battle": "Taistelu",
+      "interface": "Käyttöliittymä"
+    },
     "scenery": "Maisema",
     "sceneryHint": "maailman yksityiskohdat ja sää",
     "groundEffects": "Maaperävaikutukset",

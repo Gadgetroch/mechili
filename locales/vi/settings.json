@@ -267,6 +267,12 @@
     "presetCustom": "Tùy chỉnh",
     "presetOff": "Tắt",
     "advanced": "Cài đặt nâng cao",
+    "group": {
+      "picture": "Hình ảnh",
+      "world": "Thế giới",
+      "battle": "Trận chiến",
+      "interface": "Giao diện"
+    },
     "scenery": "Phong cảnh",
     "sceneryHint": "Thông tin chi tiết về thế giới và thời tiết",
     "groundEffects": "Hiệu ứng mặt đất",

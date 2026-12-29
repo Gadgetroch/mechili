@@ -267,6 +267,12 @@
     "presetCustom": "Kustom",
     "presetOff": "Mati",
     "advanced": "Pengaturan lanjutan",
+    "group": {
+      "picture": "Gambar",
+      "world": "Dunia",
+      "battle": "Pertempuran",
+      "interface": "Antarmuka"
+    },
     "scenery": "Pemandangan",
     "sceneryHint": "detail dunia & cuaca",
     "groundEffects": "Efek permukaan",

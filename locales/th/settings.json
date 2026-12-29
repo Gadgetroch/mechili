@@ -267,6 +267,12 @@
     "presetCustom": "กำหนดเอง",
     "presetOff": "ปิด",
     "advanced": "ตั้งค่าขั้นสูง",
+    "group": {
+      "picture": "ภาพ",
+      "world": "โลก",
+      "battle": "การรบ",
+      "interface": "อินเทอร์เฟซ"
+    },
     "scenery": "ฉาก",
     "sceneryHint": "รายละเอียดโลกและอากาศ",
     "groundEffects": "เอฟเฟกต์พื้น",

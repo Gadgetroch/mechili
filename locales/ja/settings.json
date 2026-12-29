@@ -267,6 +267,12 @@
     "presetCustom": "カスタム",
     "presetOff": "オフ",
     "advanced": "詳細設定",
+    "group": {
+      "picture": "画質",
+      "world": "ワールド",
+      "battle": "戦闘",
+      "interface": "インターフェース"
+    },
     "scenery": "風景",
     "sceneryHint": "ワールド詳細と天候",
     "groundEffects": "地面エフェクト",

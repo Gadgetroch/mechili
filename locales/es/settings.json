@@ -267,6 +267,12 @@
     "presetCustom": "Personalizado",
     "presetOff": "Apagado",
     "advanced": "Configuración avanzada",
+    "group": {
+      "picture": "Imagen",
+      "world": "Mundo",
+      "battle": "Batalla",
+      "interface": "Interfaz"
+    },
     "scenery": "Escenario",
     "sceneryHint": "Detalles mundiales y clima",
     "groundEffects": "Efectos del suelo",

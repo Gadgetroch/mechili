@@ -267,6 +267,12 @@
     "presetCustom": "Своё",
     "presetOff": "Выкл.",
     "advanced": "Дополнительно",
+    "group": {
+      "picture": "Изображение",
+      "world": "Мир",
+      "battle": "Битва",
+      "interface": "Интерфейс"
+    },
     "scenery": "Декорации",
     "sceneryHint": "детали мира и погода",
     "groundEffects": "Эффекты земли",

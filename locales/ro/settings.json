@@ -267,6 +267,12 @@
     "presetCustom": "Personalizat",
     "presetOff": "Dezactivat",
     "advanced": "Setări avansate",
+    "group": {
+      "picture": "Imagine",
+      "world": "Lume",
+      "battle": "Bătălie",
+      "interface": "Interfață"
+    },
     "scenery": "Peisaj",
     "sceneryHint": "detalii despre lume și vreme",
     "groundEffects": "Efecte la sol",

@@ -267,6 +267,12 @@
     "presetCustom": "Vlastní",
     "presetOff": "Vypnuto",
     "advanced": "Pokročilá nastavení",
+    "group": {
+      "picture": "Obraz",
+      "world": "Svět",
+      "battle": "Bitva",
+      "interface": "Rozhraní"
+    },
     "scenery": "Scenérie",
     "sceneryHint": "detaily světa a počasí",
     "groundEffects": "Vlivy na zemi",

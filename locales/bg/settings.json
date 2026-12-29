@@ -267,6 +267,12 @@
     "presetCustom": "Персонализирано",
     "presetOff": "Изключено",
     "advanced": "Разширени настройки",
+    "group": {
+      "picture": "Картина",
+      "world": "Свят",
+      "battle": "Битка",
+      "interface": "Интерфейс"
+    },
     "scenery": "Пейзаж",
     "sceneryHint": "детайли за света и времето",
     "groundEffects": "Ефекти на земята",
