@@ -9987,8 +9987,6 @@ export class Game {
     private sealLock: { round: number; salt: string; digest: string } | null = null;
     /** guest: the host's commitment, checked at battle start */
     private sealPromise: { round: number; digest: string; salt?: string } | null = null;
-    /** guest: the first round whose commitment the host did not keep */
-    private sealBrokenRound = 0;
     /** guest: this match's secrets, its own and its ally's */
     private sealSecrets: SealSecrets | null = null;
     private sealGreeted = false;
@@ -10280,14 +10278,14 @@ export class Game {
         if (promise.salt && sideDigest(promise.salt, this.dispatcher.serializable(), theirs, this.round) === promise.digest) return;
         this.debugLog.log('seal.commitmentBroken', { round: this.round });
         console.warn(`[seal] round ${this.round}: the host's deployment is not the one it committed to`);
-        this.sealBrokenRound ||= this.round;
+        this.mySecrets().markBroken(this.round);
     }
 
     /** the padlock of a guest facing the host; nobody else has anything to hide from it */
     private get sealSign(): SealSign | null {
         if (this.star?.role !== 'guest' || this.star.session.hostless || this.side !== 'b' || this.watching || !this.fogOfWar) return null;
-        if (this.sealBrokenRound) return 'broken';
-        return this.sealingOn ? 'sealed' : 'open';
+        if (!this.sealingOn) return 'open';
+        return this.mySecrets().brokenRound ? 'broken' : 'sealed';
     }
 
     private sealCatchUp(seat: SeatId): { seal?: { round: number; entries: SealedEntry[] } } {
@@ -14628,7 +14626,7 @@ export class Game {
             this.watching,
             this.watching && !!this.replayLog,
         );
-        this.hud.setSealSign(this.sealSign, this.sealBrokenRound);
+        this.hud.setSealSign(this.sealSign, this.sealSecrets?.brokenRound);
         if (this.watching) this.onReplayPhase?.(this.phase, this.hud.isUiHidden);
         // live countdown on the "Waiting…" seat-drop notice — re-render
         // only when the displayed second actually changes, not every frame.

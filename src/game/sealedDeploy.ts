@@ -287,6 +287,8 @@ export interface AllySeal {
 }
 
 interface SavedSeal {
+    /** the first round whose commitment the host did not keep */
+    brokenRound?: number;
     id: string;
     secret: string;
     allies?: Record<number, AllySeal>;
@@ -322,6 +324,16 @@ export class SealSecrets {
 
     get own(): string {
         return this.seal.secret;
+    }
+
+    get brokenRound(): number {
+        return this.seal.brokenRound ?? 0;
+    }
+
+    markBroken(round: number): void {
+        if (this.seal.brokenRound) return;
+        this.seal.brokenRound = round;
+        saveSeal(this.seal);
     }
 
     ally(seat: SeatId): AllySeal | undefined {
