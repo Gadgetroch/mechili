@@ -217,7 +217,7 @@ export type RoundTimer = number | number[];
  */
 export interface GameSettings {
     /** star match: the players facing the host send their deployment sealed (sealedDeploy.ts);
-     *  absent = off, and nothing changes on the wire */
+     *  on unless the host asks for ?sealed=0; absent = off */
     sealedDeploy?: boolean;
     map: MapSize;
     /** deployment / build-phase length */

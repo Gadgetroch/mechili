@@ -108,8 +108,8 @@ clients:
    (`remoteQueue`) and apply once our game reaches their round.
 3. Battle starts when BOTH sides sent `endDeployment`; battle speed is
    synced (`speed` message).
-   **Sealed deployment** (`GameSettings.sealedDeploy`, off by default, `?sealed`
-   on the host; 1v1 and 2v2, `src/game/sealedDeploy.ts`): points 2 and 3
+   **Sealed deployment** (`GameSettings.sealedDeploy`, on by default, `?sealed=0`
+   on the host turns it off; 1v1 and 2v2, `src/game/sealedDeploy.ts`): points 2 and 3
    above describe an older protocol — today every action is sent at once. With
    the setting on, the players facing the host send it encrypted; the host
    stores it, waits for its whole side to lock in, commits to it (`sealLock`)
