@@ -44,6 +44,22 @@ function worldNormalAt(x: number, z: number, h: number, out: Vector3): Vector3 {
     return out.set(-dx, 2 * h, -dz).normalize();
 }
 
+/** a unit's contact shadow: dark under the feet, gone at the rim */
+function contactTexture(): CanvasTexture {
+    const s = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = s;
+    const ctx = canvas.getContext('2d')!;
+    const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    g.addColorStop(0, 'rgba(0,0,0,0.78)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+    g.addColorStop(0.8, 'rgba(0,0,0,0.14)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    return new CanvasTexture(canvas);
+}
+
 function softBlobTexture(): CanvasTexture {
     const s = 64;
     const canvas = document.createElement('canvas');
@@ -62,7 +78,8 @@ function softBlobTexture(): CanvasTexture {
 }
 
 /**
- * Cheap contact shadows for the Low tier — dark discs on the ground, no shadow-map pass.
+ * Cheap contact shadows — soft dark discs on the ground, no shadow-map pass. All there is on Low;
+ * beside the shadow map (High, Ultra) a small one that ties the feet to the ground.
  */
 export class BlobShadows {
     private readonly mesh: InstancedMesh;
@@ -71,9 +88,8 @@ export class BlobShadows {
         const geo = new CircleGeometry(1, 20);
         geo.rotateX(-Math.PI / 2);
         const mat = new MeshBasicMaterial({
-            color: 0x000000,
+            map: contactTexture(),
             transparent: true,
-            opacity: 0.38,
             depthWrite: false,
             side: DoubleSide,
             // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
@@ -116,7 +132,9 @@ export class BlobShadows {
 
     dispose(): void {
         this.mesh.geometry.dispose();
-        (this.mesh.material as MeshBasicMaterial).dispose();
+        const mat = this.mesh.material as MeshBasicMaterial;
+        mat.map?.dispose();
+        mat.dispose();
         this.mesh.removeFromParent();
     }
 }

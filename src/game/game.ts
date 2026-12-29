@@ -3958,7 +3958,7 @@ export class Game {
         const tier = prefs().shadows;
         const scenery = prefs().scenery;
         const useMap = shadowUsesMap(tier);
-        const useBlobs = shadowUsesBlobs(tier);
+        const useBlobs = tier !== 'off';
         const wasMap = this.renderer.shadowMap.enabled;
         const prevType = this.renderer.shadowMap.type;
 
@@ -4026,9 +4026,11 @@ export class Game {
     }
 
     private updateBlobShadows(): void {
-        if (!shadowUsesBlobs()) {
-            return;
-        }
+        const tier = prefs().shadows;
+        if (tier === 'off') return;
+        // beside a cast shadow: only the dark spot under the feet, none under a flyer
+        const contact = !shadowUsesBlobs(tier);
+        const size = contact ? 0.8 : 1.15;
         // the disc list is kept between frames (no object per unit per frame)
         const sources = this.blobSources;
         let n = 0;
@@ -4045,8 +4047,9 @@ export class Game {
                 if (t.structure || t.extra) continue;
                 // flyers keep a (smaller) disc projected onto the ground below them
                 const flying = a.altitude > 0;
+                if (flying && contact) continue;
                 const blobMul = t.blobShadowScale ?? 1;
-                add(a.rx, a.rz, Math.max(0.35, a.radius * (flying ? 0.9 : 1.15) * blobMul));
+                add(a.rx, a.rz, Math.max(0.35, a.radius * (flying ? 0.9 : size) * blobMul));
             }
         } else {
             for (const unit of this.placement.allUnits()) {
@@ -4054,10 +4057,11 @@ export class Game {
                 if (!this.placement.enemyIntelVisible(unit)) continue;
                 const t = unit.type;
                 if (t.structure || t.extra) continue;
+                if (contact && unit.flightCeiling() > 0) continue;
                 // packs are several mechs — one disc per member, not per pack
                 const blobMul = t.blobShadowScale ?? 1;
                 for (const p of this.placement.visibleMemberWorldPositions(unit)) {
-                    add(p.x, p.z, Math.max(0.35, t.collisionRadius * 1.15 * blobMul));
+                    add(p.x, p.z, Math.max(0.35, t.collisionRadius * size * blobMul));
                 }
             }
         }
