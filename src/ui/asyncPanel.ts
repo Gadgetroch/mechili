@@ -4,32 +4,33 @@ import type { CustomGameConfig } from '../game/net';
 import type { CanonicalSeatDef } from '../game/seats';
 import { OPEN_SEAT_NAME, seatChipsOf } from '../menu/lobbyRoster';
 import { t } from '../i18n';
+import { INK, INK_MUTED, INK_RUST, PARCHMENT_EDGE, PARCHMENT_FILL, THEME, WOOD_BUTTON } from '../theme';
 import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './turnAlerts';
 
+/**
+ * Only what these windows add: the dialog itself is ours (.mechili-name-edit: parchment, wooden
+ * buttons, theme.ts), so it looks like the profile and replay windows.
+ */
 const STYLE = `
-.async-back { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: rgb(8 10 14 / .72); font: 16px/1.4 system-ui, sans-serif; color: #f1e9d8; }
-.async-box { box-sizing: border-box; width: min(92vw, 460px); max-height: 86vh; overflow: auto; padding: 20px; border: 1px solid #8a744a; border-radius: 10px; background: #1d2027; }
-.async-box:focus { outline: none; }
-.async-box h2 { margin: 0 0 12px; font-size: 20px; }
-.async-box p { margin: 0 0 12px; }
-.async-box button, .async-box input { box-sizing: border-box; width: 100%; min-height: 48px; margin: 0 0 10px; padding: 8px 12px; border: 1px solid #8a744a; border-radius: 8px; background: #2a2f3a; color: inherit; font: inherit; text-align: left; }
-.async-box button { cursor: pointer; }
-.async-box button:hover, .async-box button:focus-visible { background: #3a4252; }
-.async-box button:disabled { opacity: .55; cursor: default; }
-.async-box button.main { background: #7a5a1e; text-align: center; }
-.async-links { display: flex; gap: 8px; margin: -4px 0 14px; }
-.async-links button { margin: 0; min-height: 44px; font-size: 14px; text-align: center; }
-.async-box button small { display: block; opacity: .8; }
-.async-badge { position: fixed; left: 50%; top: 96px; width: max-content; transform: translateX(-50%); z-index: 9000; box-sizing: border-box; max-width: 92vw; text-align: center; padding: 6px 14px; border: 1px solid #8a744a; border-radius: 8px; background: rgb(29 32 39 / .92); color: #f1e9d8; font: 14px/1.3 system-ui, sans-serif; pointer-events: none; }
+.async-back { position: fixed; z-index: 10000; }
+.async-back .async-box { width: min(440px, 92vw); max-width: min(440px, 92vw); }
+.async-back .async-box:focus { outline: none; }
+.async-back .async-box > div { display: flex; flex-direction: column; gap: 10px; }
+.async-back .async-box > div:empty { display: none; }
+.async-back .async-box button { width: 100%; min-height: 44px; text-align: left; }
+.async-back .async-box button.primary { text-align: center; }
+.async-back .async-box button small { display: block; margin-top: 2px; font-size: 12px; font-weight: normal; opacity: .8; }
+.async-back .async-box p { margin: 0; font-size: 13px; line-height: 1.4; }
+.async-back .async-box p strong::after { content: ':'; }
+.async-back .async-box h3 { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: ${INK_RUST}; }
+.async-back .async-who { color: ${INK_MUTED}; font-weight: 600; }
+.async-badge { position: fixed; left: 50%; top: 96px; width: max-content; max-width: 92vw; transform: translateX(-50%); z-index: 9000; box-sizing: border-box; padding: 7px 16px; text-align: center; font-size: 14px; line-height: 1.3; color: ${INK}; background: ${PARCHMENT_FILL}; box-shadow: ${PARCHMENT_EDGE}; pointer-events: none; }
 @media (max-width: 600px) { .async-badge { top: 156px; } }
-.async-badge.good { border-color: #6fbf73; animation: async-badge-leaves .6s 6s forwards; }
+.async-badge.good { color: #3d6e2a; animation: async-badge-leaves .6s 6s forwards; }
 @keyframes async-badge-leaves { to { opacity: 0; visibility: hidden; } }
-.async-badge.bad { border-color: #e06c5a; }
-.async-box h3 { margin: 16px 0 8px; font-size: 17px; }
-.async-box p strong::after { content: ':'; }
-.async-who { opacity: .75; }
-.async-turn { position: fixed; left: 4px; top: 70px; z-index: 9000; max-width: 92px; min-height: 48px; padding: 4px 8px; border: 1px solid #8a744a; border-radius: 8px; background: #1d2027; color: #f1e9d8; font: 600 13px/1.3 system-ui, sans-serif; cursor: pointer; }
-.async-turn:hover, .async-turn:focus-visible { background: #3a4252; }
+.async-badge.bad { color: #9a2a1a; }
+.async-turn { position: fixed; left: 4px; top: 70px; z-index: 9000; max-width: 96px; min-height: 44px; padding: 4px 8px; border-radius: 3px; font-family: inherit; font-size: 13px; font-weight: bold; line-height: 1.3; cursor: pointer; ${WOOD_BUTTON} }
+.async-turn:hover, .async-turn:focus-visible { outline: none; border-color: #6a6058; color: ${THEME.ui.brassLight}; }
 body:has(.overlay-open, .mechili-pause, .mechili-settings, .mechili-gameover) .async-turn { visibility: hidden; }
 `;
 
@@ -45,14 +46,14 @@ export function openBox(title: string): { box: HTMLElement; close: () => void } 
     addStyle();
     document.querySelector('.async-back')?.remove();
     const back = document.createElement('div');
-    back.className = 'async-back';
+    back.className = 'mechili-name-edit async-back';
     const box = document.createElement('div');
-    box.className = 'async-box';
+    box.className = 'box async-box';
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', title);
     box.tabIndex = -1;
-    box.append(Object.assign(document.createElement('h2'), { textContent: title }));
+    box.append(Object.assign(document.createElement('div'), { className: 'title', textContent: title }));
     back.append(box);
     for (const kind of ['keydown', 'pointerdown', 'wheel']) back.addEventListener(kind, (e) => e.stopPropagation());
     document.body.append(back);
@@ -80,7 +81,7 @@ export function addButton(box: HTMLElement, label: string, run: () => void, note
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    if (main) button.className = 'main';
+    if (main) button.className = 'primary';
     if (note) button.append(Object.assign(document.createElement('small'), { textContent: note }));
     button.addEventListener('click', run);
     box.append(button);
