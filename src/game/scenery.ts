@@ -638,6 +638,27 @@ const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
 const SKY_LAST_ORDER = 0.7;
 
 /**
+ * The same sampler, not worked out again for a point asked for lately: the lawn's mask, its slope
+ * and shore tests all land on one grid, each point up to nine times. Exact: only the very same
+ * coordinates count as the same point.
+ */
+function rememberRecent(sample: HeightSampler): HeightSampler {
+    const SIDE = 256;
+    const xs = new Float64Array(SIDE * SIDE).fill(NaN);
+    const zs = new Float64Array(SIDE * SIDE);
+    const heights = new Float64Array(SIDE * SIDE);
+    return (x, z) => {
+        const slot = ((z * 2) & (SIDE - 1)) * SIDE + ((x * 2) & (SIDE - 1));
+        if (xs[slot] !== x || zs[slot] !== z) {
+            heights[slot] = sample(x, z);
+            xs[slot] = x;
+            zs[slot] = z;
+        }
+        return heights[slot]!;
+    };
+}
+
+/**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
  */
@@ -1154,7 +1175,7 @@ export class Scenery {
         };
         // a static map replaces the procedural ring outright — placement,
         // paint and the gameplay height below all read the same surface
-        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : proceduralHeight;
+        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : rememberRecent(proceduralHeight);
         const boardAtBuild = map.reliefSampler();
         this.buildGround = (x, z) => boardAtBuild(x, z) + this.terrainHeight(x, z);
 
@@ -1593,8 +1614,11 @@ export class Scenery {
      * piled at cliff bases (stones fall and stock up), not open slopes.
      */
     private screeAccumAt(x: number, z: number, h: number): number {
-        if (h < 14) return 0;
+        // (nor above the band's end, see the last factors below)
+        if (h < 14 || h >= 285) return 0;
         const hAt = (dx: number, dz: number) => this.terrainHeight(x + dx, z + dz);
+        const inBand = (scree: number) =>
+            Math.min(1, scree * (smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85))) * (0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8)));
         // sample at mountain scale — gullies/corners are tens of wu wide, not mesh-sized
         const near = 18;
         const far = 48;
@@ -1609,6 +1633,7 @@ export class Scenery {
                 hAt(near, near)) /
             8;
         const pocket = smooth01((ring8 - h) / 5.5);
+        if (pocket >= 1) return inBand(1); // nothing below can add to it
         const lapFar =
             (hAt(-far, 0) + hAt(far, 0) + hAt(0, -far) + hAt(0, far) - 4 * h) / far;
         const concave = smooth01(Math.max(0, lapFar) * 0.45);
@@ -1627,10 +1652,7 @@ export class Scenery {
         const dhdz = (hAt(0, fine) - hAt(0, -fine)) / (2 * fine);
         const localSlope = Math.hypot(dhdx, dhdz);
         const talusBed = (1 - smooth01((localSlope - 0.28) / 0.42)) * cliffNearby;
-        let scree = Math.max(pocket, concave * 0.88, talusBed * 0.72);
-        scree *= smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85));
-        scree *= 0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8);
-        return Math.min(1, scree);
+        return inBand(Math.max(pocket, concave * 0.88, talusBed * 0.72));
     }
 
     /** 0..1 — moss only on mid-elevation mountains (not foothills or high peaks). */
