@@ -283,8 +283,8 @@
     "stuckHint": "mutaan / lihaan jääneet nuolet",
     "buildingDamage": "Rakennusten vauriot",
     "buildingDamageHint": "reiät ja sortuminen",
-    "resolution": "Resoluutio",
-    "resNative": "Alkuperäinen (100 %)",
+    "resolution": "Enimmäisresoluutio",
+    "resNative": "Alkuperäinen",
     "uiSize": "Käyttöliittymän koko",
     "uiNormal": "100 % (normaali)",
     "uiHint": "Vain valikot ja HUD",
@@ -298,7 +298,20 @@
     "bloom": "Hehku",
     "bloomHint": "tulen ja taikuuden hehku · taistelu",
     "vignette": "Vinjetti",
-    "vignetteHint": "tummemmat reunat taistelussa"
+    "vignetteHint": "tummemmat reunat taistelussa",
+    "presetLabel": "Esiasetus",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Käyttöliittymän tehosteet",
+    "uiEffectsHint": "kolikot, kipinät ja animaatiot valikoissa",
+    "battleMarks": "Taistelun jäljet",
+    "battleMarksHint": "veri, juuttuneet nuolet ja kaatuneet",
+    "postFx": "Jälkitehosteet",
+    "postFxHint": "hehku, vinjetti ja terävöinti; Ultra lisää paikallisen kontrastin"
   },
   "walls": {
     "off": "Pois",
@@ -343,5 +356,7 @@
     "fast": "Nopea (yksi napsautus)",
     "classic": "Perinteinen (kaksoisnapsautus)",
     "mixed": "Yksiköt yhdellä, rakennukset kaksoisnapsautuksella"
-  }
+  },
+  "muteInBackground": "Mykistä, kun peli on taustalla",
+  "hallNotices": "Kysy, kun pelaajia tulee linjoille"
 }

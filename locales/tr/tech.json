@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Saçma",
     "description": "Tek büyük gülle yerine 20 küçük taş fırlatır: birliklere karşı güçlü, surlara ve binalara karşı zayıf."
+  },
+  "broodBurst": {
+    "name": "Kuluçka patlaması"
+  },
+  "burrow": {
+    "name": "Kazı",
+    "description": "Yer altında kazarak ilerler — duvarların altından da, suyun altından değil — ve orada %50 daha az hasar alır. Savaşmak için yüzeye çıkar."
+  },
+  "rollingWard": {
+    "name": "Gezen kalkan",
+    "description": "Üzerinde koruyucu bir kubbe ilerler. Dışarıdan gelen atışları ve büyüleri kubbenin 1500 puanı kırılana dek emer; her savaşta yeniden sağlamdır."
   }
 }

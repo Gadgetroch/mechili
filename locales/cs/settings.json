@@ -283,8 +283,8 @@
     "stuckHint": "šípy zanechané v hlíně / těle",
     "buildingDamage": "Poškození budov",
     "buildingDamageHint": "díry a zřícení",
-    "resolution": "Rezoluce",
-    "resNative": "Nativní (100 %)",
+    "resolution": "Max. rozlišení",
+    "resNative": "Nativní",
     "uiSize": "Velikost uživatelského rozhraní",
     "uiNormal": "100 % (normální)",
     "uiHint": "pouze nabídky a HUD",
@@ -298,7 +298,20 @@
     "bloom": "Záře",
     "bloomHint": "záře ohně a magie · bitva",
     "vignette": "Vinětace",
-    "vignetteHint": "tmavší okraje v bitvě"
+    "vignetteHint": "tmavší okraje v bitvě",
+    "presetLabel": "Předvolba",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Efekty rozhraní",
+    "uiEffectsHint": "mince, jiskry a animace v nabídkách",
+    "battleMarks": "Stopy bitvy",
+    "battleMarksHint": "krev, zabodnuté šípy a padlí",
+    "postFx": "Postefekty",
+    "postFxHint": "záře, vinětace a doostření; Ultra přidává místní kontrast"
   },
   "walls": {
     "off": "Vypnuto",
@@ -343,5 +356,7 @@
     "fast": "Rychle (jedno kliknutí)",
     "classic": "Klasicky (dvojklik)",
     "mixed": "Jednotky jedním kliknutím, budovy dvojklikem"
-  }
+  },
+  "muteInBackground": "Ztlumit, když je hra na pozadí",
+  "hallNotices": "Ptát se, když hráči přijdou online"
 }

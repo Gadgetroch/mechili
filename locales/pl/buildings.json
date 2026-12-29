@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Kuźnia",
-    "description": "Co rundę tworzy za darmo wybraną runę podstawową. Do {{slots}} miejsc, po jednej runie; pierwsze masz od początku, pozostałe kosztują {{costs}}."
+    "description": "Co rundę tworzy za darmo wybraną runę podstawową. Do {{slots}} miejsc, po jednej runie; pierwsze masz od początku, pozostałe kosztują {{costs}}. Można ją ulepszyć do poziomu {{maxLevel}}, a każde miejsce tworzy wtedy silniejsze runy: {{step}}, {{step2}}, {{step3}} … na poziom."
   }
 }

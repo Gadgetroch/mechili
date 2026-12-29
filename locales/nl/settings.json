@@ -283,8 +283,8 @@
     "stuckHint": "pijlen achtergelaten in de grond/het vlees",
     "buildingDamage": "Gebouwschade",
     "buildingDamageHint": "gaten en instorting",
-    "resolution": "Oplossing",
-    "resNative": "Native (100%)",
+    "resolution": "Max. resolutie",
+    "resNative": "Native",
     "uiSize": "UI-grootte",
     "uiNormal": "100% (normaal)",
     "uiHint": "menu's en HUD alleen",
@@ -298,7 +298,20 @@
     "bloom": "Bloom",
     "bloomHint": "gloed van vuur en magie · gevecht",
     "vignette": "Vignet",
-    "vignetteHint": "donkerdere randen in gevecht"
+    "vignetteHint": "donkerdere randen in gevecht",
+    "presetLabel": "Voorinstelling",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Interface-effecten",
+    "uiEffectsHint": "munten, vonken en animaties in menu's",
+    "battleMarks": "Strijdsporen",
+    "battleMarksHint": "bloed, vastzittende pijlen en gevallenen",
+    "postFx": "Nabewerking",
+    "postFxHint": "gloed, vignet en verscherping; Ultra voegt lokaal contrast toe"
   },
   "walls": {
     "off": "Uit",
@@ -343,5 +356,7 @@
     "fast": "Snel (één klik)",
     "classic": "Klassiek (dubbelklik)",
     "mixed": "Eenheden met één klik, gebouwen met dubbelklik"
-  }
+  },
+  "muteInBackground": "Dempen als het spel op de achtergrond draait",
+  "hallNotices": "Vragen als spelers online komen"
 }

@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Fragua",
-    "description": "Fabrica gratis una runa base a tu elección cada ronda. Hasta {{slots}} espacios, una runa en cada uno; el primero es tuyo desde el principio, los demás cuestan {{costs}}."
+    "description": "Fabrica gratis una runa base a tu elección cada ronda. Hasta {{slots}} espacios, una runa en cada uno; el primero es tuyo desde el principio, los demás cuestan {{costs}}. Se puede mejorar hasta el nivel {{maxLevel}}, y entonces cada espacio fabrica runas más fuertes: {{step}}, {{step2}}, {{step3}} … por nivel."
   }
 }

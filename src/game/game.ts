@@ -15092,7 +15092,8 @@ function yawToward(ax: number, az: number, bx: number, bz: number): number {
     return Math.atan2(-dx, dz);
 }
 
-/** the system asks for less motion */
+/** the system asks for less motion (asked every frame: one query, read live) */
+const REDUCED_MOTION = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function reducedMotion(): boolean {
-    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return REDUCED_MOTION?.matches ?? false;
 }

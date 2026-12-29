@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Demirhane",
-    "description": "Her tur seçtiğin bir temel rünü ücretsiz üretir. Her biri tek rünlük en fazla {{slots}} yuva; ilki baştan senindir, diğerleri {{costs}} tutar."
+    "description": "Her tur seçtiğin bir temel rünü ücretsiz üretir. Her biri tek rünlük en fazla {{slots}} yuva; ilki baştan senindir, diğerleri {{costs}} tutar. {{maxLevel}}. seviyeye kadar yükseltilebilir; her yuva o zaman daha güçlü rünler üretir: seviye başına {{step}}, {{step2}}, {{step3}} …"
   }
 }

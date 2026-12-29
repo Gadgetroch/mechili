@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Ahjo",
-    "description": "Valmistaa joka kierros ilmaiseksi valitsemasi perusriimun. Enintään {{slots}} paikkaa, yksi riimu kussakin; ensimmäinen on sinun alusta asti, muut maksavat {{costs}}."
+    "description": "Valmistaa joka kierros ilmaiseksi valitsemasi perusriimun. Enintään {{slots}} paikkaa, yksi riimu kussakin; ensimmäinen on sinun alusta asti, muut maksavat {{costs}}. Sen voi parantaa tasolle {{maxLevel}} asti, ja jokainen paikka tekee silloin vahvempia riimuja: {{step}}, {{step2}}, {{step3}} … tasoa kohden."
   }
 }

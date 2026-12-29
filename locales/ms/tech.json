@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Peluru Serak",
     "description": "Melontar 20 batu kecil dan bukan satu bola besar: kuat menentang tentera, lemah menentang tembok dan bangunan."
+  },
+  "broodBurst": {
+    "name": "Letusan anak"
+  },
+  "burrow": {
+    "name": "Mengorek",
+    "description": "Mengorek ke hadapan di bawah tanah — juga di bawah tembok, bukan di bawah air — dan di sana menerima 50% kurang kerosakan. Muncul untuk bertempur."
+  },
+  "rollingWard": {
+    "name": "Perisai bergerak",
+    "description": "Kubah pelindung bergerak di atasnya. Tembakan dan mantera dari luar diserap oleh 1500 mata kubah sehingga pecah; setiap pertempuran ia utuh semula."
   }
 }

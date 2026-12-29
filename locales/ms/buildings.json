@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Tempa",
-    "description": "Membuat satu rune asas pilihan anda setiap pusingan, percuma. Sehingga {{slots}} slot, satu rune setiap slot; yang pertama milik anda dari mula, yang lain berharga {{costs}}."
+    "description": "Membuat satu rune asas pilihan anda setiap pusingan, percuma. Sehingga {{slots}} slot, satu rune setiap slot; yang pertama milik anda dari mula, yang lain berharga {{costs}}. Boleh dinaik taraf hingga tahap {{maxLevel}}, dan setiap slot kemudian membuat rune yang lebih kuat: {{step}}, {{step2}}, {{step3}} … setiap tahap."
   }
 }

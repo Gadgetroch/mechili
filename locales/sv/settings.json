@@ -283,8 +283,8 @@
     "stuckHint": "pilar kvar i smuts/kött",
     "buildingDamage": "Byggnadsskador",
     "buildingDamageHint": "hål och ras",
-    "resolution": "Upplösning",
-    "resNative": "Inbyggd (100 %)",
+    "resolution": "Max. upplösning",
+    "resNative": "Inbyggd",
     "uiSize": "UI-storlek",
     "uiNormal": "100 % (normalt)",
     "uiHint": "endast menyer och HUD",
@@ -298,7 +298,20 @@
     "bloom": "Bloom",
     "bloomHint": "glöd från eld och magi · strid",
     "vignette": "Vinjett",
-    "vignetteHint": "mörkare kanter i strid"
+    "vignetteHint": "mörkare kanter i strid",
+    "presetLabel": "Förinställning",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "UI-effekter",
+    "uiEffectsHint": "mynt, gnistor och animationer i menyer",
+    "battleMarks": "Stridsspår",
+    "battleMarksHint": "blod, pilar som sitter fast och de stupade",
+    "postFx": "Efterbehandling",
+    "postFxHint": "glöd, vinjett och skärpa; Ultra lägger till lokal kontrast"
   },
   "walls": {
     "off": "Av",
@@ -343,5 +356,7 @@
     "fast": "Snabb (ett klick)",
     "classic": "Klassisk (dubbelklick)",
     "mixed": "Enheter med ett klick, byggnader med dubbelklick"
-  }
+  },
+  "muteInBackground": "Stäng av ljudet när spelet är i bakgrunden",
+  "hallNotices": "Fråga när spelare kommer online"
 }

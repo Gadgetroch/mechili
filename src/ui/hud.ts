@@ -73,13 +73,13 @@ type CommanderChip = {
     avatar: string | null;
 };
 
-/** Compact / phone chrome — MUST match the size media query in styles/hudStyles.ts */
 /** the battle title's time on screen (hudStyles .mechili-battle-title) */
 const BATTLE_TITLE_MS = 1700;
 /** the red edge's time on screen, and the least time between two (a drain ticks many times) */
 const HURT_MS = 900;
 const HURT_EVERY_MS = 2500;
 
+/** Compact / phone chrome — MUST match the size media query in styles/hudStyles.ts */
 const PHONE_MQ =
     typeof matchMedia === 'function'
         ? matchMedia('(max-width: 599px), (max-height: 540px)')
@@ -2347,7 +2347,6 @@ export class Hud {
         uiFx.bannerHit({ x, y: r.top + r.height / 2 }, lost, side === 'player' ? 1 : -1);
     }
 
-    /** a side lost health: a jolt runs through its banner */
     /** The battle starts: its name flares in the middle of the screen (UI effects low and up). */
     showBattleTitle(): void {
         if (uiFx.uiFxLevel() === 'off') return;
@@ -2375,6 +2374,7 @@ export class Hud {
         setTimeout(() => veil.remove(), HURT_MS);
     }
 
+    /** a side lost health: a jolt runs through its banner */
     private joltBanner(fill: HTMLElement): void {
         const track = fill.closest('.fighter')?.querySelector<HTMLElement>('.hp-track');
         if (track) this.replayAnimation(track, 'is-hit');

@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Kartessi",
     "description": "Heittää 20 pientä kiveä yhden suuren kuulan sijaan: vahva joukkoja vastaan, heikko muureja ja rakennuksia vastaan."
+  },
+  "broodBurst": {
+    "name": "Sikiöpurkaus"
+  },
+  "burrow": {
+    "name": "Kaivautuminen",
+    "description": "Kaivautuu eteenpäin maan alla — myös muurien ali, ei veden ali — ja ottaa siellä 50 % vähemmän vahinkoa. Nousee pintaan taistelemaan."
+  },
+  "rollingWard": {
+    "name": "Liikkuva suoja",
+    "description": "Suojakupoli kulkee sen yllä. Ulkoa tulevat laukaukset ja loitsut imeytyvät kupolin 1500 pisteeseen, kunnes se murtuu; joka taistelussa se on taas ehjä."
   }
 }

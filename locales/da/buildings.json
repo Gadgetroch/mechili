@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Smedje",
-    "description": "Laver gratis en basisrune efter eget valg hver runde. Op til {{slots}} pladser med én rune hver; den første er din fra starten, de andre koster {{costs}}."
+    "description": "Laver gratis en basisrune efter eget valg hver runde. Op til {{slots}} pladser med én rune hver; den første er din fra starten, de andre koster {{costs}}. Den kan opgraderes op til niveau {{maxLevel}}, og hver plads laver så stærkere runer: {{step}}, {{step2}}, {{step3}} … pr. niveau."
   }
 }

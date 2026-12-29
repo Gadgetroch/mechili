@@ -283,8 +283,8 @@
     "stuckHint": "留在泥土/肉体中的箭",
     "buildingDamage": "建筑损伤",
     "buildingDamageHint": "破洞与坍塌",
-    "resolution": "分辨率",
-    "resNative": "原生 (100%)",
+    "resolution": "最大分辨率",
+    "resNative": "原生",
     "uiSize": "界面大小",
     "uiNormal": "100%（正常）",
     "uiHint": "仅菜单与 HUD",
@@ -298,7 +298,20 @@
     "bloom": "泛光",
     "bloomHint": "火焰与魔法的光晕 · 战斗",
     "vignette": "暗角",
-    "vignetteHint": "战斗中边缘变暗"
+    "vignetteHint": "战斗中边缘变暗",
+    "presetLabel": "预设",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "界面特效",
+    "uiEffectsHint": "菜单中的金币、火花与动画",
+    "battleMarks": "战斗痕迹",
+    "battleMarksHint": "血迹、插着的箭与阵亡者",
+    "postFx": "后期特效",
+    "postFxHint": "泛光、暗角与锐化；超高还会加入局部对比度"
   },
   "walls": {
     "off": "关闭",
@@ -343,5 +356,7 @@
     "fast": "快速（单击）",
     "classic": "经典（双击）",
     "mixed": "单位单击，建筑双击"
-  }
+  },
+  "muteInBackground": "游戏在后台时静音",
+  "hallNotices": "有玩家上线时询问"
 }

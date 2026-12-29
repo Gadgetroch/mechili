@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Rèn",
-    "description": "Mỗi vòng chế tạo miễn phí một rune cơ bản do bạn chọn. Tối đa {{slots}} ô, mỗi ô một rune; ô đầu tiên là của bạn từ đầu, các ô khác có giá {{costs}}."
+    "description": "Mỗi vòng chế tạo miễn phí một rune cơ bản do bạn chọn. Tối đa {{slots}} ô, mỗi ô một rune; ô đầu tiên là của bạn từ đầu, các ô khác có giá {{costs}}. Có thể nâng cấp đến cấp {{maxLevel}}, khi đó mỗi ô tạo rune mạnh hơn: {{step}}, {{step2}}, {{step3}} … mỗi cấp."
   }
 }

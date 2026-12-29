@@ -283,8 +283,8 @@
     "stuckHint": "oklar toprakta/ette kaldı",
     "buildingDamage": "Bina hasarı",
     "buildingDamageHint": "delikler ve çökme",
-    "resolution": "Çözünürlük",
-    "resNative": "Yerel çözünürlük (%100)",
+    "resolution": "Maks. çözünürlük",
+    "resNative": "Yerel çözünürlük",
     "uiSize": "Kullanıcı arayüzü boyutu",
     "uiNormal": "%100 (normal)",
     "uiHint": "yalnızca menüler ve HUD",
@@ -298,7 +298,20 @@
     "bloom": "Parlama",
     "bloomHint": "ateş ve büyü parıltısı · savaş",
     "vignette": "Vinyet",
-    "vignetteHint": "savaşta daha koyu kenarlar"
+    "vignetteHint": "savaşta daha koyu kenarlar",
+    "presetLabel": "Ön ayar",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Arayüz efektleri",
+    "uiEffectsHint": "menülerde paralar, kıvılcımlar ve animasyonlar",
+    "battleMarks": "Savaş izleri",
+    "battleMarksHint": "kan, saplanmış oklar ve düşenler",
+    "postFx": "Son efektler",
+    "postFxHint": "parlama, vinyet ve keskinleştirme; Ultra yerel kontrast ekler"
   },
   "walls": {
     "off": "Kapalı",
@@ -343,5 +356,7 @@
     "fast": "Hızlı (tek tık)",
     "classic": "Klasik (çift tık)",
     "mixed": "Birlikler tek tık, binalar çift tık"
-  }
+  },
+  "muteInBackground": "Oyun arka plandayken sesi kapat",
+  "hallNotices": "Oyuncular çevrimiçi olunca sor"
 }

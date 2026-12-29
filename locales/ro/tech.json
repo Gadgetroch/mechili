@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Mitralie",
     "description": "Aruncă 20 de pietre mici în loc de o ghiulea mare: puternică împotriva trupelor, slabă împotriva zidurilor și clădirilor."
+  },
+  "broodBurst": {
+    "name": "Explozia puietului"
+  },
+  "burrow": {
+    "name": "Săpare",
+    "description": "Înaintează săpând pe sub pământ — și pe sub ziduri, nu pe sub apă — și acolo primește cu 50% mai puține daune. Iese la suprafață ca să lupte."
+  },
+  "rollingWard": {
+    "name": "Scut mobil",
+    "description": "O cupolă de protecție călătorește deasupra lui. Loviturile și vrăjile din afară sunt absorbite de cele 1500 de puncte ale cupolei până se sparge; în fiecare bătălie e din nou întreagă."
   }
 }

@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Fucina",
-    "description": "Produce gratis una runa base a tua scelta a ogni round. Fino a {{slots}} slot, una runa ciascuno; il primo è tuo dall’inizio, gli altri costano {{costs}}."
+    "description": "Produce gratis una runa base a tua scelta a ogni round. Fino a {{slots}} slot, una runa ciascuno; il primo è tuo dall’inizio, gli altri costano {{costs}}. Si può potenziare fino al livello {{maxLevel}}, e ogni slot crea allora rune più forti: {{step}}, {{step2}}, {{step3}} … per livello."
   }
 }

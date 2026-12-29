@@ -283,8 +283,8 @@
     "stuckHint": "strzały pozostawione w ziemi/ciele",
     "buildingDamage": "Uszkodzenia budynków",
     "buildingDamageHint": "dziury i zawalenie",
-    "resolution": "Rezolucja",
-    "resNative": "Natywna (100%)",
+    "resolution": "Maks. rozdzielczość",
+    "resNative": "Natywna",
     "uiSize": "Rozmiar interfejsu użytkownika",
     "uiNormal": "100% (normalnie)",
     "uiHint": "tylko menu i HUD",
@@ -298,7 +298,20 @@
     "bloom": "Poświata",
     "bloomHint": "blask ognia i magii · bitwa",
     "vignette": "Winieta",
-    "vignetteHint": "ciemniejsze brzegi w bitwie"
+    "vignetteHint": "ciemniejsze brzegi w bitwie",
+    "presetLabel": "Ustawienie wstępne",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Efekty interfejsu",
+    "uiEffectsHint": "monety, iskry i animacje w menu",
+    "battleMarks": "Ślady bitwy",
+    "battleMarksHint": "krew, wbite strzały i polegli",
+    "postFx": "Efekty końcowe",
+    "postFxHint": "poświata, winieta i wyostrzenie; Ultra dodaje lokalny kontrast"
   },
   "walls": {
     "off": "Wył.",
@@ -343,5 +356,7 @@
     "fast": "Szybko (jedno kliknięcie)",
     "classic": "Klasycznie (dwuklik)",
     "mixed": "Jednostki jednym kliknięciem, budynki podwójnym"
-  }
+  },
+  "muteInBackground": "Wycisz, gdy gra działa w tle",
+  "hallNotices": "Pytaj, gdy gracze są online"
 }

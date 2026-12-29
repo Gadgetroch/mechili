@@ -283,8 +283,8 @@
     "stuckHint": "흙 / 살에 남은 화살",
     "buildingDamage": "건물 손상",
     "buildingDamageHint": "구멍과 붕괴",
-    "resolution": "해상도",
-    "resNative": "네이티브 (100%)",
+    "resolution": "최대 해상도",
+    "resNative": "네이티브",
     "uiSize": "UI 크기",
     "uiNormal": "100% (보통)",
     "uiHint": "메뉴 & HUD만",
@@ -298,7 +298,20 @@
     "bloom": "블룸",
     "bloomHint": "불과 마법의 빛 · 전투",
     "vignette": "비네트",
-    "vignetteHint": "전투 중 가장자리 어둡게"
+    "vignetteHint": "전투 중 가장자리 어둡게",
+    "presetLabel": "프리셋",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "UI 효과",
+    "uiEffectsHint": "메뉴의 동전, 불꽃, 애니메이션",
+    "battleMarks": "전투 흔적",
+    "battleMarksHint": "피, 꽂힌 화살, 쓰러진 병사",
+    "postFx": "후처리 효과",
+    "postFxHint": "광채, 비네트, 선명화. 울트라는 국소 대비 추가"
   },
   "walls": {
     "off": "끄기",
@@ -343,5 +356,7 @@
     "fast": "빠르게 (한 번 클릭)",
     "classic": "클래식 (더블 클릭)",
     "mixed": "유닛은 한 번 클릭, 건물은 더블 클릭"
-  }
+  },
+  "muteInBackground": "게임이 백그라운드일 때 음소거",
+  "hallNotices": "플레이어가 접속하면 묻기"
 }

@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Kovácsműhely",
-    "description": "Minden körben ingyen készít egy választott alaprúnát. Legfeljebb {{slots}} hely, mindegyiken egy rúna; az első kezdettől a tiéd, a többi ára {{costs}}."
+    "description": "Minden körben ingyen készít egy választott alaprúnát. Legfeljebb {{slots}} hely, mindegyiken egy rúna; az első kezdettől a tiéd, a többi ára {{costs}}. {{maxLevel}}. szintig fejleszthető, és ekkor minden hely erősebb rúnákat készít: {{step}}, {{step2}}, {{step3}} … szintenként."
   }
 }

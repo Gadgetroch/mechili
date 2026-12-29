@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Đạn chùm",
     "description": "Ném 20 viên đá nhỏ thay vì một khối cầu lớn: mạnh trước quân lính, yếu trước tường thành và công trình."
+  },
+  "broodBurst": {
+    "name": "Bùng nổ ổ con"
+  },
+  "burrow": {
+    "name": "Đào hầm",
+    "description": "Đào tiến lên dưới lòng đất — cả dưới tường, không dưới nước — và ở đó chịu ít hơn 50% sát thương. Trồi lên để chiến đấu."
+  },
+  "rollingWard": {
+    "name": "Khiên di động",
+    "description": "Một mái vòm bảo vệ đi theo phía trên nó. Đạn và phép từ bên ngoài bị 1500 điểm của mái vòm hấp thụ cho đến khi vỡ; mỗi trận nó lại nguyên vẹn."
   }
 }

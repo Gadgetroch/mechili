@@ -283,8 +283,8 @@
     "stuckHint": "porban / húsban hagyott nyilak",
     "buildingDamage": "Épületkárok",
     "buildingDamageHint": "lyukak és összeomlás",
-    "resolution": "Felbontás",
-    "resNative": "Natív (100%)",
+    "resolution": "Max. felbontás",
+    "resNative": "Natív",
     "uiSize": "Felhasználói felület mérete",
     "uiNormal": "100% (normál)",
     "uiHint": "Csak menük és HUD",
@@ -298,7 +298,20 @@
     "bloom": "Ragyogás",
     "bloomHint": "tűz és mágia fénye · csata",
     "vignette": "Vignetta",
-    "vignetteHint": "sötétebb szélek csatában"
+    "vignetteHint": "sötétebb szélek csatában",
+    "presetLabel": "Előbeállítás",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Felületi effektek",
+    "uiEffectsHint": "érmék, szikrák és animációk a menükben",
+    "battleMarks": "Csatanyomok",
+    "battleMarksHint": "vér, beállt nyilak és az elesettek",
+    "postFx": "Utóeffektek",
+    "postFxHint": "ragyogás, vignetta és élesítés; az Ultra helyi kontrasztot is ad"
   },
   "walls": {
     "off": "Ki",
@@ -343,5 +356,7 @@
     "fast": "Gyors (egy kattintás)",
     "classic": "Klasszikus (dupla kattintás)",
     "mixed": "Egységek egy, épületek dupla kattintással"
-  }
+  },
+  "muteInBackground": "Némítás, ha a játék a háttérben van",
+  "hallNotices": "Kérdezzen, ha játékosok jönnek online"
 }

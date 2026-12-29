@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Kardæsk",
     "description": "Kaster 20 små sten i stedet for én stor kugle: stærk mod tropper, svag mod mure og bygninger."
+  },
+  "broodBurst": {
+    "name": "Yngelbrist"
+  },
+  "burrow": {
+    "name": "Grav",
+    "description": "Graver sig frem under jorden — også under mure, ikke under vand — og tager der 50 % mindre skade. Kommer op for at kæmpe."
+  },
+  "rollingWard": {
+    "name": "Kørende skjold",
+    "description": "En skjoldkuppel kører med over den. Skud og trylleformularer udefra opsuges af kuplens 1500 point, til den brister; den er hel igen i hver kamp."
   }
 }

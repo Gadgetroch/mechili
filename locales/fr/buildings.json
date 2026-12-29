@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Forge",
-    "description": "Fabrique gratuitement une rune de base de votre choix à chaque manche. Jusqu’à {{slots}} emplacements d’une rune ; le premier est à vous dès le début, les autres coûtent {{costs}}."
+    "description": "Fabrique gratuitement une rune de base de votre choix à chaque manche. Jusqu’à {{slots}} emplacements d’une rune ; le premier est à vous dès le début, les autres coûtent {{costs}}. Elle s'améliore jusqu'au niveau {{maxLevel}}, et chaque emplacement fabrique alors des runes plus fortes : {{step}}, {{step2}}, {{step3}} … par niveau."
   }
 }

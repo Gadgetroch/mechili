@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Smi",
-    "description": "Lager gratis en valgfri basisrune hver runde. Opptil {{slots}} plasser med én rune hver; den første er din fra starten, de andre koster {{costs}}."
+    "description": "Lager gratis en valgfri basisrune hver runde. Opptil {{slots}} plasser med én rune hver; den første er din fra starten, de andre koster {{costs}}. Den kan oppgraderes opp til nivå {{maxLevel}}, og hver plass lager da sterkere runer: {{step}}, {{step2}}, {{step3}} … per nivå."
   }
 }

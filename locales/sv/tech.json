@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Kartesch",
     "description": "Kastar 20 små stenar i stället för ett stort klot: stark mot trupper, svag mot murar och byggnader."
+  },
+  "broodBurst": {
+    "name": "Yngelutbrott"
+  },
+  "burrow": {
+    "name": "Gräv",
+    "description": "Gräver sig fram under marken — även under murar, inte under vatten — och tar där 50 % mindre skada. Kommer upp för att strida."
+  },
+  "rollingWard": {
+    "name": "Rullande sköld",
+    "description": "En sköldkupol åker med över den. Skott och besvärjelser utifrån fångas av kupolens 1500 poäng tills den brister; den är hel igen i varje strid."
   }
 }

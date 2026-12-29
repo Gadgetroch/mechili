@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Kardesk",
     "description": "Kaster 20 små steiner i stedet for én stor kule: sterk mot tropper, svak mot murer og bygninger."
+  },
+  "broodBurst": {
+    "name": "Yngelbrist"
+  },
+  "burrow": {
+    "name": "Grav",
+    "description": "Graver seg fram under jorden — også under murer, ikke under vann — og tar der 50 % mindre skade. Kommer opp for å kjempe."
+  },
+  "rollingWard": {
+    "name": "Rullende skjold",
+    "description": "En skjoldkuppel følger med over den. Skudd og trylleformler utenfra fanges av kuppelens 1500 poeng til den brister; den er hel igjen i hver kamp."
   }
 }

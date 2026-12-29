@@ -283,8 +283,8 @@
     "stuckHint": "mũi tên găm vào đất/thịt",
     "buildingDamage": "Hư hại công trình",
     "buildingDamageHint": "lỗ thủng & sụp đổ",
-    "resolution": "Nghị quyết",
-    "resNative": "Gốc (100%)",
+    "resolution": "Độ phân giải tối đa",
+    "resNative": "Gốc",
     "uiSize": "Kích thước giao diện người dùng",
     "uiNormal": "100% (bình thường)",
     "uiHint": "menu & HUD",
@@ -298,7 +298,20 @@
     "bloom": "Phát sáng",
     "bloomHint": "ánh sáng của lửa và phép thuật · trận đánh",
     "vignette": "Làm tối viền",
-    "vignetteHint": "viền tối hơn khi giao tranh"
+    "vignetteHint": "viền tối hơn khi giao tranh",
+    "presetLabel": "Cài đặt sẵn",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Hiệu ứng giao diện",
+    "uiEffectsHint": "đồng xu, tia lửa và hoạt ảnh trong menu",
+    "battleMarks": "Dấu vết trận đánh",
+    "battleMarksHint": "máu, mũi tên cắm và người ngã xuống",
+    "postFx": "Hiệu ứng hậu kỳ",
+    "postFxHint": "phát sáng, viền tối và làm nét; Ultra thêm tương phản cục bộ"
   },
   "walls": {
     "off": "Tắt",
@@ -343,5 +356,7 @@
     "fast": "Nhanh (một cú nhấp)",
     "classic": "Cổ điển (nhấp đúp)",
     "mixed": "Đơn vị nhấp một lần, công trình nhấp đúp"
-  }
+  },
+  "muteInBackground": "Tắt tiếng khi trò chơi chạy nền",
+  "hallNotices": "Hỏi khi người chơi trực tuyến"
 }

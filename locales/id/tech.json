@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Peluru Sebar",
     "description": "Melempar 20 batu kecil alih-alih satu bola besar: kuat melawan pasukan, lemah melawan tembok dan bangunan."
+  },
+  "broodBurst": {
+    "name": "Ledakan anakan"
+  },
+  "burrow": {
+    "name": "Menggali",
+    "description": "Menggali maju di bawah tanah — juga di bawah tembok, tidak di bawah air — dan di sana menerima 50% lebih sedikit kerusakan. Muncul untuk bertarung."
+  },
+  "rollingWard": {
+    "name": "Perisai berjalan",
+    "description": "Kubah pelindung ikut bergerak di atasnya. Tembakan dan mantra dari luar diserap oleh 1500 poin kubah sampai pecah; setiap pertempuran kubah utuh kembali."
   }
 }

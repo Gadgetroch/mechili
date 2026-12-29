@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Smedja",
-    "description": "Tillverkar gratis en valfri basruna varje runda. Upp till {{slots}} platser med en runa var; den första är din från början, de andra kostar {{costs}}."
+    "description": "Tillverkar gratis en valfri basruna varje runda. Upp till {{slots}} platser med en runa var; den första är din från början, de andra kostar {{costs}}. Den kan uppgraderas upp till nivå {{maxLevel}}, och varje plats gör då starkare runor: {{step}}, {{step2}}, {{step3}} … per nivå."
   }
 }

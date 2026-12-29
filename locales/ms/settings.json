@@ -283,8 +283,8 @@
     "stuckHint": "anak panah yang tertinggal di dalam tanah / daging",
     "buildingDamage": "Kerosakan bangunan",
     "buildingDamageHint": "lubang & runtuhan",
-    "resolution": "Resolusi",
-    "resNative": "Asli (100%)",
+    "resolution": "Resolusi maks.",
+    "resNative": "Asli",
     "uiSize": "Saiz UI",
     "uiNormal": "100% (biasa)",
     "uiHint": "menu & HUD sahaja",
@@ -298,7 +298,20 @@
     "bloom": "Bloom",
     "bloomHint": "cahaya api & sihir · pertempuran",
     "vignette": "Vinyet",
-    "vignetteHint": "tepi lebih gelap semasa bertempur"
+    "vignetteHint": "tepi lebih gelap semasa bertempur",
+    "presetLabel": "Preset",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Kesan antara muka",
+    "uiEffectsHint": "syiling, percikan dan animasi dalam menu",
+    "battleMarks": "Kesan pertempuran",
+    "battleMarksHint": "darah, anak panah yang tertancap dan yang gugur",
+    "postFx": "Kesan pasca",
+    "postFxHint": "cahaya, vinyet dan penajaman; Ultra menambah kontras setempat"
   },
   "walls": {
     "off": "Mati",
@@ -343,5 +356,7 @@
     "fast": "Pantas (satu klik)",
     "classic": "Klasik (klik dua kali)",
     "mixed": "Unit satu klik, bangunan dwiklik"
-  }
+  },
+  "muteInBackground": "Senyapkan apabila permainan di latar belakang",
+  "hallNotices": "Tanya apabila pemain dalam talian"
 }

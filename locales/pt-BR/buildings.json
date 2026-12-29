@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Forja",
-    "description": "Produz de graça uma runa básica à sua escolha a cada rodada. Até {{slots}} espaços, uma runa em cada; o primeiro é seu desde o início, os outros custam {{costs}}."
+    "description": "Produz de graça uma runa básica à sua escolha a cada rodada. Até {{slots}} espaços, uma runa em cada; o primeiro é seu desde o início, os outros custam {{costs}}. Pode ser melhorada até o nível {{maxLevel}}, e cada espaço produz então runas mais fortes: {{step}}, {{step2}}, {{step3}} … por nível."
   }
 }

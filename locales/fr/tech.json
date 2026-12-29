@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Mitraille",
     "description": "Lance 20 petites pierres au lieu d'un gros boulet : fort contre les troupes, faible contre les murs et les bâtiments."
+  },
+  "broodBurst": {
+    "name": "Éclosion de couvée"
+  },
+  "burrow": {
+    "name": "Fouissage",
+    "description": "Avance en creusant sous terre — sous les murs aussi, pas sous l'eau — et y subit 50 % de dégâts en moins. Remonte pour combattre."
+  },
+  "rollingWard": {
+    "name": "Bouclier roulant",
+    "description": "Un dôme protecteur l'accompagne. Les tirs et sorts venus de l'extérieur sont absorbés par les 1500 points du dôme jusqu'à ce qu'il cède ; il est de nouveau entier à chaque bataille."
   }
 }

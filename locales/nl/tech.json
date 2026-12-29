@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Schroot",
     "description": "Werpt 20 kleine stenen in plaats van één grote bol: sterk tegen troepen, zwak tegen muren en gebouwen."
+  },
+  "broodBurst": {
+    "name": "Broedbarst"
+  },
+  "burrow": {
+    "name": "Graven",
+    "description": "Graaft zich onder de grond vooruit — ook onder muren door, niet onder water — en krijgt daar 50% minder schade. Komt boven om te vechten."
+  },
+  "rollingWard": {
+    "name": "Rijdend schild",
+    "description": "Een schildkoepel rijdt erboven mee. Schoten en spreuken van buitenaf vangt de koepel op met 1500 punten tot hij breekt; elke strijd is hij weer heel."
   }
 }

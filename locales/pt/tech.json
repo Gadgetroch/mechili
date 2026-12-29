@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Metralha",
     "description": "Lança 20 pedras pequenas em vez de uma grande bola: forte contra tropas, fraca contra muralhas e edifícios."
+  },
+  "broodBurst": {
+    "name": "Explosão da ninhada"
+  },
+  "burrow": {
+    "name": "Escavar",
+    "description": "Avança a escavar debaixo da terra — também sob muralhas, não sob a água — e aí sofre menos 50% de dano. Sobe para combater."
+  },
+  "rollingWard": {
+    "name": "Escudo móvel",
+    "description": "Uma cúpula protetora viaja sobre ele. Disparos e feitiços vindos de fora são absorvidos pelos 1500 pontos da cúpula até ela se partir; em cada batalha está de novo inteira."
   }
 }

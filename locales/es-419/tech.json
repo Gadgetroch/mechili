@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Metralla",
     "description": "Lanza 20 piedras pequeñas en lugar de una gran bola: fuerte contra tropas, débil contra muros y edificios."
+  },
+  "broodBurst": {
+    "name": "Estallido de cría"
+  },
+  "burrow": {
+    "name": "Excavar",
+    "description": "Avanza excavando bajo tierra —también bajo muros, no bajo el agua— y allí recibe un 50 % menos de daño. Sale para luchar."
+  },
+  "rollingWard": {
+    "name": "Escudo rodante",
+    "description": "Una cúpula protectora viaja sobre él. Los disparos y hechizos desde fuera los absorben los 1500 puntos de la cúpula hasta que se rompe; vuelve a estar entera en cada batalla."
   }
 }

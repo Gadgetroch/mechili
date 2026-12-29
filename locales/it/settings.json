@@ -283,8 +283,8 @@
     "stuckHint": "frecce lasciate nella terra/carne",
     "buildingDamage": "Danni agli edifici",
     "buildingDamageHint": "buchi e crollo",
-    "resolution": "Risoluzione",
-    "resNative": "Nativo (100%)",
+    "resolution": "Risoluzione max",
+    "resNative": "Nativo",
     "uiSize": "dimensione dell'interfaccia utente",
     "uiNormal": "100% (normale)",
     "uiHint": "Solo menu e HUD",
@@ -298,7 +298,20 @@
     "bloom": "Bagliore",
     "bloomHint": "bagliore di fuoco e magia · battaglia",
     "vignette": "Vignettatura",
-    "vignetteHint": "bordi più scuri in battaglia"
+    "vignetteHint": "bordi più scuri in battaglia",
+    "presetLabel": "Preimpostazione",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Effetti interfaccia",
+    "uiEffectsHint": "monete, scintille e animazioni nei menu",
+    "battleMarks": "Segni di battaglia",
+    "battleMarksHint": "sangue, frecce conficcate e caduti",
+    "postFx": "Post-effetti",
+    "postFxHint": "bagliore, vignettatura e nitidezza; Ultra aggiunge contrasto locale"
   },
   "walls": {
     "off": "Disattivate",
@@ -343,5 +356,7 @@
     "fast": "Veloce (un clic)",
     "classic": "Classico (doppio clic)",
     "mixed": "Unità con un clic, edifici con doppio clic"
-  }
+  },
+  "muteInBackground": "Silenzia quando il gioco è in background",
+  "hallNotices": "Chiedi quando i giocatori si connettono"
 }

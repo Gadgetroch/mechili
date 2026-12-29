@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Forja",
-    "description": "Face gratuit o rună de bază la alegere în fiecare rundă. Până la {{slots}} locuri, câte o rună fiecare; primul este al tău de la început, celelalte costă {{costs}}."
+    "description": "Face gratuit o rună de bază la alegere în fiecare rundă. Până la {{slots}} locuri, câte o rună fiecare; primul este al tău de la început, celelalte costă {{costs}}. Poate fi îmbunătățită până la nivelul {{maxLevel}}, iar fiecare loc face atunci rune mai puternice: {{step}}, {{step2}}, {{step3}} … pe nivel."
   }
 }

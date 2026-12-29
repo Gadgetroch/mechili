@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Mitraglia",
     "description": "Lancia 20 piccole pietre invece di una grande palla: forte contro le truppe, debole contro mura ed edifici."
+  },
+  "broodBurst": {
+    "name": "Esplosione di covata"
+  },
+  "burrow": {
+    "name": "Scavare",
+    "description": "Avanza scavando sottoterra — anche sotto le mura, non sott'acqua — e lì subisce il 50% di danni in meno. Riemerge per combattere."
+  },
+  "rollingWard": {
+    "name": "Scudo mobile",
+    "description": "Una cupola protettiva viaggia sopra di lui. Colpi e incantesimi dall'esterno vengono assorbiti dai 1500 punti della cupola finché non si rompe; a ogni battaglia è di nuovo integra."
   }
 }

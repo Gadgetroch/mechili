@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Kovárna",
-    "description": "Každé kolo zdarma vyrobí základní runu podle výběru. Až {{slots}} místa, každé na jednu runu; první je vaše od začátku, ostatní stojí {{costs}}."
+    "description": "Každé kolo zdarma vyrobí základní runu podle výběru. Až {{slots}} místa, každé na jednu runu; první je vaše od začátku, ostatní stojí {{costs}}. Lze ji vylepšit až na úroveň {{maxLevel}} a každé místo pak vyrábí silnější runy: {{step}}, {{step2}}, {{step3}} … za úroveň."
   }
 }

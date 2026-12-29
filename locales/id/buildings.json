@@ -57,6 +57,6 @@
   },
   "rune_works": {
     "name": "Tempat tempa",
-    "description": "Membuat satu rune dasar pilihanmu setiap ronde, gratis. Hingga {{slots}} slot, satu rune per slot; yang pertama milikmu sejak awal, sisanya seharga {{costs}}."
+    "description": "Membuat satu rune dasar pilihanmu setiap ronde, gratis. Hingga {{slots}} slot, satu rune per slot; yang pertama milikmu sejak awal, sisanya seharga {{costs}}. Bisa ditingkatkan sampai level {{maxLevel}}, dan setiap slot lalu membuat rune yang lebih kuat: {{step}}, {{step2}}, {{step3}} … per level."
   }
 }

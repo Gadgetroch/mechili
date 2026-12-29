@@ -283,8 +283,8 @@
     "stuckHint": "flechas dejadas en la tierra / carne",
     "buildingDamage": "Daños en edificios",
     "buildingDamageHint": "agujeros y derrumbe",
-    "resolution": "Resolución",
-    "resNative": "Nativo (100%)",
+    "resolution": "Resolución máx.",
+    "resNative": "Nativo",
     "uiSize": "Tamaño de la interfaz de usuario",
     "uiNormal": "100% (normal)",
     "uiHint": "Menús y HUD solamente",
@@ -298,7 +298,20 @@
     "bloom": "Resplandor",
     "bloomHint": "brillo del fuego y la magia · batalla",
     "vignette": "Viñeta",
-    "vignetteHint": "bordes más oscuros en batalla"
+    "vignetteHint": "bordes más oscuros en batalla",
+    "presetLabel": "Preajuste",
+    "resMax4k": "4K (2160p)",
+    "resMax1440": "1440p",
+    "resMaxFullHd": "Full HD (1080p)",
+    "resMax900": "900p",
+    "resMax720": "720p",
+    "resMax540": "540p",
+    "uiEffects": "Efectos de interfaz",
+    "uiEffectsHint": "monedas, chispas y animaciones en los menús",
+    "battleMarks": "Marcas de batalla",
+    "battleMarksHint": "sangre, flechas clavadas y caídos",
+    "postFx": "Posefectos",
+    "postFxHint": "resplandor, viñeta y nitidez; Ultra añade contraste local"
   },
   "walls": {
     "off": "Desactivadas",
@@ -343,5 +356,7 @@
     "fast": "Rápido (un clic)",
     "classic": "Clásico (doble clic)",
     "mixed": "Unidades con un clic, edificios con doble clic"
-  }
+  },
+  "muteInBackground": "Silenciar cuando el juego está en segundo plano",
+  "hallNotices": "Preguntar cuando los jugadores se conecten"
 }

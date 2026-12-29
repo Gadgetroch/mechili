@@ -183,5 +183,16 @@
   "grapeshot": {
     "name": "Kartács",
     "description": "Egy nagy golyó helyett 20 kis követ hajít: erős a csapatok ellen, gyenge a falak és épületek ellen."
+  },
+  "broodBurst": {
+    "name": "Fiókarobbanás"
+  },
+  "burrow": {
+    "name": "Beásás",
+    "description": "A föld alatt ásva halad előre — falak alatt is, víz alatt nem —, és ott 50%-kal kevesebb sebzést szenved. Harchoz a felszínre jön."
+  },
+  "rollingWard": {
+    "name": "Guruló pajzs",
+    "description": "Védőkupola utazik felette. A kívülről jövő lövéseket és varázslatokat a kupola 1500 pontja nyeli el, amíg meg nem törik; minden csatában újra ép."
   }
 }
