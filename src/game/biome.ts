@@ -122,6 +122,12 @@ export function biomeLook(biome: Biome | undefined): BiomeLook {
     return biome ? LOOKS[biome] : VALLEY;
 }
 
+/** what the board's own ground takes from the biome */
+export function biomeGround(biome: Biome | undefined): { tint: BiomeLook['groundTint']; soil: BiomeSoil | null; pools: boolean } {
+    const look = biomeLook(biome);
+    return { tint: look.groundTint, soil: look.soil, pools: look.boardPools };
+}
+
 /**
  * The distance past the board the outer profile is read at: in a pass the walls
  * rise sooner on the two long sides and much later beyond both ends.

@@ -128,6 +128,7 @@ import {
     type SpecialityId,
     type StartCard,
 } from './cards';
+import { biomeGround } from './biome';
 import { iconCursorCss } from '../ui/iconAtlas';
 import { clearAllHoverTips } from '../ui/hoverTips';
 import { roundCardAlgorithmById } from './roundCardAlgorithms';
@@ -2291,6 +2292,7 @@ export class Game {
         this.blobShadows = new BlobShadows(this.scene);
         skipEmptyDraws(this.renderer);
         bakeSlopeNoise(this.renderer);
+        this.map.setBiomeGround(biomeGround(this.landscape ? undefined : settings.biome));
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
         // the match seed shapes the mountains too (same on every peer, and in the replay)
@@ -4156,6 +4158,7 @@ export class Game {
         this.map.disposeGroundTextures();
         // the tiled ground / scenery photo textures of the old settings (other anisotropy → other GPU copies)
         releaseWorldTextures();
+        this.map.setBiomeGround(biomeGround(editing ?? this.landscape ? undefined : this.settings.biome));
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
         const gridVisible = this.gridOverlay.visible;
