@@ -22,6 +22,7 @@ import { firePatchTexture } from './firePatchTexture';
 import { FROST_SUN_GLSL, frostSunUniform } from './frostSun';
 import { TerrainGrid } from './terrainGrid';
 import { DEFAULT_TERRAIN_SHAPE, ISLANDS, isSeaShape, type TerrainShape } from './terrainShapes';
+import { SLOPE_GROUND_FNS_BAKED, slopeNoiseUniform } from './slopeNoiseTexture';
 import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, WEAR_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, LAWN_SNOW_COLOR_GLSL, SLOPE_ROCK_NORMAL, SLOPE_ROCK_NORMAL_APPLY_GLSL, texRGBWhere, GRASS_VARIANTS, GRASS_VARIANTS_MAP_FRAGMENT_GLSL, grassVariantsGlsl, SLOPE_GROUND_FNS, groundZonesGlsl, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL } from './groundQuality';
 import {
     grassAlbedoUrl,
@@ -2520,6 +2521,9 @@ void main() {`,
                 slopeRock && slopeRockNormal && renderer.capabilities.maxTextures > 16
                     ? slopeRockNormal
                     : null;
+            // one texture more: only where the GPU has units to spare
+            const bakedNoise = slopeNoiseUniform.value !== null && renderer.capabilities.maxTextures > 16;
+            if (bakedNoise) shader.uniforms.uSlopeNoise = slopeNoiseUniform;
             shader.uniforms.uMacro = { value: macro };
             shader.uniforms.uMacroBase = { value: new Color(THEME.terrain.base) };
             shader.uniforms.uMacroStrength = { value: detail ? profile.macroStrength : 1 };
@@ -2650,7 +2654,7 @@ void main() {`,
                 (earthOwn ? 'uniform sampler2D uSlopeEarth;\n' : '') +
                 (slopeRock ? 'uniform sampler2D uSlopeRock;\n' : '') +
                 (rockNormalTex ? 'uniform sampler2D uSlopeRockNormal;\n' : '') +
-                SLOPE_GROUND_FNS;
+                (bakedNoise ? SLOPE_GROUND_FNS_BAKED : SLOPE_GROUND_FNS);
             // Ground types — lush / straw zones, stony and mossy patches, dry crests —
             // ahead of the slope layers, which then work on top of them
             if (detail && !off.has('zones')) {
@@ -2840,7 +2844,7 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
             shader.fragmentShader = frag;
         };
         material.customProgramCacheKey = () =>
-            `ground-hazard-v99${richHazards ? '-dyn' : ''}${sea ? '-sea' : ''}${sand && sandMask ? '-wear-rgb' : ''}${bloodTintMask ? '-gore' : ''}${baseSandMask ? '-base' : ''}${photo ? '-pginner' : ''}${useCloseTile ? '-closey' : ''}${hex ? '-hex2' : ''}${variants ? `-gv${JSON.stringify(GRASS_VARIANTS).replace(/[^0-9.]/g, '')}` : ''}-gs${
+            `ground-hazard-v100${slopeNoiseUniform.value ? '-bn' : ''}${richHazards ? '-dyn' : ''}${sea ? '-sea' : ''}${sand && sandMask ? '-wear-rgb' : ''}${bloodTintMask ? '-gore' : ''}${baseSandMask ? '-base' : ''}${photo ? '-pginner' : ''}${useCloseTile ? '-closey' : ''}${hex ? '-hex2' : ''}${variants ? `-gv${JSON.stringify(GRASS_VARIANTS).replace(/[^0-9.]/g, '')}` : ''}-gs${
                 WEAR_BLEND.grassStampShow.toFixed(2)
             }-${useDetail ? groundDetailCacheKey(profile) : 'plain'}-fcg-slope${slopeEarth ? (earthOwn ? 'e' : 'es') : ''}${slopeRock ? 'r2' : ''}${slopeRock && slopeRockNormal ? `n${SLOPE_ROCK_NORMAL}` : ''}${detail ? '-zones7' : ''}${off.size ? `-bench-${[...off].sort().join('.')}` : ''}`;
     }

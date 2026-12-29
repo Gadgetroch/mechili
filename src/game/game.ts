@@ -162,6 +162,7 @@ import { TowerDebuffFx } from './towerDebuffFx';
 import { itemSlotLimit } from './items';
 import { fusedRuneId, nextLevelId, parseElementalId, RUNE_MAX_LEVEL } from './runeMix';
 import { BASE_ANCHORS, BattleMap, CELL, fireLiveUniform, type GroundBenchFeature, groundHeightAt, mulberry32, registerOuterHeight, simGroundSupportAt, worldHeightAt } from './map';
+import { bakeSlopeNoise } from './slopeNoiseTexture';
 import { OilVisuals } from './oilVisuals';
 import { inputMode, noteGamepadActivity, onInputModeChange, touchFirstDevice } from './inputCapabilities';
 import {
@@ -2274,6 +2275,7 @@ export class Game {
         this.sun = sun;
         this.hemi = hemi;
         this.blobShadows = new BlobShadows(this.scene);
+        bakeSlopeNoise(this.renderer);
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
         // the match seed shapes the mountains too (same on every peer, and in the replay)
