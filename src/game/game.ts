@@ -20,6 +20,7 @@ import {
     Vector3,
     WebGLRenderer,
     type Mesh,
+    type Group,
     type Object3D,
     type ShadowMapType,
     type Material,
@@ -143,7 +144,7 @@ import { GarrisonFx } from './garrisonFx';
 import { hasFlagNode, StrongholdFlags } from './strongholdFlags';
 import { StrongholdCommanders } from './strongholdCommander';
 import { HordeMarkers, type HordeMarkerSpot } from './hordeMarkers';
-import { takePrewarmedRenderer } from './gpuWarmup';
+import { compileFor, takePrewarmedRenderer } from './gpuWarmup';
 import { audio, playMatchMusic, setUnitTypes as setAudioUnitTypes } from './audio';
 import { saveScreenshot, videoRecorder } from './videoRecorder';
 import { saveReloadCamera, takeCameraHandOff, takeReloadCamera } from './reloadCamera';
@@ -153,7 +154,7 @@ import { ConversionFx } from './conversionFx';
 import { IceBlocks } from './iceBlocks';
 import { IceTrailFx } from './iceTrailFx';
 import { DragonFx } from './dragonFx';
-import { endBuildingBreakup, setBreakupDust, warmBuildingBreakup } from './buildingBreakup';
+import { endBuildingBreakup, setBreakupDust, warmBuildingBreakup, wrecksToWarm } from './buildingBreakup';
 import { endBuildingDamage } from './buildingDamage';
 import { buildingColorsOf, rubbleSourceAt, setRubbleSource, type RubbleSource } from './buildingColors';
 import { BuildingHazardFx } from './buildingHazardFx';
@@ -3499,7 +3500,7 @@ export class Game {
     private warmDetailedGround(): Promise<void> {
         return Promise.all([this.map.groundReady, this.scenery.meadowReady]).then(() => {
             if (this.disposed) return;
-            this.renderer.compile(this.scene, this.rig.camera);
+            void compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
             this.renderFrame();
         });
     }
@@ -3675,8 +3676,10 @@ export class Game {
      */
     private warmGpuPrograms(): void {
         this.primeForWarm();
-        this.renderer.compile(this.scene, this.rig.camera);
+        this.syncPostFx('battle');
+        void compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
         this.renderFrame();
+        this.syncPostFx();
         this.restoreAfterWarm();
     }
 
@@ -3699,7 +3702,7 @@ export class Game {
             this.blobShadows.sync([{ x: 0, z: 0, radius: 1 }]);
         }
         this.weather?.primeForCompile();
-
+        this.birds.primeForCompile();
     }
 
     /** undo {@link primeForWarm} and draw the real frame */
@@ -3749,12 +3752,30 @@ export class Game {
         if (this.disposed) return;
         report(0.35, 'shaders');
         this.primeForWarm();
-        await this.renderer.compileAsync(this.scene, this.rig.camera);
+        // what the first battle draws, drawn here once: its post passes and the wreckage of the buildings.
+        // Compiled at "End deployment" instead, they froze the game for a second or more.
+        this.syncPostFx('battle');
+        const wrecks: { wreck: Object3D; free: () => void }[] = [];
+        for (const root of this.buildingRoots()) {
+            for (const one of wrecksToWarm(root, this.renderer)) {
+                wrecks.push(one);
+                this.scene.add(one.wreck);
+                await new Promise<void>((r) => requestAnimationFrame(() => r()));
+                if (this.disposed) return;
+            }
+        }
+        await compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
         if (this.disposed) return;
         report(0.75, 'textures');
         await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
         if (this.disposed) return;
+        this.sun.shadow.needsUpdate = true;
         this.renderFrame();
+        for (const { wreck, free } of wrecks) {
+            wreck.removeFromParent();
+            free();
+        }
+        this.syncPostFx();
         this.restoreAfterWarm();
         report(1, 'done');
     }
@@ -4458,10 +4479,10 @@ export class Game {
 
     /** Vignette / bloom in combat; AO also in build so placement stays readable. The sharpening
      *  (it rides on the post effects' level: high sharpens, ultra adds local contrast) both. */
-    private syncPostFx(): void {
+    private syncPostFx(phase = this.phase): void {
         const p = prefs();
         const look = touchFirstDevice() ? 'off' : p.bloom;
-        if (this.phase === 'battle') {
+        if (phase === 'battle') {
             this.postFx.setEffects(p.vignette, p.bloom, p.ao, look);
             this.fireFx.setBloomComp(p.bloom);
             this.conversionFx.setBloomComp(p.bloom);
@@ -11879,6 +11900,23 @@ export class Game {
         });
     }
 
+    private buildingRoots(): Group[] {
+        return this.placement.allUnits().filter((u) => u.type.structure).flatMap((u) => u.members.map((m) => m.mesh));
+    }
+
+    private readonly warmedRoots = new WeakSet<Group>();
+    private warmNextIn = 0;
+
+    /** deployment: a building bought this round gets its wreckage ready now, one at a time, not all at the battle's start */
+    private warmNextBuilding(): void {
+        if (this.warmNextIn-- > 0) return;
+        this.warmNextIn = 15;
+        const root = this.buildingRoots().find((r) => !this.warmedRoots.has(r));
+        if (!root) return;
+        this.warmedRoots.add(root);
+        warmBuildingBreakup([root], this.renderer, this.rig.camera, this.scene, this.postFx.sceneTarget);
+    }
+
     /** Everything is revealed and the sim takes over; the player can only watch. */
     private startBattlePhase(): void {
         // last round's collapse rings are done being watched; a stale wave would
@@ -11887,10 +11925,9 @@ export class Game {
         this.collapseFx.clear();
         this.buildingHazardFx.mend();
         if (!this.hydrating) {
-            const keeps = this.placement.allUnits().filter((u) => u.type.structure).flatMap((u) => u.members.map((m) => m.mesh));
             // (their colours too: read off the models once)
             for (const u of this.placement.allUnits()) if (u.type.structure && u.members[0]) buildingColorsOf(u.shownModelId, u.members[0].mesh);
-            warmBuildingBreakup(keeps, this.renderer, this.rig.camera, this.scene);
+            warmBuildingBreakup(this.buildingRoots(), this.renderer, this.rig.camera, this.scene, this.postFx.sceneTarget);
         }
         this.collapseEndedRound = false;
         this.clashDone = false;
@@ -13641,7 +13678,10 @@ export class Game {
         if (this.disposed) return;
         // not before the match-start warm-up is done (see warmUpForMatchStart)
         if (!this.warmedUp) return;
-        if (this.phase === 'build') this.syncMoats(true);
+        if (this.phase === 'build') {
+            this.syncMoats(true);
+            this.warmNextBuilding();
+        }
         {
             const keep = this.phase === 'build' && this.hud.moatHovered ? this.placement.selectedUnit : null;
             this.placement.showMoatPreview(keep && this.moatOffer(keep)?.built === false ? keep : null);

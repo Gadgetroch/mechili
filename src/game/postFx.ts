@@ -58,7 +58,8 @@ void main() {
  */
 class SmoothScenePass extends RenderPass {
     readonly target: WebGLRenderTarget;
-    private readonly copy = new FullScreenQuad(
+    // one for all: thrown away with the pass at every change of phase, its shader was compiled anew each time
+    private static readonly copy = new FullScreenQuad(
         new ShaderMaterial({ vertexShader: CopyShader.vertexShader, fragmentShader: FINITE_COPY, uniforms: { tDiffuse: { value: null } }, depthTest: false, depthWrite: false }),
     );
 
@@ -66,7 +67,6 @@ class SmoothScenePass extends RenderPass {
         super(scene, camera);
         this.target = new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: AA_SAMPLES, depthTexture: new DepthTexture(width, height) });
         this.target.texture.name = 'PostFx.scene';
-        (this.copy.material as ShaderMaterial).uniforms.tDiffuse!.value = this.target.texture;
     }
 
     override setSize(width: number, height: number): void {
@@ -76,13 +76,12 @@ class SmoothScenePass extends RenderPass {
     override render(renderer: WebGLRenderer, writeBuffer: WebGLRenderTarget, readBuffer: WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
         super.render(renderer, writeBuffer, this.target, deltaTime, maskActive);
         renderer.setRenderTarget(readBuffer);
-        this.copy.render(renderer);
+        (SmoothScenePass.copy.material as ShaderMaterial).uniforms.tDiffuse!.value = this.target.texture;
+        SmoothScenePass.copy.render(renderer);
     }
 
     override dispose(): void {
         this.target.dispose();
-        this.copy.material.dispose();
-        this.copy.dispose();
     }
 }
 
@@ -216,6 +215,11 @@ export class PostFx {
 
     get enabled(): boolean {
         return this.composer !== null;
+    }
+
+    /** what the scene itself is drawn into (null: straight onto the canvas) */
+    get sceneTarget(): WebGLRenderTarget | null {
+        return this.composer && (this.smoothPass?.target ?? this.composer.readBuffer);
     }
 
     setEffects(vignette: VignetteQuality, bloom: BloomQuality, ao: AoQuality, look: SharpenQuality = 'off'): void {
