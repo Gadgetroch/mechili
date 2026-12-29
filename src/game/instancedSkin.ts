@@ -1,3 +1,4 @@
+import { finishVariant, poseVariant, variantBones, type ClipVariant, type ClipVariants } from './clipVariants';
 import {
     AnimationMixer,
     DataTexture,
@@ -46,6 +47,9 @@ const BAKE_FPS = 30;
 /** short clips (a bat's 0.2 s wingbeat) bake denser: at least this many frames, at most 120 fps */
 const MIN_CLIP_FRAMES = 24;
 const MAX_BAKE_FPS = 120;
+/** the long, slow idle of a unit with variants bakes thinner: that pays for their rows (clipVariants.ts) */
+const LONG_IDLE_SECONDS = 8;
+const LONG_IDLE_FPS = 15;
 /** Seconds to cross-fade from the previous clip into the next. */
 const FADE_SECONDS = 0.2;
 /** Ground units drop from walk to idle only after standing this long. */
@@ -65,6 +69,8 @@ interface BakedClip {
     clip: AnimationClip;
     /** frames per authored second in the texture (BAKE_FPS, more for short clips) */
     fps: number;
+    /** first row of a second version of this clip, same frames and timing (clipVariants.ts) */
+    variantRow?: number;
 }
 
 export interface InstancedSkinData {
@@ -308,6 +314,8 @@ export function bakeInstancedSkin(
     clutchBones?: readonly string[],
     /** ModelSpec.shieldBone: blocked shafts stick in what this bone carries */
     shieldBone?: string,
+    /** a second attack / death made from the first (clipVariants.ts) */
+    variants?: ClipVariants,
 ): { geometry: BufferGeometry; material: MeshStandardMaterial; skin: InstancedSkinData } | null {
     let sm: SkinnedMesh | undefined;
     root.traverse((o) => {
@@ -318,7 +326,7 @@ export function bakeInstancedSkin(
     const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as MeshStandardMaterial;
     const bones = mesh.skeleton.bones.length;
 
-    const plan: { role: SkinRole; clip: AnimationClip; speed: number; frames: number }[] = [];
+    const plan: { role: SkinRole; clip: AnimationClip; speed: number; frames: number; variant?: { spec: ClipVariant; bones: Object3D[] } }[] = [];
     for (const role of ROLES) {
         const spec = anim[role];
         if (!spec) continue;
@@ -327,10 +335,13 @@ export function bakeInstancedSkin(
             console.warn(`[instancedSkin] no clip '${String(spec.clip)}' for ${role}`);
             continue;
         }
-        const fps = Math.min(MAX_BAKE_FPS, Math.max(BAKE_FPS, spec.bakeFps ?? 0, (MIN_CLIP_FRAMES - 1) / Math.max(clip.duration, 1e-3)));
-        plan.push({ role, clip, speed: spec.speed ?? 1, frames: Math.max(2, Math.round(clip.duration * fps) + 1) });
+        const least = variants && !variants.livelyIdle && role === 'idle' && clip.duration > LONG_IDLE_SECONDS ? LONG_IDLE_FPS : BAKE_FPS;
+        const fps = Math.min(MAX_BAKE_FPS, Math.max(least, spec.bakeFps ?? 0, (MIN_CLIP_FRAMES - 1) / Math.max(clip.duration, 1e-3)));
+        const variant = role === 'fire' || role === 'fireWalk' || role === 'death' ? variants?.[role] : undefined;
+        const turned = variant && variantBones(variant, clip, mesh.skeleton);
+        plan.push({ role, clip, speed: spec.speed ?? 1, frames: Math.max(2, Math.round(clip.duration * fps) + 1), variant: turned ? { spec: variant, bones: turned } : undefined });
     }
-    const rows = plan.reduce((n, p) => n + p.frames, 0);
+    const rows = plan.reduce((n, p) => n + p.frames * (p.variant ? 2 : 1), 0);
     const width = bones * 4;
     const data = new Float32Array(width * Math.max(rows, 1) * 4);
 
@@ -351,23 +362,43 @@ export function bakeInstancedSkin(
         bones,
         geometry: mesh.geometry,
     };
+    // the variants' rows are mirrored and set on the ground once the rest pose is known (below)
+    const finish: ((rest: Matrix4) => void)[] = [];
+    const bakePose = (at: number) => {
+        root.updateMatrixWorld(true);
+        pre.multiplyMatrices(rootInv, mesh.matrixWorld).multiply(mesh.bindMatrixInverse);
+        for (let b = 0; b < bones; b++) {
+            const bone = mesh.skeleton.bones[b]!;
+            m.multiplyMatrices(pre, bone.matrixWorld)
+                .multiply(mesh.skeleton.boneInverses[b]!)
+                .multiply(mesh.bindMatrix);
+            data.set(m.elements, (at * width + b * 4) * 4);
+        }
+    };
     let row = 0;
     for (const p of plan) {
         const action = mixer.clipAction(p.clip);
         action.play();
         action.paused = true;
+        const timeOf = (f: number) => Math.min((f / (p.frames - 1)) * p.clip.duration, p.clip.duration);
         for (let f = 0; f < p.frames; f++) {
-            action.time = Math.min((f / (p.frames - 1)) * p.clip.duration, p.clip.duration);
+            action.time = timeOf(f);
             mixer.update(0);
-            root.updateMatrixWorld(true);
-            pre.multiplyMatrices(rootInv, mesh.matrixWorld).multiply(mesh.bindMatrixInverse);
-            for (let b = 0; b < bones; b++) {
-                const bone = mesh.skeleton.bones[b]!;
-                m.multiplyMatrices(pre, bone.matrixWorld)
-                    .multiply(mesh.skeleton.boneInverses[b]!)
-                    .multiply(mesh.bindMatrix);
-                data.set(m.elements, ((row + f) * width + b * 4) * 4);
+            bakePose(row + f);
+        }
+        if (p.variant) {
+            const { spec, bones: turned } = p.variant;
+            const source = row * width * 4, at = (row + p.frames) * width * 4, size = p.frames * width * 4;
+            if (turned.length === 0) data.copyWithin(at, source, source + size);
+            for (let f = 0; turned.length > 0 && f < p.frames; f++) {
+                action.time = timeOf(f);
+                mixer.update(0);
+                root.updateMatrixWorld(true);
+                const putBack = poseVariant(root, turned, spec, timeOf(f));
+                bakePose(row + p.frames + f);
+                putBack();
             }
+            finish.push((rest) => finishVariant(data, at, source, width * 4, p.frames, p.clip.duration, spec, mesh, rest));
         }
         action.stop();
         out.clips[p.role] = {
@@ -378,8 +409,9 @@ export function bakeInstancedSkin(
             speed: p.speed,
             clip: p.clip,
             fps: (p.frames - 1) / Math.max(p.clip.duration, 1e-6),
+            variantRow: p.variant ? row + p.frames : undefined,
         };
-        row += p.frames;
+        row += p.frames * (p.variant ? 2 : 1);
     }
     mixer.stopAllAction();
     mixer.uncacheRoot(root);
@@ -389,6 +421,7 @@ export function bakeInstancedSkin(
     // the bind matrix or in the bones, so measure the whole chain
     pre.multiplyMatrices(rootInv, mesh.matrixWorld).multiply(mesh.bindMatrixInverse);
     m.multiplyMatrices(pre, mesh.skeleton.bones[0]!.matrixWorld).multiply(mesh.skeleton.boneInverses[0]!).multiply(mesh.bindMatrix);
+    for (const row of finish) row(m);
     out.rootPerModel = new Vector3().setFromMatrixColumn(m, 1).length();
     if (anim.walk?.stride) out.walkStride = anim.walk.stride * out.rootPerModel;
 
@@ -548,7 +581,7 @@ export function bakeInstancedSkin(
     texture.needsUpdate = true;
     out.texture = texture;
     console.info(
-        `[instancedSkin] baked ${plan.map((p) => `${p.role}=${p.clip.name}(${p.frames}f)`).join(' ')} · ${bones} bones · ${width}×${rows} texels`,
+        `[instancedSkin] baked ${plan.map((p) => `${p.role}=${p.clip.name}(${p.frames}f${p.variant ? ' ×2' : ''})`).join(' ')} · ${bones} bones · ${width}×${rows} texels`,
     );
     return { geometry: mesh.geometry, material, skin: out };
 }
@@ -795,6 +828,8 @@ interface ClipPlay {
     phase0: number;
     anchor: number;
     rate: number;
+    /** shows the clip's second version (BakedClip.variantRow) */
+    variant?: boolean;
 }
 
 interface SkinAnimState {
@@ -804,6 +839,8 @@ interface SkinAnimState {
     dying: boolean;
     /** per-mech offset so a pack doesn't beat in lockstep (0..1 of a loop) */
     seed: number;
+    /** one-shots played so far: with `seed`, picks between a clip and its variant */
+    shots: number;
     /** walk vs idle hysteresis */
     walking: boolean;
     /** a turret's yaw on top of the clips, relative to the hull (rad; see setInstancedSkinTurret) */
@@ -834,6 +871,7 @@ function stateOf(proxy: Object3D): SkinAnimState {
             fadeStart: -1e9,
             dying: false,
             seed,
+            shots: 0,
             walking: false,
             turret: 0,
             turretPitch: 0,
@@ -860,10 +898,10 @@ function clipSeconds(p: ClipPlay, t: number): number {
 }
 
 /** Start `role` now, cross-fading from whatever played before. */
-function crossTo(s: SkinAnimState, role: SkinRole, phase0: number, rate: number): void {
+function crossTo(s: SkinAnimState, role: SkinRole, phase0: number, rate: number, variant = false): void {
     const t = skinTime.value;
     s.b = s.a;
-    s.a = { role, phase0, anchor: t, rate };
+    s.a = { role, phase0, anchor: t, rate, variant };
     s.fadeStart = t;
 }
 
@@ -940,7 +978,14 @@ export function playInstancedSkinOnce(proxy: Object3D, role: 'fire' | 'fireWalk'
         s.dying = true;
         s.iced = null;
     }
-    crossTo(s, role, phase, clip.speed);
+    // no Math.random here: the unit's own seed, stepped by the golden ratio
+    const variant = clip.variantRow !== undefined && (s.seed + ++s.shots * 0.618034) % 1 < 0.5;
+    crossTo(s, role, phase, clip.speed, variant);
+}
+
+/** the texture row a play starts at: the clip's, or its variant's */
+function firstRow(p: ClipPlay, clip: BakedClip): number {
+    return p.variant && clip.variantRow !== undefined ? clip.variantRow : clip.row;
 }
 
 /**
@@ -1071,7 +1116,8 @@ export function driveGroundSkin(
     // lifted into the air (Sky Lift) with a fly clip: run on air instead of walking
     const walkingOff = s.walking && s.speed > WALK_OFF_SPEED;
     if (s.walking) playInstancedSkinLoop(proxy, input.airborne && skin.clips.fly ? 'fly' : 'walk', ratio, skin, walkingOff);
-    else playInstancedSkinLoop(proxy, 'idle', 1, skin);
+    // each breathes at its own pace, so a group never falls into step
+    else playInstancedSkinLoop(proxy, 'idle', 0.86 + 0.28 * s.seed, skin);
 }
 
 /**
@@ -1153,7 +1199,7 @@ function packClip(p: ClipPlay | null, skin: InstancedSkinData, out: number[]): v
         out[0] = out[1] = out[2] = out[3] = 0;
         return;
     }
-    const packed = clip.row * ROW_PACK + clip.frames;
+    const packed = firstRow(p, clip) * ROW_PACK + clip.frames;
     // the shader counts frames at BAKE_FPS; a clip baked denser scales its phase and rate
     const k = clip.fps / BAKE_FPS;
     // rounded like the Float32Array will store them, so unchanged state compares equal
@@ -1252,8 +1298,9 @@ function clipBone(skin: InstancedSkinData, play: ClipPlay, bone: number, t: numb
     const a = f - f0;
     const data = skin.poses;
     const width = skin.bones * 4;
-    _m0.fromArray(data, ((clip.row + f0) * width + bone * 4) * 4);
-    _m1.fromArray(data, ((clip.row + f1) * width + bone * 4) * 4);
+    const row = firstRow(play, clip);
+    _m0.fromArray(data, ((row + f0) * width + bone * 4) * 4);
+    _m1.fromArray(data, ((row + f1) * width + bone * 4) * 4);
     for (let k = 0; k < 16; k++) out.elements[k] = _m0.elements[k]! * (1 - a) + _m1.elements[k]! * a;
     return out;
 }
