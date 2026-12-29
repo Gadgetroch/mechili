@@ -6,6 +6,9 @@ const STEEL: Readonly<Record<string, number>> = {
     hammerer: 0.9, dwarf: 0.8, archer: 0.5, ballista: 0.4, catapult: 0.4, ram: 0.5, oliphant: 0.6, siegeTower: 0.3,
 };
 
+/** how deep the relief reads: higher turns painted shading into bumps */
+const RELIEF = 0.12;
+
 /**
  * Relief and steel for figures that only have a colour texture. Both come from the colour the
  * shader has read anyway: dark seams and rivets sink in, cool grey reflects the sky like metal.
@@ -44,7 +47,7 @@ export function attachUnitSurface(material: MeshStandardMaterial, typeId: string
 	{
 		vec2 px = fwidth( vMapUv ) * uSkinTexels;
 		float near = 1.0 - smoothstep( 0.8, 2.5, max( px.x, px.y ) );
-		float height = sqrt( skinLight ) * uSkinRelief;
+		float height = sqrt( skinLight ) * ${RELIEF.toFixed(2)};
 		vec2 slope = vec2( dFdx( height ), dFdy( height ) ) * near;
 		vec3 sx = dFdx( - vViewPosition ), sy = dFdy( - vViewPosition );
 		vec3 r1 = cross( sy, normal ), r2 = cross( normal, sx );
@@ -52,8 +55,7 @@ export function attachUnitSurface(material: MeshStandardMaterial, typeId: string
 		vec3 grad = sign( det ) * ( slope.x * r1 + slope.y * r2 );
 		normal = normalize( abs( det ) * normal - grad );
 	}`,
-                )
-                .replace('uSkinRelief', `${Number(localStorage.getItem('lab-relief') ?? 0.12).toFixed(3)}`);
+                );
     };
     material.customProgramCacheKey = function () {
         return (prevKey ? prevKey.call(this) : '') + '|surface';
