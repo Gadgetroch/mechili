@@ -517,6 +517,8 @@ export class HolyFx {
             transparent: true,
             depthWrite: false,
             side: DoubleSide,
+            // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+            forceSinglePass: true,
             blending: AdditiveBlending,
             fog: false,
             toneMapped: false,

@@ -2672,6 +2672,8 @@ export class Scenery {
             transparent: true,
             alphaTest: clumps ? 0.42 : 0.35,
             side: DoubleSide,
+            // three draws a see-through two-sided mesh twice, and looks its program up again each time: flat things need it once
+            forceSinglePass: true,
             roughness: 1,
         });
         if (clumps && TUFTS > 0) {
