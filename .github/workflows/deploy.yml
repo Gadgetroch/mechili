@@ -192,14 +192,6 @@ jobs:
           chmod 700 ~/.ssh
           (umask 077; printf '%s\n' "$SITE_SSH_KEY" > ~/.ssh/deploy_key)
           printf '%s\n' "$SITE_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # hashed file names never change content: the browser keeps them (same rule as .htaccess.melodan)
-          cat > dist/assets/.htaccess <<'RULE'
-          <IfModule mod_headers.c>
-              <FilesMatch "-[A-Za-z0-9_-]{8}\.[a-z0-9]+$">
-                  Header set Cache-Control "public, max-age=31536000, immutable"
-              </FilesMatch>
-          </IfModule>
-          RULE
           # (the same data folders are left alone as in the deploy above; the one .htaccess sent is the assets')
           rsync -rlz --checksum --delete \
             --chmod=D755,F644 \
