@@ -20,6 +20,7 @@ import {
     SRGBColorSpace,
     WebGLRenderer,
     type Camera,
+    type Material,
     type Object3D,
     type WebGLRenderTarget,
 } from 'three';
@@ -49,11 +50,24 @@ export function compileFor(
 ): Promise<Object3D> {
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
+    let waiting: Set<Material>;
     try {
-        return renderer.compileAsync(what, camera, scene);
+        waiting = renderer.compile(what, camera, scene);
     } finally {
         renderer.setRenderTarget(before);
     }
+    // (not compileAsync: a material disposed while it waits, by a settings change, makes it throw and never resolve)
+    return new Promise((resolve) => {
+        const check = () => {
+            for (const material of waiting) {
+                const program = (renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+                if (!program || program.isReady()) waiting.delete(material);
+            }
+            if (waiting.size) setTimeout(check, 10);
+            else resolve(what);
+        };
+        setTimeout(check, 10);
+    });
 }
 
 /** Hand the boot-warmed renderer to Game (once). Null if none / already taken. */
