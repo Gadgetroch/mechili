@@ -1633,6 +1633,9 @@ ${chatFloatStyles(u, pc, ec)}
     font-size: 15px;
 }
 .mechili-menu .m-lobby-settings .m-field { min-width: 0; }
+/* a label on two lines keeps its field in line with the others; a long value ends in "…" */
+.mechili-menu .m-lobby-advanced { align-items: end; }
+.mechili-menu .m-lobby-advanced .m-field select { padding-inline: 8px; text-overflow: ellipsis; }
 /* a picture per setting, silent for screen readers where the browser can */
 .mechili-menu .m-field-label[data-icon]::before { content: attr(data-icon) ' '; content: attr(data-icon) ' ' / ''; }
 /* between the groups of settings: money, battle, place */
