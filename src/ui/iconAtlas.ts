@@ -7,8 +7,8 @@
  *
  * Frame keys in JSON include ".png"; callers use bare ids (e.g. "ui-supply").
  *
- * Icons are served as a data-URL after {@link preloadIconAtlas} so CSS
- * mask/background paints don't depend on a separate network fetch mid-match.
+ * Icons paint from the CSS variable `--icon-atlas`, which {@link preloadIconAtlas} points at the
+ * atlas in memory: one download whatever the server's cache headers say, and nothing fetched mid-match.
  */
 
 import atlasJson from '../../assets/icons/icons.json';
@@ -28,8 +28,7 @@ const atlasUrl = (): string => assetUrl('icons/icons.webp');
 const sheetW = atlas.meta.size.w;
 const sheetH = atlas.meta.size.h;
 
-/** Prefer data URL so HUD CSS masks/backgrounds paint without a late network fetch. */
-let atlasPaintUrl = atlasUrl();
+const ATLAS_VAR = '--icon-atlas';
 /** Decoded atlas image — used by world sprites that stamp frames onto canvas. */
 let atlasImage: HTMLImageElement | null = null;
 let preloadPromise: Promise<void> | null = null;
@@ -48,6 +47,9 @@ export function cssUrl(url: string): string {
     return `url('${url.replace(/'/g, '%27').replace(/"/g, '%22')}')`;
 }
 
+/** The atlas for a CSS paint; the file itself on pages that never preload it. */
+const atlasPaint = (): string => `var(${ATLAS_VAR}, ${cssUrl(atlasUrl())})`;
+
 function frameKey(id: string): string {
     return id.endsWith('.png') ? id : `${id}.png`;
 }
@@ -63,8 +65,10 @@ export function hasIcon(id: string): boolean {
  * bytes. Idea from PR #4, Gadgetroch.)
  */
 export function preloadIconAtlas(): Promise<void> {
-    if (atlasImage && atlasPaintUrl.startsWith('blob:')) return Promise.resolve();
     if (preloadPromise) return preloadPromise;
+    const root = document.documentElement.style;
+    // icons already on the page wait for this download instead of starting their own
+    root.setProperty(ATLAS_VAR, 'none');
     preloadPromise = (async () => {
         const res = await fetch(atlasUrl()).catch((e: unknown) => {
             // Under file:// (Electron) this is the first thing to suspect when
@@ -72,18 +76,20 @@ export function preloadIconAtlas(): Promise<void> {
             console.warn('[iconAtlas] fetch failed, painting from', atlasUrl(), e);
             return null;
         });
-        if (!res) return;   // keep the plain URL: CSS can still paint from it
+        if (!res?.ok) root.removeProperty(ATLAS_VAR);   // CSS can still paint from the plain URL
+        if (!res) return;
         if (!res.ok) throw new Error(`icon atlas fetch failed: ${res.status}`);
         const blob = await res.blob();
         // never revoked: the atlas paints for the whole session
-        atlasPaintUrl = URL.createObjectURL(blob);
+        const blobUrl = URL.createObjectURL(blob);
+        root.setProperty(ATLAS_VAR, cssUrl(blobUrl));
         // decode so first HUD paint isn't blank, and keep the Image for
         // world-sprite stamping (tech badges over packs, etc.)
         atlasImage = await new Promise<HTMLImageElement>((resolve, reject) => {
             const img = new Image();
             img.onload = () => resolve(img);
             img.onerror = () => reject(new Error('icon atlas decode failed'));
-            img.src = atlasPaintUrl;
+            img.src = blobUrl;
         });
     })();
     return preloadPromise;
@@ -148,7 +154,7 @@ export function iconCss(id: string, fallbackId = 'ui-unknown'): string {
     const posX = sheetW === w ? 0 : (x / (sheetW - w)) * 100;
     const posY = sheetH === h ? 0 : (y / (sheetH - h)) * 100;
     return [
-        `background-image:${cssUrl(atlasPaintUrl)}`,
+        `background-image:${atlasPaint()}`,
         `background-repeat:no-repeat`,
         `background-size:${(sheetW / w) * 100}% ${(sheetH / h) * 100}%`,
         `background-position:${posX}% ${posY}%`,
@@ -164,11 +170,11 @@ export function iconMaskCss(id: string, fallbackId = 'ui-unknown'): string {
     const posX = sheetW === w ? 0 : (x / (sheetW - w)) * 100;
     const posY = sheetH === h ? 0 : (y / (sheetH - h)) * 100;
     return [
-        `-webkit-mask-image:${cssUrl(atlasPaintUrl)}`,
+        `-webkit-mask-image:${atlasPaint()}`,
         `-webkit-mask-repeat:no-repeat`,
         `-webkit-mask-size:${(sheetW / w) * 100}% ${(sheetH / h) * 100}%`,
         `-webkit-mask-position:${posX}% ${posY}%`,
-        `mask-image:${cssUrl(atlasPaintUrl)}`,
+        `mask-image:${atlasPaint()}`,
         `mask-repeat:no-repeat`,
         `mask-size:${(sheetW / w) * 100}% ${(sheetH / h) * 100}%`,
         `mask-position:${posX}% ${posY}%`,
@@ -202,15 +208,13 @@ export function moneyHtml(amount: number | string, className = 'money-ico'): str
 export function applyIcon(el: HTMLElement, id: string, fallbackId = 'ui-unknown'): void {
     el.classList.add('m-icon');
     el.replaceChildren();
-    // Set properties directly — do not split iconCss on ';'. Atlas paint URLs are
-    // data:image/webp;base64,... and a naive split truncates background-image.
     const key = hasIcon(id) ? frameKey(id) : frameKey(fallbackId);
     const f = atlas.frames[key];
     if (!f) return;
     const { x, y, w, h } = f.frame;
     const posX = sheetW === w ? 0 : (x / (sheetW - w)) * 100;
     const posY = sheetH === h ? 0 : (y / (sheetH - h)) * 100;
-    el.style.backgroundImage = cssUrl(atlasPaintUrl);
+    el.style.backgroundImage = atlasPaint();
     el.style.backgroundRepeat = 'no-repeat';
     el.style.backgroundSize = `${(sheetW / w) * 100}% ${(sheetH / h) * 100}%`;
     el.style.backgroundPosition = `${posX}% ${posY}%`;
