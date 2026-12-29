@@ -98,6 +98,8 @@ export interface SpellStrike {
     z: number;
     radius: number;
     damage: number;
+    /** × against walls, gates and bought towers; without it towers are spared (see TacticDef strike) */
+    buildingDamageMult?: number;
     delaySeconds: number;
     /** which spell it came from (debug / events) */
     tacticId?: string;

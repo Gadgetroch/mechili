@@ -650,9 +650,11 @@ export function hasShieldHp(
     unit: Unit,
     hasTech: (seat: SeatId, typeId: string, techId: string) => boolean,
     types: TypeRegistry,
+    /** what it is posted on: a carrier's rune (UnitType.mount) shields its crew too */
+    host?: Unit,
 ): boolean {
     if (unit.summoned) return false;
-    for (const id of unit.items) {
+    for (const id of host?.type.mount ? [...unit.items, ...host.items] : unit.items) {
         if (types.rune(id)?.grantsShieldHp) return true;
     }
     return types.talentsOf(unit.type).some((t) => t.grantsShieldHp && hasTech(unit.seat, unit.type.id, t.id));

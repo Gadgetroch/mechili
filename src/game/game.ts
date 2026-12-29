@@ -10016,12 +10016,19 @@ export class Game {
                     ? komturTalents(unit.type.id)
                     : this.techTree.ownedFor(unit.seat, unit.type.id),
             items: unit.items,
+            carrierItems: this.carrierOf(unit)?.items ?? [],
             attackTiers: this.boostState.attack[unit.seat] ?? 0,
             hpTiers: this.boostState.hp[unit.seat] ?? 0,
             rangeBoost: this.roundBoosts.range[unit.seat] ?? false,
             speedBoost: this.roundBoosts.speed[unit.seat] ?? false,
             hasTech: (s, t, id) => this.techTree.has(s, t, id),
         });
+    }
+
+    /** the carrier (UnitType.mount: the oliphant) whose basket this unit rides in */
+    private carrierOf(unit: Unit): Unit | null {
+        const host = unit.hostUnitId === null ? null : this.placement.unitById(unit.hostUnitId);
+        return host?.type.mount ? host : null;
     }
 
     /**
@@ -10034,10 +10041,12 @@ export class Game {
         const intel = this.placement.intelOf(unit);
         const building = this.intelBuildingSeat(unit);
         const owned = this.intelTechOwned(unit);
+        const carrier = this.carrierOf(unit);
         return this.resolveUnitStats(unit, {
             level: intel?.level ?? unit.level,
             ownedTechs: owned,
             items: intel?.items ?? [],
+            carrierItems: (carrier && this.placement.intelOf(carrier)?.items) ?? [],
             attackTiers: building.boostAttack,
             hpTiers: building.boostHp,
             rangeBoost: building.rangeBoost,
@@ -10055,6 +10064,8 @@ export class Game {
             level: number;
             ownedTechs: ReadonlySet<string>;
             items: readonly string[];
+            /** the runes of the carrier it rides on (see carrierOf) */
+            carrierItems: readonly string[];
             attackTiers: number;
             hpTiers: number;
             rangeBoost: boolean;
@@ -10105,6 +10116,16 @@ export class Game {
             stats.minRange *= mods.range ?? 1;
             stats.speed *= mods.speed ?? 1;
             stats.attackInterval *= mods.attackInterval ?? 1;
+        }
+        // a carrier's runes work for its crew too: attack, HP and range (its speed carries them anyway;
+        // the shield rune: hasShieldHp)
+        for (const id of opts.carrierItems) {
+            const mods = this.types.rune(id)?.mods;
+            if (!mods) continue;
+            stats.hp *= mods.hp ?? 1;
+            stats.damage *= mods.damage ?? 1;
+            stats.range *= mods.range ?? 1;
+            stats.minRange *= mods.range ?? 1;
         }
         const rb = this.settings.deploy;
         // flat, and after the item loop on purpose — a speed rune multiplies
@@ -12023,6 +12044,7 @@ export class Game {
                           z: s.z,
                           radius: spell.strike.radius,
                           damage: spell.strike.damage,
+                          ...(spell.strike.buildingDamageMult ? { buildingDamageMult: spell.strike.buildingDamageMult } : {}),
                           delaySeconds: spell.delaySeconds,
                           yaw: s.yaw,
                           ...(spell.strike.rect ? { rect: { ...spell.strike.rect } } : {}),
