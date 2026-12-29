@@ -136,6 +136,8 @@ type JetTier = {
     glow: boolean;
     /** the dragon's breath: puffs per second, at most this many alive (it spreads over a far wider patch) */
     dragonRate: number;
+    /** fewer puffs leave wider gaps near the mouth: drawn this much bigger there (default 1) */
+    mouth?: number;
     dragonBudget: number;
 };
 /** a tongue that just came down: where, and how its ground flame leans (on along the stream) */
@@ -175,8 +177,8 @@ const LANDING_LEAN = 0.7;
 type JetLightSpot = { x: number; y: number; z: number };
 const JET_TIER: Partial<Record<FireVfxQuality, JetTier>> = {
     off: { budget: 5, rate: 1, light: false, sparks: 0, landSparks: 0, glow: false, dragonRate: 2.5, dragonBudget: 6 },
-    low: { budget: 25, rate: 10, light: false, sparks: 0, landSparks: 0, glow: false, dragonRate: 20, dragonBudget: 32 },
-    medium: { budget: 70, rate: 30, light: false, sparks: 0, landSparks: 0, glow: true, dragonRate: 60, dragonBudget: 90 },
+    low: { budget: 45, rate: 20, light: false, sparks: 0, landSparks: 0, glow: false, dragonRate: 60, dragonBudget: 80, mouth: 1.9 },
+    medium: { budget: 90, rate: 40, light: false, sparks: 0, landSparks: 0, glow: true, dragonRate: 100, dragonBudget: 140, mouth: 1.5 },
     high: { budget: 175, rate: 80, light: false, sparks: 12, landSparks: 0.06, glow: true, dragonRate: 130, dragonBudget: 190 },
     ultra: { budget: 260, rate: 120, light: true, sparks: 30, landSparks: 0.12, glow: true, dragonRate: 200, dragonBudget: 280 },
 };
@@ -1351,6 +1353,7 @@ function appendJet(out: BreathTongueSample[], jet: Jet): void {
  * ground and fade to nothing there (`t`: the battle clock, for the flicker). No core glow (hundreds of them over its patch blow the bloom out).
  */
 function drawDragonPuffs(puffs: FlamePuffs, jet: Jet, t: number): void {
+    const tier = JET_TIER[prefs().fireVfx] ?? JET_TIER.low!;
     if (jet.mouthOn) {
         // the flame in its mouth: where the stream leaves, a bright core and its glow
         const fl = 0.85 + 0.15 * Math.sin(t * 23);
@@ -1377,7 +1380,7 @@ function drawDragonPuffs(puffs: FlamePuffs, jet: Jet, t: number): void {
             // mouth size, twice by a fifth of the way, on to full size by three quarters — then a
             // little wider over the last stretch (the spread happens on the ground)
             // bigger at the mouth than a unit's, so the stream is seen leaving it (not appearing mid-air)
-            const m = PUFF_MOUTH * DRAGON_PUFF_SCALE * 1.6;
+            const m = PUFF_MOUTH * DRAGON_PUFF_SCALE * 1.6 * (tier.mouth ?? 1);
             const w = u < 0.75 ? 0 : (u - 0.75) / 0.25;
             const size =
                 (u < 0.2

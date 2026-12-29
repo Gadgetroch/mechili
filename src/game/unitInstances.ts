@@ -250,7 +250,7 @@ export class UnitInstanceRenderer {
 
         // a tower's fall weakens a whole army for seconds: every unit keeps its own colours, only
         // duller — the red glow below pulses and tells it
-        if (tint === 'debuff') _color.setRGB(0.95, 0.74, 0.72);
+        if (tint === 'debuff') _color.setRGB(0.84, 0.815, 0.81);
 
         // Level hue and battle FX share one per-instance colour, so the FX
         // multiplies the veterancy tint rather than erasing it.
@@ -276,7 +276,7 @@ export class UnitInstanceRenderer {
             const k = 0.12 + 0.5 * (0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE));
             _glow.setHex(ESCORT_COLOR).multiplyScalar(k);
         } else if (tint === 'debuff') {
-            const k = 0.02 + 0.06 * (0.5 + 0.5 * Math.sin(timeSeconds * 5));
+            const k = 0.01 + 0.08 * (0.5 + 0.5 * Math.sin(timeSeconds * 5));
             _glow.setRGB(1.0 * k, 0.08 * k, 0.1 * k);
         } else {
             _glow.setRGB(0, 0, 0);

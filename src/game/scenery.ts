@@ -612,6 +612,9 @@ function pastBoard(halfW: number, halfH: number, x: number, z: number): number {
     return detHypot(ox, oz);
 }
 
+/** the land round the board without its textures (see paintBareLand) */
+const BARE_LAND = { grass: new Color(0x3f4f26), dryGrass: new Color(0x5a5c33), wood: new Color(0x18240f), rock: new Color(0x77706a), snow: new Color(0xe9eef2) };
+
 /** after the ground (GROUND_ORDER), before the overlays on it (1) */
 const SKY_LAST_ORDER = 0.7;
 
@@ -3372,9 +3375,11 @@ export class Scenery {
             );
         }
         geometry.setAttribute('aMoss', new BufferAttribute(mossArr, 1));
+        if (!this.detailed && !this.landscape) this.paintBareLand(pos, normalAttr, colors);
 
         const material = new MeshStandardMaterial({
-            color: s.outerGround,
+            // without the meadow's textures the land carries its own colours (paintBareLand)
+            color: this.detailed || this.landscape ? s.outerGround : 0xffffff,
             vertexColors: true,
             roughness: THEME.terrain.groundRoughness,
             metalness: 0,
@@ -3392,6 +3397,34 @@ export class Scenery {
         if (this.detailed) this.meadowReady = this.applyMeadowTexture(material, map, SIZE);
         else this.applyOuterGroundSnowOnly(material);
         return mesh;
+    }
+
+    /**
+     * 'low' / 'off': no trees and no textures out here, so the land's look is painted into its
+     * vertices once: grass like the board's, dark patches of wood on the lower slopes, rock
+     * where it is steep or high, snow on the summits.
+     */
+    private paintBareLand(pos: BufferGeometry['attributes'][string], normal: BufferGeometry['attributes'][string], colors: Float32Array): void {
+        const c = new Color();
+        const other = new Color();
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const z = pos.getZ(i);
+            const h = pos.getY(i);
+            const broad = this.noise(x / 70 + 3, z / 70 + 9);
+            const fine = this.noise(x / 19 + 41, z / 19 + 17);
+            c.copy(BARE_LAND.grass).lerp(other.copy(BARE_LAND.dryGrass), broad * 0.7);
+            const outside = Math.max(Math.abs(x) - this.map.halfW, Math.abs(z) - this.map.halfH);
+            const wood = smooth01((outside - 18) / 30) * (1 - smooth01((h - 70) / 45)) * smooth01((h - 0.5) / 2) * smooth01((broad * 0.5 + fine * 0.5 - 0.3) / 0.2);
+            c.lerp(other.copy(BARE_LAND.wood).multiplyScalar(0.75 + fine * 0.5), wood * 0.9);
+            const steep = 1 - smooth01((normal.getY(i) - 0.55) / 0.27);
+            const rock = Math.max(steep, smooth01((h - 55 - 30 * broad) / 50));
+            c.lerp(other.copy(BARE_LAND.rock).multiplyScalar(0.65 + 0.7 * fine), rock);
+            c.lerp(other.copy(BARE_LAND.snow), smooth01((h - 135 - 30 * fine) / 35) * (1 - 0.6 * steep));
+            colors[i * 3] = c.r;
+            colors[i * 3 + 1] = c.g;
+            colors[i * 3 + 2] = c.b;
+        }
     }
 
     /** Outer heightfield mesh (meadow + mountains) for the mountain editor. */
@@ -3842,6 +3875,9 @@ export class Scenery {
                 );
 
             const inject = `
+    // no texture out here: tree tops and rubble are this mottling, gone where a grain is under a pixel
+    float grain = 1.0 - smoothstep( 1.5, 5.0, length( fwidth( vWorldXZ ) ) );
+    diffuseColor.rgb *= 1.0 + ( slopeNoise( vWorldXZ / 11.0 ) * 1.0 - 0.5 ) + grain * ( slopeNoise( vWorldXZ / 3.1 ) - 0.5 );
     float meadowSnowHold = 1.0;
 ${OUTER_MOUNTAIN_SNOW_GLSL}
     snowF = clamp( mix( snowF, 1.0, vSnow ) * ( 1.0 - vGrass * ( 1.0 - smoothstep( 0.25, 0.7, uSnowCover ) ) ) * ( 1.0 - vRock * 0.85 ), 0.0, 1.0 );
@@ -3853,6 +3889,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}
 
             let frag =
                 'varying float vBeach;\nvarying float vGrass;\nvarying float vRock;\nvarying float vSnow;\nvarying float vTerrainH;\nvarying vec2 vWorldXZ;\nvarying float vSlope;\nvarying vec3 vWorldN;\n' +
+                SLOPE_GROUND_FNS +
                 'uniform float uSnowCover;\nuniform float uAlpineCap;\nuniform float uDryGrass;\n' +
                 shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>${inject}`);
 
