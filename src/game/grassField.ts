@@ -44,6 +44,12 @@ export interface GrassFieldOptions {
     band: number;
     /** blades per square unit right at the board edge, averaged over patches and gaps */
     density: number;
+    /** × the blades' height and width */
+    size: number;
+    /** × how far from the camera blades are drawn */
+    reach: number;
+    /** bends per blade: 2 triangles each */
+    segments: number;
     seed: number;
     /** ground height under a point */
     height: (x: number, z: number) => number;
@@ -64,7 +70,6 @@ const GRASS_FAR = 170;
 const CHUNK = 16;
 /** the grid the grass mask is sampled on (world units) */
 const MASK_CELL = 2;
-const BLADE_SEGMENTS = 4;
 /** blades per tuft on average (2 … 5) */
 const TUFT_AVG = 3.5;
 
@@ -80,7 +85,7 @@ const TUFT_AVG = 3.5;
  * - valleyHeight / ridgeHeight: how much taller the grass grows deep in a hollow, and how much
  *   shorter on a ridge (shares of its height)
  */
-const PATCHES = { size: 9, detail: 2.8, from: 0.56, to: 0.66, between: 0.02, valley: 0.1, valleyHeight: 0.35, ridgeHeight: 0.15 };
+const PATCHES = { size: 9, detail: 2.8, from: 0.56, to: 0.66, between: 0.3, valley: 0.1, valleyHeight: 0.35, ridgeHeight: 0.15 };
 
 /**
  * Hollows and ridges, from the ground's height against the mean around it (a plain slope is
@@ -140,13 +145,13 @@ function patchAt(x: number, z: number, hollow: number): number {
 }
 
 /** one blade: a strip from root (y 0) to tip (y 1), 1 unit wide at the root, a point at the tip */
-function bladeGeometry(): BufferGeometry {
+function bladeGeometry(segments: number): BufferGeometry {
     const pos: number[] = [];
     const uv: number[] = [];
     const idx: number[] = [];
-    for (let i = 0; i <= BLADE_SEGMENTS; i++) {
-        const t = i / BLADE_SEGMENTS;
-        const w = i === BLADE_SEGMENTS ? 0 : 0.5 * (1 - t * t * 0.7);
+    for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const w = i === segments ? 0 : 0.5 * (1 - t * t * 0.7);
         pos.push(-w, t, 0, w, t, 0);
         uv.push(0, t, 1, t);
         if (i > 0) {
@@ -196,7 +201,9 @@ export class GrassField {
         /** fire patches (high / ultra fire): live fire doesn't char the blades */
         uFirePatches: firePatchesUniform,
     };
-    private readonly blade = bladeGeometry();
+    private readonly blade: BufferGeometry;
+    private readonly near: number;
+    private readonly far: number;
     /** how many blades were placed */
     readonly count: number;
     /** the chunks, for the per-frame distance culling and thinning (see updateView) */
@@ -204,6 +211,9 @@ export class GrassField {
 
     constructor(opts: GrassFieldOptions, dryGrass: { value: number }) {
         this.dryGrass = dryGrass;
+        this.blade = bladeGeometry(opts.segments);
+        this.near = GRASS_NEAR * opts.reach;
+        this.far = GRASS_FAR * opts.reach;
         this.material = this.makeMaterial();
         this.count = this.build(opts);
     }
@@ -315,7 +325,7 @@ float boardHeight(vec2 p) {
     float snowAt = smoothstep(snowLine - 40.0, snowLine + 15.0, root.y) * (1.0 - melt);
     vSnow = snowAt;
     // far from the camera the blades shrink away into the ground's own green (no hard edge)
-    float camFade = 1.0 - smoothstep(${GRASS_NEAR.toFixed(1)}, ${GRASS_FAR.toFixed(1)}, distance(cameraPosition, root));
+    float camFade = 1.0 - smoothstep(${this.near.toFixed(1)}, ${this.far.toFixed(1)}, distance(cameraPosition, root));
     // burnt: down to stubble, and on the worst of it most blades are gone
     float h = aShape.y * mix(1.0, 0.22, burn) * (1.0 - squash) * camFade;
     float gone = step(0.35 + 0.6 * bladeHash(root.xz), burn * burn);
@@ -401,7 +411,7 @@ varying float vSnow;
     // yellow and some blue-green, and whole patches of the lawn a shade apart
     float shade = mix(0.65, 1.0, vBladeVar.x) * mix(0.82, 1.0, vBladeVar.y);
     vec3 hueShift = mix(vec3(0.92, 1.0, 1.1), vec3(1.08, 1.0, 0.86), vBladeTint * 0.6 + vBladeVar.y * 0.4);
-    grass *= shade * hueShift;
+    grass *= shade * hueShift * mix(0.85, 1.55, vBladeT);
     // a blade is folded along its middle: one half catches less light
     grass *= mix(0.74, 1.06, vBladeSide);
     vec3 dry = mix(grass * vec3(1.35, 1.15, 0.55), vec3(0.42, 0.36, 0.14), 0.3);
@@ -433,7 +443,7 @@ varying float vSnow;
     nonPerturbedNormal = normal;`,
                     );
         };
-        mat.customProgramCacheKey = () => `grass-field-v19-tufts-${WIND_CACHE_KEY}`;
+        mat.customProgramCacheKey = () => `grass-field-v21-tufts-${this.far.toFixed(0)}-${WIND_CACHE_KEY}`;
         return mat;
     }
 
@@ -528,7 +538,7 @@ varying float vSnow;
                     const tall = rng() < 0.12;
                     // more water in the hollows: taller there, shorter on the ridges
                     const grown = 1 + hollow * (hollow > 0 ? PATCHES.valleyHeight : PATCHES.ridgeHeight);
-                    const h0 = (tall ? 0.5 + rng() * 0.25 : 0.26 + rng() * 0.2) * grown;
+                    const h0 = (tall ? 0.5 + rng() * 0.25 : 0.26 + rng() * 0.2) * grown * o.size;
                     const tint0 = rng();
                     const spin = rng() * Math.PI * 2;
                     for (let b = 0; b < count; b++) {
@@ -545,7 +555,7 @@ varying float vSnow;
                         const tint = Math.min(1, Math.max(0, tint0 + (rng() - 0.5) * 0.2));
                         blade.push(x, y - 0.03, z, yaw);
                         // narrow blades (a strip read too wide close up)
-                        shape.push(0.035 + rng() * 0.035, h, lean, tint);
+                        shape.push((0.035 + rng() * 0.035) * o.size, h, lean, tint);
                         minY = Math.min(minY, y);
                         maxY = Math.max(maxY, y + h);
                     }
@@ -649,7 +659,7 @@ varying float vSnow;
      * shrinks the blades to nothing toward the far distance, so the lawn has no edge.
      */
     updateView(camera: Vector3): void {
-        const reach = GRASS_FAR + CHUNK * 0.75;
+        const reach = this.far + CHUNK * 0.75;
         for (const c of this.chunks) {
             const dx = c.x - camera.x;
             const dy = c.y - camera.y;
@@ -658,7 +668,7 @@ varying float vSnow;
             const show = d < reach;
             c.mesh.visible = show;
             if (!show) continue;
-            const t = Math.min(1, Math.max(0, (d - GRASS_NEAR * 0.7) / (GRASS_FAR - GRASS_NEAR * 0.7)));
+            const t = Math.min(1, Math.max(0, (d - this.near * 0.7) / (this.far - this.near * 0.7)));
             c.geo.instanceCount = Math.max(1, Math.ceil(c.n * (1 - 0.75 * t)));
         }
     }
