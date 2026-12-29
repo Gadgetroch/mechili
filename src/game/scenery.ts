@@ -95,8 +95,9 @@ import {
     loadSceneryVegetation,
     placeBillboardInstance,
     placeVegetationInstance,
-    sceneryBoardTrees3d,
+    sceneryBoardBushes3d,
     updateBillboardLight,
+    widestForestScale,
     sceneryHqVegetation,
     snapVegetationSeason,
     setVegetationSeason,
@@ -304,6 +305,15 @@ const ALM_TILT = 0.26;
  * (OUTER_SCALE), so fewer carry the same forest — and cost less.
  */
 const FOREST_TREES = 0.65;
+
+/** beyond this distance from the playable cells a forest tree takes its lighter mesh */
+const FAR_FOREST = 45;
+
+/** how far a spot lies outside the playable cells (the rim not counted) */
+function forestRoom(map: BattleMap, x: number, z: number): number {
+    const rim = map.size.rimCells * CELL;
+    return Math.max(Math.abs(x) - (map.halfW - rim), Math.abs(z) - (map.halfH - rim), 0);
+}
 
 /** the range's one wind, blowing snow off the crests */
 const SNOW_WIND = { x: 0.82, z: 0.57 };
@@ -3611,7 +3621,7 @@ export class Scenery {
         for (const mesh of this.authoredMeshes.values()) {
             this.drownedPlants.delete(mesh);
             this.group.remove(mesh);
-            mesh.dispose(); // instance buffers only; geometry + material are the shared billboard asset
+            mesh.dispose(); // instance buffers only; geometry + material are the shared forest tree
         }
         this.authoredMeshes.clear();
         if (this.authoredPlants.length === 0) return;
@@ -4485,7 +4495,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const color = new Color();
         const white = new Color(0xffffff);
         const lighten = (c: Color) => c.lerp(white, 0.45);
-        // Ultra: Tripo on the board, billboards outside (via addHqVegetation).
+        // Ultra: bushes only on the board, the forest outside (via addHqVegetation).
         // High: Tripo on the board, billboards outside (with blob shadows).
         // Medium: billboards everywhere (no low-poly cones, no blob shadows).
         const billboardMix = this.quality === 'high' || this.quality === 'medium';
@@ -4510,7 +4520,11 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             z: (rng() * 2 - 1) * Math.max(0, beltHalf - 4),
         });
 
-        const treeCapacity = PINES + LEAFY + FIELD_PINES + FIELD_LEAFY + BELT_PINES + BELT_LEAFY;
+        // no oak or pine where units move: those spots still roll their dice, nothing is planted
+        const treeCapacity = PINES + LEAFY;
+        const skipDraws = (count: number) => {
+            for (let n = 0; n < count; n++) rng();
+        };
         const bushCapacity = BUSHES + FIELD_BUSHES + BELT_BUSHES;
         const placeProceduralTrees = treeCapacity > 0 && !billboardMix;
 
@@ -4528,12 +4542,12 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             cones = new InstancedMesh(
                 new ConeGeometry(2.6, 6, 7),
                 new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
-                (PINES + FIELD_PINES + BELT_PINES) * 2,
+                PINES * 2,
             );
             blobs = new InstancedMesh(
                 new IcosahedronGeometry(2.4, 1),
                 new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }),
-                (LEAFY + FIELD_LEAFY + BELT_LEAFY) * 2,
+                LEAFY * 2,
             );
             attachVegetationSnow(trunks.material as MeshStandardMaterial, { strength: 0.55 });
             attachVegetationSnow(cones.material as MeshStandardMaterial, { strength: 0.92 });
@@ -4592,6 +4606,10 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const sc = onField ? 0.7 + rng() * 0.5 : 0.8 + rng() * 1.1;
             if (routeBillboard(onField, 'pine', x, z, sc)) continue;
             if (!trunks || !cones) continue;
+            if (onField) {
+                skipDraws(4); // trunk, colour, two cones
+                continue;
+            }
             const h = groundY(x, z);
             placeTrunk(x, z, sc, h);
             lighten(color.set(s.pine).lerp(new Color(s.pineLight), rng()));
@@ -4618,6 +4636,10 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const sc = onField ? 0.75 + rng() * 0.55 : 0.9 + rng() * 1.2;
             if (routeBillboard(onField, 'oak', x, z, sc)) continue;
             if (!trunks || !blobs) continue;
+            if (onField) {
+                skipDraws(4); // trunk, colour, two crowns
+                continue;
+            }
             const h = groundY(x, z);
             placeTrunk(x, z, sc, h);
             lighten(color.set(s.leaf).lerp(new Color(s.leafLight), rng()));
@@ -5025,8 +5047,8 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
     }
 
     /**
-     * Ultra: Tripo mid-poly on the board only; outer forest = billboards
-     * (same color language as high — no lit-PBR vs unlit-card seam outside).
+     * Trees only around the board; on it, bushes (Tripo meshes on ultra and high). The outer
+     * forest is the light unlit one (no lit-PBR seam between tiers).
      */
     private async addHqVegetation(
         map: BattleMap,
@@ -5037,8 +5059,8 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             groundY: (x: number, z: number) => number;
         },
     ): Promise<void> {
-        const boardTrees3d = sceneryBoardTrees3d(this.quality);
-        await Promise.all([boardTrees3d ? loadSceneryVegetation() : Promise.resolve(), loadSceneryBillboards()]);
+        const boardBushes3d = sceneryBoardBushes3d(this.quality);
+        await Promise.all([boardBushes3d ? loadSceneryVegetation() : Promise.resolve(), loadSceneryBillboards()]);
         const dens = this.density;
         const { forestSpot, fieldSpot, groundY } = helpers;
 
@@ -5110,9 +5132,13 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const shadows: BlobShadowSource[] = [];
 
         for (const kind of kinds) {
-            // (without 3D board trees, the board's trees are billboards like the forest's)
-            const nearList = plants.filter((p) => p.kind === kind && p.near && boardTrees3d && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
-            const farList = plants.filter((p) => p.kind === kind && (!p.near || !boardTrees3d) && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
+            // (without detailed board bushes, the board's are drawn like the forest's)
+            const open = plants.filter((p) => p.kind === kind && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
+            // every spot rolls its turn, so the forest keeps its looks; oaks and pines stay off the board
+            const turned = (list: Plant[]) =>
+                list.map((p) => ({ ...p, yaw: rng() * Math.PI * 2 })).filter((p) => !p.near || (kind !== 'oak' && kind !== 'pine'));
+            const nearList = turned(open.filter((p) => p.near && boardBushes3d));
+            const farList = turned(open.filter((p) => !p.near || !boardBushes3d));
 
             if (nearList.length > 0) {
                 const mesh = createVegetationInstances(kind, nearList.length);
@@ -5126,10 +5152,9 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                             groundY(p.x, p.z),
                             p.z,
                             p.sc,
-                            rng() * Math.PI * 2,
+                            p.yaw,
                             dummy,
                         );
-                        this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
                     }
                     mesh.instanceMatrix.needsUpdate = true;
                     this.group.add(mesh);
@@ -5140,20 +5165,25 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 }
             }
 
-            if (farList.length > 0) {
-                const mesh = createBillboardInstances(kind, farList.length);
+            // far from the board the lighter mesh does: it is only ever seen small
+            const isFarOut = (p: Plant) => !p.near && forestRoom(map, p.x, p.z) > FAR_FOREST;
+            for (const [list, farOut] of [[farList.filter((p) => !isFarOut(p)), false], [farList.filter(isFarOut), true]] as const) {
+                if (list.length === 0) continue;
+                const mesh = createBillboardInstances(kind, list.length, farOut);
                 if (!mesh) {
                     console.warn(`[scenery] billboard '${kind}' missing`);
                 } else {
-                    for (const p of farList) {
-                        const sc = p.sc * BILLBOARD_SCALE;
+                    for (const p of list) {
+                        // a tree at the rim is kept small enough not to reach over the playable cells
+                        const room = p.near ? Infinity : forestRoom(map, p.x, p.z);
+                        const sc = Math.min(p.sc * BILLBOARD_SCALE, widestForestScale(kind, room));
                         placeBillboardInstance(
                             mesh,
                             p.x,
                             groundY(p.x, p.z) - BILLBOARD_Y_SINK,
                             p.z,
                             sc,
-                            rng() * Math.PI * 2,
+                            p.yaw,
                             dummy,
                         );
                         this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
