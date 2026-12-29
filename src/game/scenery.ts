@@ -612,6 +612,21 @@ function pastBoard(halfW: number, halfH: number, x: number, z: number): number {
     return detHypot(ox, oz);
 }
 
+/** the standing grass: how far past the board, blades per square unit, blade size (fewer blades: bigger ones) */
+interface Lawn {
+    band: number;
+    density: number;
+    size: number;
+    /** × how far from the camera the blades reach; segments: bends per blade */
+    reach: number;
+    segments: number;
+    /** share of the grass left between the patches (default PATCHES.between) */
+    between?: number;
+}
+const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
+    ultra: { band: 170, density: 9, size: 1.2, reach: 1, segments: 3 },
+    high: { band: 90, density: 8, size: 1.3, reach: 1, segments: 2 },
+};
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
@@ -1164,7 +1179,8 @@ export class Scenery {
             this.createLakeDetails(rng);
             this.createForest(map, rng);
             this.createMeadowDetails(map, rng);
-            if (this.quality === 'ultra') this.createGrassField(map, seed);
+            const lawn = LAWN[this.quality];
+            if (lawn) this.createGrassField(map, seed, lawn);
         } else if (this.quality === 'low') {
             // no decoration, but the lake basins are real ground: fill them
             this.group.add(this.createFlatWater());
@@ -2556,8 +2572,8 @@ export class Scenery {
         this.grassField?.setClearRects(rects);
     }
 
-    /** Ultra: real grass blades in a band around the board (see grassField.ts). */
-    private createGrassField(map: BattleMap, seed: number): void {
+    /** Real grass blades on the board and in a band around it, by quality (see LAWN, grassField.ts). */
+    private createGrassField(map: BattleMap, seed: number, lawn: Lawn): void {
         const anchors = map.baseAnchors();
         const field = new GrassField(
             {
@@ -2568,9 +2584,13 @@ export class Scenery {
                 // foothills, out to where the rock of the range begins (grassAt below keeps it off
                 // sand, shores, rock and water; the camera-distance culling keeps the drawn
                 // amount near the camera)
-                band: Math.min(this.reach - 20 * this.os, 170 * this.os),
+                band: Math.min(this.reach - 20 * this.os, lawn.band * this.os),
                 // (dense: only the chunks near the camera are drawn in full — see GrassField.updateView)
-                density: 8,
+                density: lawn.density,
+                size: lawn.size,
+                reach: lawn.reach,
+                segments: lawn.segments,
+                between: lawn.between,
                 seed,
                 // (a look test: the board is covered too — its relief at build time; blades do not
                 // follow later craters and ridges yet)
