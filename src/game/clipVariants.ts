@@ -204,6 +204,8 @@ interface Rig {
     parents: number[];
     /** per bone: the one on the other side, itself in the middle, −1 when it has none */
     partners: number[];
+    /** each bone's joint in the bind pose, geometry space */
+    joints: Vector3[];
     /** vertices of the body alone */
     body: number[];
     /** the hips' place across the body, bind space seen from the root */
@@ -231,7 +233,8 @@ function rigOf(mesh: SkinnedMesh, rest: Matrix4): Rig {
     const { bones } = mesh.skeleton;
     const names = bones.map((b) => plainName(b.name));
     const parents = bones.map((b) => bones.indexOf(b.parent as (typeof bones)[number]));
-    const joints = bones.map((_, i) => jointOf(mesh, i).applyMatrix4(rest));
+    const bound = bones.map((_, i) => jointOf(mesh, i));
+    const joints = bound.map((j) => j.clone().applyMatrix4(rest));
     const middle = joints[0]!.x;
     const span = joints.reduce((m, a) => Math.max(m, a.distanceTo(joints[0]!)), 0);
     const near = (a: Vector3, b: Vector3) => Math.hypot(a.x + b.x - 2 * middle, a.y - b.y, a.z - b.z) < span * 0.12;
@@ -246,7 +249,7 @@ function rigOf(mesh: SkinnedMesh, rest: Matrix4): Rig {
     for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) if (!HELD.test(names[heaviest(mesh, i)]!)) body.push(i);
     const step = Math.max(1, Math.floor(body.length / LOW_SAMPLES));
     body = body.filter((_, i) => i % step === 0);
-    rig = { names, parents, partners, body, middle };
+    rig = { names, parents, partners, joints: bound, body, middle };
     rigs.set(mesh, rig);
     return rig;
 }
@@ -284,7 +287,7 @@ function weaponOf(mesh: SkinnedMesh, bone: number): Weapon {
 
 /** Swaps left and right in one baked row. `rest`: bind-pose vertex → normalized root. */
 function mirrorRow(data: Float32Array, offset: number, mesh: SkinnedMesh, rest: Matrix4, held: string | undefined): void {
-    const { names, parents, partners, middle } = rigOf(mesh, rest);
+    const { names, parents, partners, joints, middle } = rigOf(mesh, rest);
     // (found before the scratch matrices are in use)
     const weapon = held === undefined ? null : weaponOf(mesh, names.indexOf(held));
     const source = data.slice(offset, offset + names.length * 16);
@@ -299,6 +302,15 @@ function mirrorRow(data: Float32Array, offset: number, mesh: SkinnedMesh, rest: 
             // on one side only (a bowstring, the fingers on the grip): its own motion on the bone that carries it
             const parent = parents[i]! * 16;
             _m.fromArray(source, i * 16).premultiply(_inv.fromArray(source, parent).invert()).premultiply(_inv.fromArray(data, offset + parent));
+        }
+        if (parents[i]! >= 0) {
+            // the two sides of a rig are never quite alike: a joint that was closed stays closed
+            const parent = parents[i]! * 16, joint = joints[i]!;
+            const open = joint.clone().applyMatrix4(_inv.fromArray(source, i * 16)).distanceTo(joint.clone().applyMatrix4(_inv.fromArray(source, parent)));
+            if (open < 1e-3) {
+                const gap = joint.clone().applyMatrix4(_inv.fromArray(data, offset + parent)).sub(joint.clone().applyMatrix4(_m));
+                _m.premultiply(_inv.makeTranslation(gap.x, gap.y, gap.z));
+            }
         }
         if (weapon && name === held) {
             const { flip, grip } = weapon;
