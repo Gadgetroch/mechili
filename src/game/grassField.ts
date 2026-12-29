@@ -36,6 +36,7 @@ import {
 } from 'three';
 import { firePatchesUniform, mulberry32 } from './map';
 import { GRASS_VARIANTS, SLOPE_GROUND_FNS, slopeNoiseJs } from './groundQuality';
+import { SLOPE_GROUND_FNS_BAKED, slopeNoiseUniform } from './slopeNoiseTexture';
 
 export interface GrassFieldOptions {
     halfW: number;
@@ -67,7 +68,7 @@ const GRASS_NEAR = 110;
 const GRASS_FAR = 170;
 
 /** chunk edge length (world units) — the culling granularity */
-const CHUNK = 16;
+const CHUNK = 32;
 /** the grid the grass mask is sampled on (world units) */
 const MASK_CELL = 2;
 /** blades per tuft on average (2 … 5) */
@@ -225,11 +226,14 @@ export class GrassField {
             shader.uniforms.uDryGrass = this.dryGrass;
             Object.assign(shader.uniforms, this.board);
             shader.uniforms.uWindStrength = windStrengthUniform;
+            const bakedNoise = slopeNoiseUniform.value !== null;
+            if (bakedNoise) shader.uniforms.uSlopeNoise = slopeNoiseUniform;
             shader.vertexShader =
                 WIND_GLSL +
-                SLOPE_GROUND_FNS +
+                (bakedNoise ? SLOPE_GROUND_FNS_BAKED : SLOPE_GROUND_FNS) +
                 `attribute vec4 aBlade;   // root x, y, z, yaw
 attribute vec4 aShape;   // width, height, lean, tint
+attribute vec4 aTone;    // its own brightness roll, its patch of lawn (worked out once, when planted)
 uniform float uTime;
 uniform vec2 uBoardHalf;
 uniform vec4 uGrid;
@@ -252,9 +256,6 @@ varying float vBurn;
 varying float vFire;
 varying vec2 vZone;
 varying vec2 vBladeVar;
-float bladeHash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
 // the board's height at a point: bilinear between the grid's nodes
 float boardHeight(vec2 p) {
     vec2 f = (p + uBoardHalf) / uGrid.zw;
@@ -328,7 +329,7 @@ float boardHeight(vec2 p) {
     float camFade = 1.0 - smoothstep(${this.near.toFixed(1)}, ${this.far.toFixed(1)}, distance(cameraPosition, root));
     // burnt: down to stubble, and on the worst of it most blades are gone
     float h = aShape.y * mix(1.0, 0.22, burn) * (1.0 - squash) * camFade;
-    float gone = step(0.35 + 0.6 * bladeHash(root.xz), burn * burn);
+    float gone = burn > 0.5 ? step(0.35 + 0.6 * aTone.x, burn * burn) : 0.0;
     // no grass in the water (painted, a moat — under its ice too, which a fire may melt open):
     // read off the ground as it is now, so it follows every change of the water
     if (onBoard) gone = max(gone, step(root.y, ${(LAKE_WATER_Y + 0.25).toFixed(2)}));
@@ -340,7 +341,7 @@ float boardHeight(vec2 p) {
     vec3 transformed = vec3(local.x * c + local.z * s, local.y, -local.x * s + local.z * c) + root;
     // the wind (see WIND): the tip leans with it, growing with the square of the height,
     // and dips a little so the blade keeps its length
-    float windK = windLean(root.xz, uTime) * t * t * h;
+    float windK = t > 0.0 ? windLean(root.xz, uTime) * t * t * h : 0.0;
     transformed.xz += windDir() * windK;
     transformed.y -= 0.35 * windK * windK / max(h, 0.05);
     // snow buries the lower half of every blade
@@ -353,14 +354,10 @@ float boardHeight(vec2 p) {
     vBurn = burn;
     // x: this blade's own brightness roll; y: a soft patch across the lawn (tens of units wide),
     // so whole stretches run a little darker or yellower than their neighbours
-    vec2 pp = root.xz / 23.0;
-    vec2 pi = floor(pp);
-    vec2 pf = pp - pi;
-    pf = pf * pf * (3.0 - 2.0 * pf);
-    // ('patch' is a reserved word in GLSL ES 3)
-    float lawnPatch = mix(mix(bladeHash(pi), bladeHash(pi + vec2(1.0, 0.0)), pf.x),
-                          mix(bladeHash(pi + vec2(0.0, 1.0)), bladeHash(pi + vec2(1.0, 1.0)), pf.x), pf.y);
-    vBladeVar = vec2(bladeHash(root.xz * 1.37 + 5.1), lawnPatch);
+    // (from afar the blades are as light as the lawn they stand on: no dark specks)
+    float afar = smoothstep(30.0, 90.0, distance(cameraPosition, root));
+    vBladeVar = vec2(mix(aTone.x, 1.0, afar), aTone.y);
+    vBladeT = max(t, 0.4 * afar);
     // the ground's own lush / straw zones under this blade (the same noise and edges the ground's
     // grass variants use — groundQuality grassVariantsGlsl), so a blade on dry ground is dry too
     {
@@ -397,7 +394,7 @@ varying float vSnow;
                         '#include <color_fragment>',
                         `#include <color_fragment>
     // deep green at the root (in the shade of the others), fresher toward the tip
-    vec3 root = mix(vec3(0.03, 0.048, 0.016), vec3(0.075, 0.064, 0.026), vZone.y);
+    vec3 root = mix(vec3(0.052, 0.078, 0.024), vec3(0.115, 0.098, 0.04), vZone.y);
     // muted tips, greener or drier per tuft; only now and then a bright yellow-green one
     vec3 tip = mix(vec3(0.08, 0.135, 0.036), vec3(0.115, 0.145, 0.046), vBladeTint);
     tip = mix(tip, vec3(0.14, 0.17, 0.05), smoothstep(0.9, 1.0, vBladeTint));
@@ -411,9 +408,9 @@ varying float vSnow;
     // yellow and some blue-green, and whole patches of the lawn a shade apart
     float shade = mix(0.65, 1.0, vBladeVar.x) * mix(0.82, 1.0, vBladeVar.y);
     vec3 hueShift = mix(vec3(0.92, 1.0, 1.1), vec3(1.08, 1.0, 0.86), vBladeTint * 0.6 + vBladeVar.y * 0.4);
-    grass *= shade * hueShift * mix(0.85, 1.55, vBladeT);
+    grass *= shade * hueShift * mix(1.0, 2.2, vBladeT);
     // a blade is folded along its middle: one half catches less light
-    grass *= mix(0.74, 1.06, vBladeSide);
+    grass *= mix(0.84, 1.06, vBladeSide);
     vec3 dry = mix(grass * vec3(1.35, 1.15, 0.55), vec3(0.42, 0.36, 0.14), 0.3);
     grass = mix(grass, dry, uDryGrass * (0.6 + 0.4 * vBladeTint));
     // under snow the grass is white, the whole blade
@@ -443,7 +440,7 @@ varying float vSnow;
     nonPerturbedNormal = normal;`,
                     );
         };
-        mat.customProgramCacheKey = () => `grass-field-v21-tufts-${this.far.toFixed(0)}-${WIND_CACHE_KEY}`;
+        mat.customProgramCacheKey = () => `grass-field-v24-${slopeNoiseUniform.value ? 'bn-' : ''}tufts-${this.far.toFixed(0)}-${WIND_CACHE_KEY}`;
         return mat;
     }
 
@@ -521,6 +518,7 @@ varying float vSnow;
                 const tries = Math.round(CHUNK * CHUNK * density);
                 const blade: number[] = [];
                 const shape: number[] = [];
+                const tone: number[] = [];
                 let minY = Infinity;
                 let maxY = -Infinity;
                 // Grass grows in tufts, not as single spikes: the same number of blades, gathered
@@ -540,6 +538,7 @@ varying float vSnow;
                     const grown = 1 + hollow * (hollow > 0 ? PATCHES.valleyHeight : PATCHES.ridgeHeight);
                     const h0 = (tall ? 0.5 + rng() * 0.25 : 0.26 + rng() * 0.2) * grown * o.size;
                     const tint0 = rng();
+                    const lawn = Math.round(slopeNoiseJs(tx / 23, tz / 23) * 255);
                     const spin = rng() * Math.PI * 2;
                     for (let b = 0; b < count; b++) {
                         // around the root, spread evenly round with some jitter
@@ -556,6 +555,7 @@ varying float vSnow;
                         blade.push(x, y - 0.03, z, yaw);
                         // narrow blades (a strip read too wide close up)
                         shape.push((0.035 + rng() * 0.035) * o.size, h, lean, tint);
+                        tone.push(Math.floor(rng() * 256), lawn, 0, 0);
                         minY = Math.min(minY, y);
                         maxY = Math.max(maxY, y + h);
                     }
@@ -569,6 +569,7 @@ varying float vSnow;
                 geo.setAttribute('normal', this.blade.getAttribute('normal'));
                 geo.setAttribute('aBlade', new InstancedBufferAttribute(new Float32Array(blade), 4));
                 geo.setAttribute('aShape', new InstancedBufferAttribute(new Float32Array(shape), 4));
+                geo.setAttribute('aTone', new InstancedBufferAttribute(new Uint8Array(tone), 4, true));
                 geo.instanceCount = n;
                 // the blade geometry's own bounds are one blade: give the chunk its real ones
                 // (with room for the board's ground to sink into a crater or rise into a ridge under them)

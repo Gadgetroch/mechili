@@ -626,9 +626,9 @@ interface Lawn {
     segments: number;
 }
 const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
-    ultra: { band: 170, density: 14, size: 1.5, reach: 1, segments: 3 },
-    high: { band: 90, density: 9, size: 1.7, reach: 0.85, segments: 2 },
-    medium: { band: 30, density: 4.5, size: 1.9, reach: 0.7, segments: 2 },
+    ultra: { band: 170, density: 9, size: 1.6, reach: 1, segments: 3 },
+    high: { band: 90, density: 8, size: 1.8, reach: 1, segments: 2 },
+    medium: { band: 30, density: 5, size: 2, reach: 1, segments: 2 },
 };
 
 /** after the ground (GROUND_ORDER), before the overlays on it (1) */
