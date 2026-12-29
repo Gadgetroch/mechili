@@ -267,6 +267,12 @@
     "presetCustom": "Egendefinert",
     "presetOff": "Av",
     "advanced": "Avanserte innstillinger",
+    "group": {
+      "picture": "Bilde",
+      "world": "Verden",
+      "battle": "Kamp",
+      "interface": "Grensesnitt"
+    },
     "scenery": "Natur",
     "sceneryHint": "verdensdetaljer og vær",
     "groundEffects": "Bakkeeffekter",

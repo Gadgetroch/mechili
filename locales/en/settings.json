@@ -269,6 +269,12 @@
     "presetLabel": "Preset",
     "presetOff": "Off",
     "advanced": "Advanced settings",
+    "group": {
+      "picture": "Picture",
+      "world": "World",
+      "battle": "Battle",
+      "interface": "Interface"
+    },
     "scenery": "Scenery",
     "sceneryHint": "world detail & weather",
     "groundEffects": "Ground effects",

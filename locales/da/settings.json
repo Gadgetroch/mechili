@@ -267,6 +267,12 @@
     "presetCustom": "Tilpasset",
     "presetOff": "Slukket",
     "advanced": "Avancerede indstillinger",
+    "group": {
+      "picture": "Billede",
+      "world": "Verden",
+      "battle": "Kamp",
+      "interface": "Brugerflade"
+    },
     "scenery": "Landskab",
     "sceneryHint": "verdensdetaljer og vejr",
     "groundEffects": "Jordeffekter",

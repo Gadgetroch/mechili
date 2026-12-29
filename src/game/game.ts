@@ -3493,8 +3493,8 @@ export class Game {
     }
 
     /** compile + upload the detailed ground / meadow once their materials are in */
-    private warmDetailedGround(): void {
-        void Promise.all([this.map.groundReady, this.scenery.meadowReady]).then(() => {
+    private warmDetailedGround(): Promise<void> {
+        return Promise.all([this.map.groundReady, this.scenery.meadowReady]).then(() => {
             if (this.disposed) return;
             this.renderer.compile(this.scene, this.rig.camera);
             this.renderFrame();
@@ -3906,7 +3906,7 @@ export class Game {
      * and unit shadow casting. Re-warms GPU programs when graphics tiers change
      * so new shadow/fog/fire variants are compiled before the next combat frame.
      */
-    private applyPrefs(): void {
+    private applyPrefs(): void | Promise<void> {
         if (this.disposed) return;
         const p = prefs();
         // the controls exist from the constructor on (this listener is registered a bit earlier)
@@ -3927,7 +3927,7 @@ export class Game {
         audio.unlock();
         if (gpuDirty) {
             this.warmGpuPrograms();
-            this.warmDetailedGround();
+            return this.warmDetailedGround();
         }
     }
 
