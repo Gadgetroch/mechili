@@ -28,6 +28,22 @@ const bitmaps = usable ? new ImageBitmapLoader() : null;
 bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 const images = new TextureLoader();
 
+/**
+ * Pictures on their way. three.js's loader hands the second of two callers asking for the same
+ * picture at once `undefined` (its cached promise resolves to nothing): the ground and the
+ * scenery both do, on a graphics change, and the next frame threw.
+ */
+const decoding = new Map<string, Promise<ImageBitmap>>();
+
+function decode(loader: ImageBitmapLoader, url: string): Promise<ImageBitmap> {
+    let bitmap = decoding.get(url);
+    if (!bitmap) {
+        bitmap = loader.loadAsync(url).finally(() => decoding.delete(url));
+        decoding.set(url, bitmap);
+    }
+    return bitmap;
+}
+
 function fromBitmap(bitmap: ImageBitmap, into = new Texture()): Texture {
     into.image = bitmap;
     // already flipped while decoding
@@ -39,7 +55,7 @@ function fromBitmap(bitmap: ImageBitmap, into = new Texture()): Texture {
 /** Load a texture, decoded in the background where it can be (see above). */
 export async function loadTextureDecoded(url: string): Promise<Texture> {
     if (!bitmaps) return images.loadAsync(url);
-    return fromBitmap(await bitmaps.loadAsync(url));
+    return fromBitmap(await decode(bitmaps, url));
 }
 
 /** Like TextureLoader.load: the texture at once, its picture when it has arrived. */
@@ -48,10 +64,8 @@ export function textureDecoded(url: string): Texture {
     const texture = new Texture();
     // flipY now already: the material may set up before the picture arrives
     texture.flipY = false;
-    bitmaps.load(
-        url,
+    decode(bitmaps, url).then(
         (bitmap) => fromBitmap(bitmap, texture),
-        undefined,
         (e) => console.warn('[textures] load failed', url, e),
     );
     return texture;
