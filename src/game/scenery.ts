@@ -905,7 +905,6 @@ export class Scenery {
     constructor(map: BattleMap, seed = 20260709, landscape: LandscapeData | null = null, biome?: Biome) {
         // a static map brings its own world
         this.look = biomeLook(landscape ? undefined : biome);
-        map.setBiomeGround({ tint: this.look.groundTint, soil: this.look.soil, pools: this.look.boardPools });
         summerDryUniform.value = this.look.dryFloor;
         const rng = mulberry32(seed);
         this.seed = seed;

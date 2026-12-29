@@ -1277,15 +1277,10 @@ export class BattleMap {
     }
 
     private biomeGround: BiomeGround = { tint: [1, 1, 1], soil: null, pools: false };
-    private groundMeshRef: Mesh | null = null;
 
-    /** the biome's ground over the board; must come before the detailed ground is built */
+    /** the biome's ground over the board; must come before createMesh */
     setBiomeGround(ground: BiomeGround): void {
         this.biomeGround = ground;
-        const material = this.groundMeshRef?.material as MeshStandardMaterial | undefined;
-        if (!material) return;
-        material.color.setRGB(...ground.tint);
-        this.defineBiomeGround(material);
     }
 
     private defineBiomeGround(material: MeshStandardMaterial): void {
@@ -1315,7 +1310,6 @@ export class BattleMap {
         this.attachGroundShader(material, macro, { hazardMask });
         this.defineBiomeGround(material);
         const mesh = new Mesh(geometry, material);
-        this.groundMeshRef = mesh;
         mesh.renderOrder = GROUND_ORDER;
         mesh.receiveShadow = true;
         // ground effects 'off' keeps the plain macro canvas — no detail textures /
@@ -3017,8 +3011,6 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
      * files are missing) the ground keeps the plain macro look.
      */
     private async upgradeGroundMaterial(mesh: Mesh, macro: CanvasTexture, seed: number): Promise<void> {
-        // (the scenery names the biome right after the mesh is made, before this first await returns)
-        await Promise.resolve();
         const soil = this.biomeGround.soil;
         const grass = await loadGrassTextures(soil);
         if (!grass?.albedo) return;
