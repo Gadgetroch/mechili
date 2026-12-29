@@ -14,6 +14,8 @@ const CAVITY = 0.8;
 const VIVID = 0.12;
 /** ambient light taken from faces that look down */
 const UNDERSIDE = 0.4;
+/** the brightest a painted surface may be: whiter than this it blooms like a lamp in the sun */
+const WHITEST = 0.5;
 
 /**
  * Relief and steel for figures that only have a colour texture. Both come from the colour the
@@ -45,6 +47,7 @@ export function attachUnitSurface(material: MeshStandardMaterial, typeId: string
 		diffuseColor.rgb *= max( 0.15, 1.0 + detail * ( detail < 0.0 ? ${CAVITY.toFixed(2)} : ${CRISP.toFixed(2)} ) );
 		float l = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 		diffuseColor.rgb = max( mix( vec3( l ), diffuseColor.rgb, ${(1 + VIVID).toFixed(2)} ), 0.0 );
+		diffuseColor.rgb *= min( 1.0, ${WHITEST.toFixed(2)} / max( l, 0.01 ) );
 	}`,
                 )
                 .replace(
@@ -59,7 +62,7 @@ export function attachUnitSurface(material: MeshStandardMaterial, typeId: string
 	metalnessFactor = mix( metalnessFactor, 0.75, steel );
 	// worn spots stay dull, polished ones shine
 	roughnessFactor = mix( roughnessFactor, mix( 0.55, 0.32, smoothstep( 0.08, 0.4, skinLight ) ), steel );
-	diffuseColor.rgb *= 1.0 + 0.6 * steel;`,
+	diffuseColor.rgb *= 1.0 + 0.6 * steel * ( 1.0 - smoothstep( 0.25, 0.5, skinLight ) );`,
                 )
                 .replace(
                     '#include <lights_fragment_end>',
