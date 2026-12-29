@@ -69,7 +69,7 @@ import {
 } from './map';
 import { isSeaShape } from './terrainShapes';
 import { injectSeaSwell, SEA_DEPTH_SNIPPET, SEA_FRAGMENT_DECLS, SEA_REACH, SEA_SWELL_SNIPPET, SeaWorld, seaWaterGeometry } from './seaWorld';
-import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGB, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
+import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
 import {
     barkUrl,
     foliageUrl,
@@ -4076,20 +4076,18 @@ ${pgClose}`;
             if (shore) {
                 inject += `
     // gravel shore where the geometry says so: lake banks + rare dry patches
-    diffuseColor.rgb = mix(diffuseColor.rgb, ${texRGB('uShore', `vWorldXZ / ${shoreTile.toFixed(1)}`, hexDetail)}, vBeach);`;
+${texRGBWhere('shoreTex', 'vBeach > 0.0', 'uShore', `vWorldXZ / ${shoreTile.toFixed(1)}`, hexDetail)}    diffuseColor.rgb = mix(diffuseColor.rgb, shoreTex, vBeach);`;
                 if (sand) {
                     inject += `
     // lake beds: sand on the bank and in the shallows, gravel through the middle,
     // everything under the water darker and cooler with depth, a wet bank and
     // lapping foam${lakeCaustics ? ', caustics on the shallow bed' : ''}
     float lbDepth = ${WATER_LEVEL_Y.toFixed(2)} - vTerrainH;
-    // sampled outside the branch below: a mip-mapped fetch needs uniform control flow
-    vec3 lbSandTex = ${texRGB('uSand', `vWorldXZ / ${LAKE_SAND_TILE.toFixed(1)}`, hexDetail)};
-    vec3 lbGravelBig = ${texRGB('uShore', `vWorldXZ / ${LAKE_GRAVEL_BIG_TILE.toFixed(1)} + vec2(0.37, 0.61)`, hexDetail)};
-    // how big the lake here is (0 pond .. 1 big lake): small water gets calmer shores
+    bool lbNear = vBeach > 0.001 || lbDepth > -0.7;
+${texRGBWhere('lbSandTex', 'lbNear', 'uSand', `vWorldXZ / ${LAKE_SAND_TILE.toFixed(1)}`, hexDetail)}${texRGBWhere('lbGravelBig', 'lbNear', 'uShore', `vWorldXZ / ${LAKE_GRAVEL_BIG_TILE.toFixed(1)} + vec2(0.37, 0.61)`, hexDetail)}    // how big the lake here is (0 pond .. 1 big lake): small water gets calmer shores
     float lbLakeSize = smoothstep(${LAKE_SIZE_SMALL.toFixed(2)}, ${LAKE_SIZE_BIG.toFixed(2)}, texture2D(uLakeDepthTex, (vWorldXZ + uLakeDepthSpan) / (2.0 * uLakeDepthSpan)).g);
     // only near water (or on a gravel patch) does any of this change the colour
-    if (vBeach > 0.001 || lbDepth > -0.7) {
+    if (lbNear) {
         float lbSand = vBeach * (1.0 - smoothstep(0.3, 2.4, lbDepth)) * uLakeBed;
         diffuseColor.rgb = mix(diffuseColor.rgb, lbSandTex, lbSand);
         // the floor itself: not one gravel. Three noise scales pick where the stones
@@ -4160,15 +4158,15 @@ ${OUTER_MOUNTAIN_SNOW_GLSL}
                 inject += `
 ${ROCK_TRIPLANAR_GLSL}
 ${rockNormal ? rockNormalWorldGlsl(rockTile) : '    vec3 rnWorld = rkN;'}
-    // rock under everything (before snow): where the rock's own bumps light the surface
-    float rkUnder = max(smoothstep(16.0, 55.0, vTerrainH), smoothstep(0.32, 0.58, vSlope) * smoothstep(3.0, 9.0, vTerrainH));
 ${ROCK_SNOW_GLSL}
     rockF = max(rkUnder * (1.0 - snowF), cliffStrip * (0.14 + breakup * 0.4) * mix(0.1, 0.65, deepWinter));
     // Authored paint: force rock / suppress rock for grass shelves
     rockF = clamp( mix( rockF, 1.0, vRock ) * ( 1.0 - vGrass ), 0.0, 1.0 );
     float rkBumpF = clamp( mix( rkUnder, 1.0, vRock ) * ( 1.0 - vGrass ), 0.0, 1.0 );
     snowF = clamp( mix( snowF, 1.0, vSnow ) * ( 1.0 - vGrass * ( 1.0 - smoothstep( 0.25, 0.7, uSnowCover ) ) ) * ( 1.0 - vRock * 0.85 ), 0.0, 1.0 );
-    vec3 rockCol = rockTri( uRock, ${rockTile.toFixed(1)} );
+    vec3 rockCol = vec3( 0.0 );
+    if ( rockF > 0.0 ) {
+    rockCol = rockTri( uRock, ${rockTile.toFixed(1)} );
 ${ROCK_MACRO_GLSL}
     rockCol *= mix(vec3(1.0), vec3(0.42, 0.4, 0.38), deepWinter * mountainZone);`;
                 if (rockPhoto1) {
@@ -4187,13 +4185,13 @@ ${ROCK_MACRO_GLSL}
     rockCol = mix( rockCol, rockCol * ( rockPhoto / rpLum ), rockSoft * ${rk.strength.toFixed(2)} );`;
                 }
                 inject += `
+    }
     diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockF);`;
                 if (shore) {
                     inject += `
     // scree pockets: shore gravel (small stones piled in concave gullies)
     float screeShow = clamp( vScree * mountainZone * ( 1.0 - snowF ), 0.0, 1.0 );
-    vec3 gravelCol = ${texRGB('uShore', `vWorldXZ / ${shoreMountainTile.toFixed(1)}`, hexDetail)};
-    diffuseColor.rgb = mix( diffuseColor.rgb, gravelCol, screeShow * max( rockF, 0.3 ) );`;
+${texRGBWhere('gravelCol', 'screeShow > 0.0', 'uShore', `vWorldXZ / ${shoreMountainTile.toFixed(1)}`, hexDetail)}    diffuseColor.rgb = mix( diffuseColor.rgb, gravelCol, screeShow * max( rockF, 0.3 ) );`;
                 }
                 inject += `
     // moss: mid-elevation cliffs/crevices only (~40–100 wu), baked in aMoss
@@ -4256,16 +4254,18 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                     ? 'hexTileNormal( normalMap, ( vMapUv + uHexShift ) * uDetailScale )'
                     : `texture2D( normalMap, ${hex ? '( vMapUv + uHexShift )' : 'vMapUv'} * uDetailScale ).xyz * 2.0 - 1.0`;
                 const closeNRead = hexNormals
-                    ? 'hexTileNormal( normalMap, ( vMapUv + uHexShift ) * uCloseRepeat )'
-                    : `texture2D( normalMap, ${hex ? '( vMapUv + uHexShift )' : 'vMapUv'} * uCloseRepeat ).xyz * 2.0 - 1.0`;
+                    ? 'hexTileNormalGrad( normalMap, ( vMapUv + uHexShift ) * uCloseRepeat, closeDx, closeDy )'
+                    : `textureGrad( normalMap, ${hex ? '( vMapUv + uHexShift )' : 'vMapUv'} * uCloseRepeat, closeDx, closeDy ).xyz * 2.0 - 1.0`;
                 let normalInject = `#include <normal_fragment_maps>
 \tvec3 detailN = ${detailNRead};
 \tdetailN.xy *= uDetailStrength;
 \tnormal = normalize( vec3( normal.xy + detailN.xy, normal.z ) );`;
                 if (profile.closeRepeat > 1.01) {
                     normalInject += `
-\tvec3 closeN = ${closeNRead};
-\tnormal = normalize( mix( normal, closeN, closeW ) );`;
+\tif ( closeW > 0.0 ) {
+\t\tvec3 closeN = ${closeNRead};
+\t\tnormal = normalize( mix( normal, closeN, closeW ) );
+\t}`;
                 }
                 frag = frag.replace('#include <normal_fragment_maps>', normalInject);
             }
@@ -5424,14 +5424,26 @@ const ROCK_TRIPLANAR_GLSL = `
     vec3 rkS = step( 0.0, rkN ) * 2.0 - 1.0;
     vec2 rkQX = vec2( -rkP.z * rkS.x, rkP.y );
     vec2 rkQY = vec2( -rkP.x * rkS.y, rkP.z );
-    vec2 rkQZ = vec2( rkP.x * rkS.z, rkP.y );`;
+    vec2 rkQZ = vec2( rkP.x * rkS.z, rkP.y );
+    // the same three for the screen derivatives: the rock is only read where there is rock
+    vec3 rkDx = dFdx( rkP );
+    vec3 rkDy = dFdy( rkP );
+    vec4 rkGX = vec4( -rkDx.z * rkS.x, rkDx.y, -rkDy.z * rkS.x, rkDy.y );
+    vec4 rkGY = vec4( -rkDx.x * rkS.y, rkDx.z, -rkDy.x * rkS.y, rkDy.z );
+    vec4 rkGZ = vec4( rkDx.x * rkS.z, rkDx.y, rkDy.x * rkS.z, rkDy.y );
+    // rock under everything (before snow): where the rock's own bumps light the surface
+    float rkUnder = max(smoothstep(16.0, 55.0, vTerrainH), smoothstep(0.32, 0.58, vSlope) * smoothstep(3.0, 9.0, vTerrainH));
+    bool rkAny = max( max( rkUnder, vRock ), cliffStrip ) > 0.0;`;
 
 /** GLSL (global scope): a texture read triplanar with the weights / UVs above, `tile` wu per repeat */
 const ROCK_TRIPLANAR_FNS = `
-vec3 rockTriSample( sampler2D t, float tile, vec2 qx, vec2 qy, vec2 qz, vec3 w ) {
-    return texture2D( t, qx / tile ).rgb * w.x + texture2D( t, qy / tile ).rgb * w.y + texture2D( t, qz / tile ).rgb * w.z;
+vec4 rockRead( sampler2D t, float tile, vec2 q, vec4 g ) {
+    return textureGrad( t, q / tile, g.xy / tile, g.zw / tile );
 }
-#define rockTri( t, tile ) rockTriSample( t, tile, rkQX, rkQY, rkQZ, rkW )
+vec3 rockTriSample( sampler2D t, float tile, vec2 qx, vec2 qy, vec2 qz, vec4 gx, vec4 gy, vec4 gz, vec3 w ) {
+    return rockRead( t, tile, qx, gx ).rgb * w.x + rockRead( t, tile, qy, gy ).rgb * w.y + rockRead( t, tile, qz, gz ).rgb * w.z;
+}
+#define rockTri( t, tile ) rockTriSample( t, tile, rkQX, rkQY, rkQZ, rkGX, rkGY, rkGZ, rkW )
 `;
 
 /** how strongly the rock normal map bends the light (1 = as baked) */
@@ -5481,17 +5493,20 @@ function rockNormalWorldGlsl(rockTile: number): string {
     const big = ROCK_MACRO.tile.toFixed(1);
     const kb = ROCK_MACRO.normal.toFixed(2);
     return `
-    vec2 rnX = ( texture2D( uRockNormal, rkQX / ${tile} ).xy * 2.0 - 1.0 ) * ${k};
-    vec2 rnY = ( texture2D( uRockNormal, rkQY / ${tile} ).xy * 2.0 - 1.0 ) * ${k};
-    vec2 rnZ = ( texture2D( uRockNormal, rkQZ / ${tile} ).xy * 2.0 - 1.0 ) * ${k};
+    vec3 rnWorld = rkN;
+    if ( rkAny ) {
+    vec2 rnX = ( rockRead( uRockNormal, ${tile}, rkQX, rkGX ).xy * 2.0 - 1.0 ) * ${k};
+    vec2 rnY = ( rockRead( uRockNormal, ${tile}, rkQY, rkGY ).xy * 2.0 - 1.0 ) * ${k};
+    vec2 rnZ = ( rockRead( uRockNormal, ${tile}, rkQZ, rkGZ ).xy * 2.0 - 1.0 ) * ${k};
     // the big layer's bumps add on (same frames, larger tile)
-    rnX += ( texture2D( uRockNormal, rkQX / ${big} ).xy * 2.0 - 1.0 ) * ${kb};
-    rnY += ( texture2D( uRockNormal, rkQY / ${big} ).xy * 2.0 - 1.0 ) * ${kb};
-    rnZ += ( texture2D( uRockNormal, rkQZ / ${big} ).xy * 2.0 - 1.0 ) * ${kb};
-    vec3 rnWorld = normalize( rkN
+    rnX += ( rockRead( uRockNormal, ${big}, rkQX, rkGX ).xy * 2.0 - 1.0 ) * ${kb};
+    rnY += ( rockRead( uRockNormal, ${big}, rkQY, rkGY ).xy * 2.0 - 1.0 ) * ${kb};
+    rnZ += ( rockRead( uRockNormal, ${big}, rkQZ, rkGZ ).xy * 2.0 - 1.0 ) * ${kb};
+    rnWorld = normalize( rkN
         + ( rnX.x * vec3( 0.0, 0.0, -rkS.x ) + rnX.y * vec3( 0.0, 1.0, 0.0 ) ) * rkW.x
         + ( rnY.x * vec3( -rkS.y, 0.0, 0.0 ) + rnY.y * vec3( 0.0, 0.0, 1.0 ) ) * rkW.y
-        + ( rnZ.x * vec3( rkS.z, 0.0, 0.0 ) + rnZ.y * vec3( 0.0, 1.0, 0.0 ) ) * rkW.z );`;
+        + ( rnZ.x * vec3( rkS.z, 0.0, 0.0 ) + rnZ.y * vec3( 0.0, 1.0, 0.0 ) ) * rkW.z );
+    }`;
 }
 
 /**

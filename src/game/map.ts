@@ -22,7 +22,7 @@ import { firePatchTexture } from './firePatchTexture';
 import { FROST_SUN_GLSL, frostSunUniform } from './frostSun';
 import { TerrainGrid } from './terrainGrid';
 import { DEFAULT_TERRAIN_SHAPE, ISLANDS, isSeaShape, type TerrainShape } from './terrainShapes';
-import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, WEAR_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, LAWN_SNOW_COLOR_GLSL, SLOPE_ROCK_NORMAL, SLOPE_ROCK_NORMAL_APPLY_GLSL, texRGB, GRASS_VARIANTS, GRASS_VARIANTS_MAP_FRAGMENT_GLSL, grassVariantsGlsl, SLOPE_GROUND_FNS, groundZonesGlsl, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL } from './groundQuality';
+import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, WEAR_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, LAWN_SNOW_COLOR_GLSL, SLOPE_ROCK_NORMAL, SLOPE_ROCK_NORMAL_APPLY_GLSL, texRGBWhere, GRASS_VARIANTS, GRASS_VARIANTS_MAP_FRAGMENT_GLSL, grassVariantsGlsl, SLOPE_GROUND_FNS, groundZonesGlsl, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL } from './groundQuality';
 import {
     grassAlbedoUrl,
     grassNormalUrl,
@@ -2684,7 +2684,8 @@ void main() {`,
                 inject +=
                     '\tfloat baseWearR = texture2D(uBaseSandMask, vMacroUv).r;\n' +
                     '\tfloat baseSandM = smoothstep(0.06, 0.38, baseWearR - (preSnowLum - 0.25) * 0.35);\n' +
-                    `\tdiffuseColor.rgb = mix(diffuseColor.rgb, ${texRGB('uSand', 'vMapUv', hexDetail)}, baseSandM);\n`;
+                    texRGBWhere('baseSandTex', 'baseSandM > 0.0', 'uSand', 'vMapUv', hexDetail) +
+                    '\tdiffuseColor.rgb = mix(diffuseColor.rgb, baseSandTex, baseSandM);\n';
             }
             // Soft weather frost. Unit footprints / blood / scorch paint after.
             inject +=
@@ -2726,10 +2727,10 @@ void main() {`,
                 inject +=
                     '\tvec3 wear = texture2D(uSandMask, vMacroUv).rgb;\n' +
                     '\tfloat sandLum = preSnowLum;\n' +
-                    `\tvec3 sandTexel = ${texRGB('uSand', 'vMapUv', hexDetail)};\n` +
                     '\tfloat scorchM = smoothstep(0.04, 0.34, wear.b);\n' +
                     '\tfloat bloodM = smoothstep(0.08, 0.35, wear.g);\n' +
                     '\tfloat sandM = smoothstep(0.06, 0.38, wear.r - (sandLum - 0.25) * 0.35);\n' +
+                    texRGBWhere('sandTexel', 'scorchM + sandM > 0.0', 'uSand', 'vMapUv', hexDetail) +
                     // Soft organic ash (no floor-grid — that read as pixels).
                     '\tfloat ashA = fract( sin( dot( vMapUv * 11.0, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );\n' +
                     '\tfloat ashB = fract( sin( dot( vMapUv * 29.0, vec2( 269.5, 183.3 ) ) ) * 43758.5453 );\n' +
@@ -2789,16 +2790,18 @@ void main() {`,
                     ? 'hexTileNormal( normalMap, ( vMapUv + uHexShift ) * uDetailScale )'
                     : 'texture2D( normalMap, vMapUv * uDetailScale ).xyz * 2.0 - 1.0';
                 const closeNRead = hexNormals
-                    ? 'hexTileNormal( normalMap, ( vMapUv + uHexShift ) * uCloseRepeat )'
-                    : 'texture2D( normalMap, vMapUv * uCloseRepeat ).xyz * 2.0 - 1.0';
+                    ? 'hexTileNormalGrad( normalMap, ( vMapUv + uHexShift ) * uCloseRepeat, closeDx, closeDy )'
+                    : 'textureGrad( normalMap, vMapUv * uCloseRepeat, closeDx, closeDy ).xyz * 2.0 - 1.0';
                 let normalInject = `#include <normal_fragment_maps>
 \tvec3 detailN = ${detailNRead};
 \tdetailN.xy *= uDetailStrength;
 \tnormal = normalize( vec3( normal.xy + detailN.xy, normal.z ) );`;
                 if (useCloseTile) {
                     normalInject += `
-\tvec3 closeN = ${closeNRead};
-\tnormal = normalize( mix( normal, closeN, closeW ) );`;
+\tif ( closeW > 0.0 ) {
+\t\tvec3 closeN = ${closeNRead};
+\t\tnormal = normalize( mix( normal, closeN, closeW ) );
+\t}`;
                 }
                 frag = frag.replace('#include <normal_fragment_maps>', normalInject);
             }
