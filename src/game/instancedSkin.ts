@@ -1429,6 +1429,9 @@ function shieldOnRay(proxy: Object3D, skin: InstancedSkinData, s: SkinAnimState,
     return true;
 }
 
+const _posed: (Matrix4 | undefined)[] = [];
+const _poses: Matrix4[] = [];
+
 export function instancedSkinBoneAt(
     proxy: Object3D,
     worldPoint: Vector3,
@@ -1459,6 +1462,7 @@ export function instancedSkinBoneAt(
     // (a shield is few vertices: every one of them, listed once; the whole body is sampled)
     const only = onlyBone === undefined ? null : boneOnlyVertices(skin, onlyBone);
     const n = only ? only.length : pos.count;
+    _posed.length = 0; // each bone's pose is worked out once, however many vertices it carries
     for (let j = 0; j < n; j += only ? 1 : step) {
         const i = only ? only[j]! : j;
         if (core && !core[i]) continue;
@@ -1466,8 +1470,9 @@ export function instancedSkinBoneAt(
         for (let k = 0; k < 4; k++) {
             const w = wts.getComponent(i, k);
             if (w <= 0) continue;
-            boneNow(skin, s, idx.getComponent(i, k), _skin);
-            _v.fromBufferAttribute(pos, i).applyMatrix4(_skin).multiplyScalar(w);
+            const bone = idx.getComponent(i, k);
+            const pose = (_posed[bone] ??= boneNow(skin, s, bone, (_poses[bone] ??= new Matrix4())));
+            _v.fromBufferAttribute(pos, i).applyMatrix4(pose).multiplyScalar(w);
             _best.add(_v);
         }
         const d = _best.applyMatrix4(proxy.matrixWorld).distanceToSquared(worldPoint);
