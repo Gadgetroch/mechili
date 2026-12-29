@@ -7,6 +7,7 @@ import {
     BufferGeometry,
     Group,
     MathUtils,
+    Matrix3,
     Matrix4,
     Mesh,
     MeshStandardMaterial,
@@ -33,6 +34,7 @@ import { assetUrl, hasAsset, onAssetOverlaySwitch } from './assets';
 import { disposeScene } from '../engine/disposeScene';
 import { bakeInstancedSkin, poseInstancedSkinRest, type InstancedSkinData } from './instancedSkin';
 import { BASE_PACK } from './content/basePack';
+import { attachCanvasRipple } from './wind';
 
 /**
  * Units backed by a generated GLB model instead of procedural primitives.
@@ -292,6 +294,10 @@ export function modelBuildKey(spec: ModelSpec, height: number | undefined): stri
 
 type Template = Group;
 const templates = new Map<string, Template>();
+/** buildings with a pennant on the roof (buildingPennants.ts) */
+const PENNANT_MODELS: ReadonlySet<string> = new Set(['stronghold', 'command-tower', 'research-center', 'chapel', 'tent', 'tower']);
+const roofPeaks = new Map<string, { x: number; y: number; z: number }>();
+const roofPerches = new Map<string, readonly { x: number; y: number; z: number }[]>();
 const loader = getGltfLoader();
 
 /** Shared geometry + material for InstancedMesh pools (one entry per material). */
@@ -382,6 +388,48 @@ export function getUnitAttackNodeLocal(id: string): { x: number; y: number; z: n
 /** Rest-local Flag empty offset, or null if the GLB has none. */
 export function getUnitFlagNodeLocal(id: string): { x: number; y: number; z: number } | null {
     return flagNodes.get(id) ?? null;
+}
+
+/** the highest point of a building's model (local, before meshScale): its pennant stands there */
+export function getUnitRoofPeak(id: string): { x: number; y: number; z: number } | null {
+    return roofPeaks.get(id) ?? null;
+}
+
+/** places up on the roof where a bird can sit (local, before meshScale), apart from each other */
+export function getUnitPerches(id: string): readonly { x: number; y: number; z: number }[] {
+    return roofPerches.get(id) ?? [];
+}
+
+const PERCHES = 6;
+
+/** measures the roof once: its top (the middle of the highest vertices) and the perches below it */
+function measureRoof(id: string, root: Object3D): void {
+    const points: { at: Vector3; up: number }[] = [];
+    const turned = new Matrix3();
+    root.traverse((o) => {
+        const position = (o as Mesh).geometry?.getAttribute('position');
+        const normal = (o as Mesh).geometry?.getAttribute('normal');
+        if (!position || !normal) return;
+        turned.getNormalMatrix(o.matrixWorld);
+        for (let i = 0; i < position.count; i++) {
+            points.push({
+                at: new Vector3().fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld),
+                up: new Vector3().fromBufferAttribute(normal, i).applyMatrix3(turned).normalize().y,
+            });
+        }
+    });
+    const high = points.reduce((h, p) => Math.max(h, p.at.y), 0);
+    const top = points.filter((p) => p.at.y >= high * 0.985);
+    if (top.length === 0) return;
+    const middle = top.reduce((sum, p) => sum.add(p.at), new Vector3()).divideScalar(top.length);
+    roofPeaks.set(id, { x: middle.x, y: high, z: middle.z });
+    const perches: Vector3[] = [];
+    const flat = points.filter((p) => p.up > 0.6 && p.at.y > high * 0.55).sort((a, b) => b.at.y - a.at.y);
+    for (const { at } of flat) {
+        if (perches.length >= PERCHES) break;
+        if (at.distanceTo(middle.setY(high)) > high * 0.12 && perches.every((p) => p.distanceTo(at) > high * 0.12)) perches.push(at);
+    }
+    roofPerches.set(id, perches);
 }
 
 /** One authored standing spot, 1-based to match the `Unit1`… node names. */
@@ -982,7 +1030,10 @@ async function loadUnitModelsNow(
             if (BREAKABLE_MODELS.has(id)) {
                 clone.traverse((o) => {
                     const m = (o as Mesh).material;
-                    if (m) for (const mat of Array.isArray(m) ? m : [m]) markBreakable(mat, THIN_MODELS.has(id));
+                    if (m) for (const mat of Array.isArray(m) ? m : [m]) {
+                        markBreakable(mat, THIN_MODELS.has(id));
+                        if (THIN_MODELS.has(id)) attachCanvasRipple(mat);
+                    }
                 });
             }
             const root = normalize(
@@ -1019,6 +1070,7 @@ async function loadUnitModelsNow(
                 ),
             );
             root.updateMatrixWorld(true);
+            if (PENNANT_MODELS.has(id)) measureRoof(id, root);
             const firePick = spec.animation?.fire?.clip;
             const attackLocal = measureAttackNode(
                 root,
