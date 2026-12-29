@@ -2,7 +2,7 @@
  * The one way the game finds a file (plan §17.4–17.5).
  *
  * Every model, texture, font and UI image is requested by its path under
- * `assets/` — `assetUrl('models/scenery/tree-oak.glb')` — instead of a
+ * `assets/` — `assetUrl('models/scenery/bush-round.glb')` — instead of a
  * hard-coded `new URL(…)`. The base game's files come from the generated
  * manifest (`assetManifest.ts`, exactly the files that ship).
  *
@@ -53,7 +53,7 @@ export function baseAssetPaths(): string[] {
 
 /** One file of a level folder, by its path relative to that folder. */
 export interface OverlayFile {
-    /** e.g. `models/scenery/tree-oak.glb` or `data/buildings/stronghold.jsonc` */
+    /** e.g. `models/scenery/bush-round.glb` or `data/buildings/stronghold.jsonc` */
     path: string;
     bytes: ArrayBuffer | Uint8Array;
 }

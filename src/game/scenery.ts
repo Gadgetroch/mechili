@@ -98,8 +98,9 @@ import {
     loadSceneryVegetation,
     placeBillboardInstance,
     placeVegetationInstance,
-    sceneryBoardTrees3d,
+    sceneryBoardBushes3d,
     updateBillboardLight,
+    widestForestScale,
     sceneryHqVegetation,
     snapVegetationSeason,
     setVegetationSeason,
@@ -307,6 +308,15 @@ const ALM_TILT = 0.26;
  * (OUTER_SCALE), so fewer carry the same forest — and cost less.
  */
 const FOREST_TREES = 0.65;
+
+/** beyond this distance from the playable cells a forest tree takes its lighter mesh */
+const FAR_FOREST = 45;
+
+/** how far a spot lies outside the playable cells (the rim not counted) */
+function forestRoom(map: BattleMap, x: number, z: number): number {
+    const rim = map.size.rimCells * CELL;
+    return Math.max(Math.abs(x) - (map.halfW - rim), Math.abs(z) - (map.halfH - rim), 0);
+}
 
 /** the range's one wind, blowing snow off the crests */
 const SNOW_WIND = { x: 0.82, z: 0.57 };
@@ -639,6 +649,27 @@ const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
 
 /** after the ground (GROUND_ORDER), before the overlays on it (1) */
 const SKY_LAST_ORDER = 0.7;
+
+/**
+ * The same sampler, not worked out again for a point asked for lately: the lawn's mask, its slope
+ * and shore tests all land on one grid, each point up to nine times. Exact: only the very same
+ * coordinates count as the same point.
+ */
+function rememberRecent(sample: HeightSampler): HeightSampler {
+    const SIDE = 256;
+    const xs = new Float64Array(SIDE * SIDE).fill(NaN);
+    const zs = new Float64Array(SIDE * SIDE);
+    const heights = new Float64Array(SIDE * SIDE);
+    return (x, z) => {
+        const slot = ((z * 2) & (SIDE - 1)) * SIDE + ((x * 2) & (SIDE - 1));
+        if (xs[slot] !== x || zs[slot] !== z) {
+            heights[slot] = sample(x, z);
+            xs[slot] = x;
+            zs[slot] = z;
+        }
+        return heights[slot]!;
+    };
+}
 
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
@@ -1168,7 +1199,7 @@ export class Scenery {
         };
         // a static map replaces the procedural ring outright — placement,
         // paint and the gameplay height below all read the same surface
-        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : proceduralHeight;
+        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : rememberRecent(proceduralHeight);
         const boardAtBuild = map.reliefSampler();
         this.buildGround = (x, z) => boardAtBuild(x, z) + this.terrainHeight(x, z);
 
@@ -1609,8 +1640,11 @@ export class Scenery {
      * piled at cliff bases (stones fall and stock up), not open slopes.
      */
     private screeAccumAt(x: number, z: number, h: number): number {
-        if (h < 14) return 0;
+        // (nor above the band's end, see the last factors below)
+        if (h < 14 || h >= 285) return 0;
         const hAt = (dx: number, dz: number) => this.terrainHeight(x + dx, z + dz);
+        const inBand = (scree: number) =>
+            Math.min(1, scree * (smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85))) * (0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8)));
         // sample at mountain scale — gullies/corners are tens of wu wide, not mesh-sized
         const near = 18;
         const far = 48;
@@ -1625,6 +1659,7 @@ export class Scenery {
                 hAt(near, near)) /
             8;
         const pocket = smooth01((ring8 - h) / 5.5);
+        if (pocket >= 1) return inBand(1); // nothing below can add to it
         const lapFar =
             (hAt(-far, 0) + hAt(far, 0) + hAt(0, -far) + hAt(0, far) - 4 * h) / far;
         const concave = smooth01(Math.max(0, lapFar) * 0.45);
@@ -1643,10 +1678,7 @@ export class Scenery {
         const dhdz = (hAt(0, fine) - hAt(0, -fine)) / (2 * fine);
         const localSlope = Math.hypot(dhdx, dhdz);
         const talusBed = (1 - smooth01((localSlope - 0.28) / 0.42)) * cliffNearby;
-        let scree = Math.max(pocket, concave * 0.88, talusBed * 0.72);
-        scree *= smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85));
-        scree *= 0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8);
-        return Math.min(1, scree);
+        return inBand(Math.max(pocket, concave * 0.88, talusBed * 0.72));
     }
 
     /** 0..1 — moss only on mid-elevation mountains (not foothills or high peaks). */
@@ -3673,7 +3705,7 @@ export class Scenery {
         for (const mesh of this.authoredMeshes.values()) {
             this.drownedPlants.delete(mesh);
             this.group.remove(mesh);
-            mesh.dispose(); // instance buffers only; geometry + material are the shared billboard asset
+            mesh.dispose(); // instance buffers only; geometry + material are the shared forest tree
         }
         this.authoredMeshes.clear();
         if (this.authoredPlants.length === 0) return;
@@ -4547,7 +4579,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const color = new Color();
         const white = new Color(0xffffff);
         const lighten = (c: Color) => c.lerp(white, 0.45);
-        // Ultra: Tripo on the board, billboards outside (via addHqVegetation).
+        // Ultra: bushes only on the board, the forest outside (via addHqVegetation).
         // High: Tripo on the board, billboards outside (with blob shadows).
         // Medium: billboards everywhere (no low-poly cones, no blob shadows).
         const billboardMix = this.quality === 'high' || this.quality === 'medium';
@@ -4572,7 +4604,11 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             z: (rng() * 2 - 1) * Math.max(0, beltHalf - 4),
         });
 
-        const treeCapacity = PINES + LEAFY + FIELD_PINES + FIELD_LEAFY + BELT_PINES + BELT_LEAFY;
+        // no oak or pine where units move: those spots still roll their dice, nothing is planted
+        const treeCapacity = PINES + LEAFY;
+        const skipDraws = (count: number) => {
+            for (let n = 0; n < count; n++) rng();
+        };
         const bushCapacity = BUSHES + FIELD_BUSHES + BELT_BUSHES;
         const placeProceduralTrees = treeCapacity > 0 && !billboardMix;
 
@@ -4590,12 +4626,12 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             cones = new InstancedMesh(
                 new ConeGeometry(2.6, 6, 7),
                 new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
-                (PINES + FIELD_PINES + BELT_PINES) * 2,
+                PINES * 2,
             );
             blobs = new InstancedMesh(
                 new IcosahedronGeometry(2.4, 1),
                 new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }),
-                (LEAFY + FIELD_LEAFY + BELT_LEAFY) * 2,
+                LEAFY * 2,
             );
             attachVegetationSnow(trunks.material as MeshStandardMaterial, { strength: 0.55 });
             attachVegetationSnow(cones.material as MeshStandardMaterial, { strength: 0.92 });
@@ -4654,6 +4690,10 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const sc = onField ? 0.7 + rng() * 0.5 : 0.8 + rng() * 1.1;
             if (routeBillboard(onField, 'pine', x, z, sc)) continue;
             if (!trunks || !cones) continue;
+            if (onField) {
+                skipDraws(4); // trunk, colour, two cones
+                continue;
+            }
             const h = groundY(x, z);
             placeTrunk(x, z, sc, h);
             lighten(color.set(s.pine).lerp(new Color(s.pineLight), rng()));
@@ -4680,6 +4720,10 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const sc = onField ? 0.75 + rng() * 0.55 : 0.9 + rng() * 1.2;
             if (routeBillboard(onField, 'oak', x, z, sc)) continue;
             if (!trunks || !blobs) continue;
+            if (onField) {
+                skipDraws(4); // trunk, colour, two crowns
+                continue;
+            }
             const h = groundY(x, z);
             placeTrunk(x, z, sc, h);
             lighten(color.set(s.leaf).lerp(new Color(s.leafLight), rng()));
@@ -5087,8 +5131,8 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
     }
 
     /**
-     * Ultra: Tripo mid-poly on the board only; outer forest = billboards
-     * (same color language as high — no lit-PBR vs unlit-card seam outside).
+     * Trees only around the board; on it, bushes (Tripo meshes on ultra and high). The outer
+     * forest is the light unlit one (no lit-PBR seam between tiers).
      */
     private async addHqVegetation(
         map: BattleMap,
@@ -5099,8 +5143,8 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             groundY: (x: number, z: number) => number;
         },
     ): Promise<void> {
-        const boardTrees3d = sceneryBoardTrees3d(this.quality);
-        await Promise.all([boardTrees3d ? loadSceneryVegetation() : Promise.resolve(), loadSceneryBillboards()]);
+        const boardBushes3d = sceneryBoardBushes3d(this.quality);
+        await Promise.all([boardBushes3d ? loadSceneryVegetation() : Promise.resolve(), loadSceneryBillboards()]);
         const dens = this.density;
         const { forestSpot, fieldSpot, groundY } = helpers;
 
@@ -5172,9 +5216,13 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const shadows: BlobShadowSource[] = [];
 
         for (const kind of kinds) {
-            // (without 3D board trees, the board's trees are billboards like the forest's)
-            const nearList = plants.filter((p) => p.kind === kind && p.near && boardTrees3d && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
-            const farList = plants.filter((p) => p.kind === kind && (!p.near || !boardTrees3d) && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
+            // (without detailed board bushes, the board's are drawn like the forest's)
+            const open = plants.filter((p) => p.kind === kind && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
+            // every spot rolls its turn, so the forest keeps its looks; oaks and pines stay off the board
+            const turned = (list: Plant[]) =>
+                list.map((p) => ({ ...p, yaw: rng() * Math.PI * 2 })).filter((p) => !p.near || (kind !== 'oak' && kind !== 'pine'));
+            const nearList = turned(open.filter((p) => p.near && boardBushes3d));
+            const farList = turned(open.filter((p) => !p.near || !boardBushes3d));
 
             if (nearList.length > 0) {
                 const mesh = createVegetationInstances(kind, nearList.length);
@@ -5188,10 +5236,9 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                             groundY(p.x, p.z),
                             p.z,
                             p.sc,
-                            rng() * Math.PI * 2,
+                            p.yaw,
                             dummy,
                         );
-                        this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
                     }
                     mesh.instanceMatrix.needsUpdate = true;
                     this.group.add(mesh);
@@ -5202,20 +5249,25 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 }
             }
 
-            if (farList.length > 0) {
-                const mesh = createBillboardInstances(kind, farList.length);
+            // far from the board the lighter mesh does: it is only ever seen small
+            const isFarOut = (p: Plant) => !p.near && forestRoom(map, p.x, p.z) > FAR_FOREST;
+            for (const [list, farOut] of [[farList.filter((p) => !isFarOut(p)), false], [farList.filter(isFarOut), true]] as const) {
+                if (list.length === 0) continue;
+                const mesh = createBillboardInstances(kind, list.length, farOut);
                 if (!mesh) {
                     console.warn(`[scenery] billboard '${kind}' missing`);
                 } else {
-                    for (const p of farList) {
-                        const sc = p.sc * BILLBOARD_SCALE;
+                    for (const p of list) {
+                        // a tree at the rim is kept small enough not to reach over the playable cells
+                        const room = p.near ? Infinity : forestRoom(map, p.x, p.z);
+                        const sc = Math.min(p.sc * BILLBOARD_SCALE, widestForestScale(kind, room));
                         placeBillboardInstance(
                             mesh,
                             p.x,
                             groundY(p.x, p.z) - BILLBOARD_Y_SINK,
                             p.z,
                             sc,
-                            rng() * Math.PI * 2,
+                            p.yaw,
                             dummy,
                         );
                         this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
