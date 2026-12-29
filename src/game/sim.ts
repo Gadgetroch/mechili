@@ -1,3 +1,4 @@
+import { leansIntoRun, tickBodyMotion } from './bodyMotion';
 import { conformToGround } from './groundConform';
 import { WALL_THICK, wallGrown } from './wallDrape';
 import { buildBridge, buildLadder, carriedLadderSize, poseLadder, showCarriedLadder } from './crossingMesh';
@@ -5156,7 +5157,15 @@ export class BattleSim {
                     a.mesh.rotation.order = 'YXZ';
                     a.mesh.rotation.x = crawl.pitch;
                 } else if (conform && skin && a.alive && !(a.fallSpeed ?? 0)) conformToGround(a.mesh, conform, skin, a.rx, a.rz, seat);
-                else a.mesh.position.y = groundY;
+                else {
+                    a.mesh.position.y = groundY;
+                    if (skin && a.alive && leansIntoRun(a.unit.type.id)) {
+                        a.body = tickBodyMotion(a.body, timeSeconds, yaw, moving, a.hp, a.maxHp, a.index);
+                        const turn = a.mesh.rotation;
+                        // (one write: each one rebuilds the quaternion)
+                        if (turn.x !== a.body.pitch || turn.z !== a.body.roll) turn.set(a.body.pitch, yaw, a.body.roll, 'YXZ');
+                    }
+                }
             }
             if (a.climb) {
                 // up the ladder (or through the tower), across, then a drop off the far side — by where it is shown

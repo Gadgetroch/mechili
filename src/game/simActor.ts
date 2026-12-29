@@ -1,3 +1,4 @@
+import type { BodyMotion } from './bodyMotion';
 import type { Crossing, RoutePoint, StoneState } from './sim';
 import type { Group } from 'three';
 import { FIRE_TINT_NORMAL, FIRE_TINT_NOSCAR } from './fire';
@@ -407,6 +408,8 @@ export interface Actor {
     flightPitch: number;
     /** {@link flightPitch} one sim step ago — render-lerped */
     prevFlightPitch: number;
+    /** render-only: how its body leans and jolts (bodyMotion.ts) */
+    body?: BodyMotion;
     /** render-only: fire recoil 0..1, decays each frame (never read by the sim step) */
     recoil?: number;
     /** render-only: blast shove xz (stones / meteor / hammer), decays each frame */
