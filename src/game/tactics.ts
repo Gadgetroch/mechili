@@ -126,6 +126,12 @@ export interface TacticDef {
         /** one strike: damage to everything in the circle not under a ward */
         strike?: {
             damage: number;
+            /**
+             * × the damage against walls, gates and bought towers (hammer). Without it a
+             * strike hits walls and gates at its plain damage and spares the towers; base
+             * buildings take nothing either way.
+             */
+            buildingDamageMult?: number;
             radius: number;
             /**
              * Rectangular footprint instead of the circle, oriented by the

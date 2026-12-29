@@ -42,7 +42,7 @@ import { trackGpuMemory } from '../engine/gpuMemory';
 import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
-import { BattleCamera } from './battleCamera';
+import { BattleCamera, CornerCameras } from './battleCamera';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
 import { focusablesIn, GamepadCursor } from '../engine/gamepadCursor';
 import { openPadKeyboard } from '../engine/padKeyboard';
@@ -617,6 +617,21 @@ const AMBIENT = 0.83;
 /** the share of it the sun may take over, and at most how much of its own light it gains */
 const SUN_SHARE = 0.45;
 const SUN_LIFT = 0.5;
+
+/** a view turned round the board's middle by `by` (rad) */
+function turnedView(v: RigState, by: number): RigState {
+    const sin = Math.sin(by), cos = Math.cos(by);
+    return { ...v, x: v.x * cos + v.z * sin, z: v.z * cos - v.x * sin, heading: v.heading + by };
+}
+
+/** a replay's camera keys: the automatic camera live, the followed corner camera, and the views the viewer kept on keys */
+export interface ReplayCameras {
+    auto: boolean;
+    /** 0…3 (keys 6–9): the corner camera shown; null: none */
+    corner: number | null;
+    /** seen from the watched side, so they fit every replay ({@link turnedView}) */
+    kept: Map<number, RigState>;
+}
 
 export class Game {
     private readonly map: BattleMap;
@@ -1194,6 +1209,13 @@ export class Game {
     testAsReplay = false;
     /** a film's camera: the viewer's stored move of this round (main.ts sets it before the take) */
     filmCameraPath: CameraPathPlayer | null = null;
+    /** a film from a preview: the preview's cameras, and which of them it is on ({@link filmShot}) */
+    filmShots: readonly { poseAt(t: number): RigState }[] | null = null;
+    filmShot = 0;
+    /** this film is a preview from every replay camera: the automatic one runs whatever the setting ({@link drawFilmViews}) */
+    filmMulti = false;
+    /** the camera of the running (or last) film, frame by frame: t (battle clock), x, z, zoom, heading, pitch — a preview's is flown again by its film */
+    filmCameraSamples: number[] = [];
     private cameraPathRec: CameraPathRecorder | null = null;
     private cameraPathSim: BattleSim | null = null;
     /** a won scenario: play the next one of its package (meta.jsonc order) */
@@ -1293,6 +1315,10 @@ export class Game {
     private readonly onEscapeKey = (e: KeyboardEvent) => {
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+
+        // a film runs on its own clock: no key pauses it, speeds it up or cheats in it
+        if (this.filmDt !== null) return;
+        if (this.replayKey(e)) return;
 
         // cheats / debug hotkeys (visual or single-player only) — all Shift+
         if (e.code === 'KeyN' && e.shiftKey) {
@@ -2384,6 +2410,8 @@ export class Game {
         } else {
             this.rig.setBounds(this.map.halfW - 8 + hordeReach, this.map.halfH - 16 + hordeReach);
             this.rig.fitMap(this.map.width, this.map.height, sceneryCameraFar());
+            // a replay may be seen from further out: its Field camera holds the whole board
+            if (this.watching && replay) this.rig.maxZoom *= 1.6;
         }
         // open centered on the player's own zone (where the starting army
         // stands) — the far-side owner looks at the shared board rotated 180°
@@ -2772,7 +2800,7 @@ export class Game {
         this.hud.setSettingsGroups(describeGameSettings(this.settings));
         // watching keeps this button for the battle (where the replay
         // controls step aside, see onReplayPhase), over the replay's wider range
-        this.hud.setSpeedSteps(this.speedSteps);
+        this.hud.setSpeedSteps(this.speedSteps, this.watching && !!replay);
         this.wireHudCallbacks(!!spectate);
         this.debug = new DebugOverlay(wrapper, debugEnabled());
         if (this.debugLog.enabled && this.debugLog.isHost) {
@@ -4422,7 +4450,7 @@ export class Game {
         updateMatricesCalm(this.scene);
         this.syncLookFrame();
         this.syncSkyLight();
-        if (shadowUsesMap()) {
+        if (shadowUsesMap() && !this.filmSharedLight) {
             this.rig.camera.updateMatrixWorld();
             const reach = Math.max(this.map.halfW, this.map.halfH) + 60;
             // the lower presets redraw the shadow map every few frames only: a moved box can't wait
@@ -4435,7 +4463,7 @@ export class Game {
         this.scene.overrideMaterial = this.materialDebugOverride();
         // ultra water: the mirrored view has to exist before the frame that shows it
         // (the world only: units and effects stay out of the mirror, see waterReflection.ts)
-        this.scenery.renderWaterReflection(
+        if (!this.filmSharedLight) this.scenery.renderWaterReflection(
             this.renderer,
             this.scene,
             this.rig.camera,
@@ -9213,6 +9241,7 @@ export class Game {
     }
 
     private applySpeedIndex(index: number): void {
+        if (this.filmDt !== null) return; // a film runs at 1×, whatever is pressed meanwhile
         const clamped = Math.max(0, Math.min(index, this.speedSteps.length - 1));
         if (clamped === this.speedIndex) return;
         this.speedIndex = clamped;
@@ -9263,7 +9292,7 @@ export class Game {
 
     /** a replay just opened: it waits on Pause until the viewer starts it (the speed button) */
     pauseReplay(): void {
-        if (!this.watching || !this.replayLog) return;
+        if (!this.watching || !this.replayLog || this.filmDt !== null) return;
         const pause = this.speedSteps.indexOf(0);
         if (pause < 0) return;
         this.applySpeedIndex(pause);
@@ -9284,6 +9313,8 @@ export class Game {
         const normal = this.speedSteps.indexOf(1);
         if (normal >= 0) this.applySpeedIndex(normal);
         this.filmDt = 0;
+        this.filmCameraSamples = [];
+        this.filmCornerSamples = [];
         return true;
     }
 
@@ -9298,6 +9329,42 @@ export class Game {
             this.filmSkipDraw = false;
         }
     }
+
+    /**
+     * Draws the moment as it stands (a {@link filmFrame} without its draw) once per view, one after
+     * the other into the 3D canvas; `drawn` takes each picture. Null: the film's own camera. The
+     * sun's shadows are drawn once for all of them, over the whole board, and lakes don't mirror.
+     */
+    drawFilmViews(views: readonly (RigState | null)[], drawn: (index: number) => void): void {
+        if (this.filmDt === null || this.disposed) return;
+        const own = this.rig.getPose();
+        const box = this.sun.shadow.camera;
+        const reach = (Math.max(this.map.halfW, this.map.halfH) + 20) * Math.SQRT2;
+        if (shadowUsesMap() && (box.right !== reach || box.left !== -reach)) {
+            box.left = box.bottom = -reach;
+            box.right = box.top = reach;
+            box.updateProjectionMatrix();
+            this.sun.shadow.normalBias = Math.max(0.03, ((2 * reach) / this.sun.shadow.mapSize.x) * 0.9);
+        }
+        const autoUpdate = this.sun.shadow.autoUpdate;
+        this.sun.shadow.autoUpdate = false;
+        this.sun.shadow.needsUpdate = true;
+        this.filmSharedLight = true;
+        try {
+            views.forEach((view, i) => {
+                this.rig.setPose(view ?? own);
+                this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
+                this.renderFrame();
+                drawn(i);
+            });
+        } finally {
+            this.filmSharedLight = false;
+            this.sun.shadow.autoUpdate = autoUpdate;
+            this.rig.setPose(own);
+        }
+    }
+    /** drawFilmViews: the shadows are laid already */
+    private filmSharedLight = false;
 
     /** draws at `size` pixels (the film's resolution), or back to the window's */
     setFilmSize(size: { width: number; height: number } | null): void {
@@ -9344,6 +9411,7 @@ export class Game {
             this.cameraPathSim = sim;
             this.cameraPathRec = new CameraPathRecorder();
         }
+        if (this.replayCameras.auto || this.replayCameras.corner !== null) this.dropCameraPath();
         this.cameraPathRec?.add(sim.renderElapsed, this.rig.getPose());
     }
 
@@ -9356,7 +9424,150 @@ export class Game {
         if (rec.store({ replay: this.cameraPathReplay, seat: this.humanSeat, round: this.round })) this.onCameraPathStored?.();
     }
 
+    // ---- a replay's cameras by key: 1–4 fixed views, 5 the automatic one live, 6–9 close from the corners (Shift keeps the shown view on a key, but 5)
+
+    /** handed in by main.ts, kept over the replay's rebuilds */
+    replayCameras: ReplayCameras = { auto: false, corner: null, kept: new Map() };
+    /** a view was kept on a key, or its own view is back on it */
+    onReplayCameraKept: ((key: number, kept: boolean) => void) | null = null;
+
+    /** a replay's own keys; true: handled */
+    private replayKey(e: KeyboardEvent): boolean {
+        if (!this.watching || !this.replayLog || this.filmDt !== null || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (this.matchOver || this.introActive || this.outroActive) return false;
+        const digit = e.code.startsWith('Digit') ? parseInt(e.code.slice(5), 10) : 0;
+        if (digit >= 1 && digit <= 9) {
+            e.preventDefault();
+            if (e.repeat) return true;
+            if (digit === 5) {
+                if (e.shiftKey) return true;
+                this.replayCameras.auto = !this.replayCameras.auto;
+                this.replayCameras.corner = null;
+            } else if (e.shiftKey) {
+                // the view shown is the one kept there already: the key's own view comes back
+                const { kept } = this.replayCameras;
+                const p = this.rig.getPose();
+                const was = kept.has(digit) ? this.replayCameraPose(digit) : null;
+                const same = was !== null && Math.abs(p.x - was.x) + Math.abs(p.z - was.z) + Math.abs(p.zoom - was.zoom) < 0.05 && Math.abs(p.heading - was.heading) + Math.abs(p.pitch - was.pitch) < 0.002;
+                if (same) {
+                    kept.delete(digit);
+                    this.cutToReplayCamera(digit);
+                } else kept.set(digit, turnedView(p, -this.rig.homeHeading));
+                this.onReplayCameraKept?.(digit, !same);
+            } else this.cutToReplayCamera(digit);
+            return true;
+        }
+        if (e.shiftKey) return false;
+        // the speed: the digits are the cameras' here
+        if (e.code === 'Space' || e.code === 'Comma' || e.code === 'Period') {
+            e.preventDefault();
+            if (!this.speedShortcutsActive() || (e.repeat && e.code === 'Space')) return true;
+            const pause = this.speedSteps.indexOf(0);
+            let to = this.speedIndex + (e.code === 'Comma' ? -1 : 1);
+            if (e.code === 'Space') {
+                if (this.speedIndex !== pause) {
+                    this.replaySpeedBeforePause = this.speedIndex;
+                    to = pause;
+                } else to = this.replaySpeedBeforePause ?? this.speedSteps.indexOf(1);
+            }
+            this.replayHeldPaused = false;
+            this.applySpeedIndex(to);
+            return true;
+        }
+        return false;
+    }
+    /** the speed Space goes back to */
+    private replaySpeedBeforePause: number | null = null;
+
+    /** cuts to the camera on a key: the view kept there, else its own */
+    private cutToReplayCamera(key: number): void {
+        this.replayCameras.auto = false;
+        // a corner follows its fight, unless a view was kept on its key
+        this.replayCameras.corner = key > 5 && !this.replayCameras.kept.has(key) ? key - 6 : null;
+        this.dropCameraPath();
+        this.rig.setPose(this.replayCameraPose(key));
+        this.cornerShown = this.rig.getPose();
+    }
+
+    /** every camera's view right now, in the order of their keys; null: the automatic one, which holds the rig */
+    get replayCameraViews(): (RigState | null)[] {
+        return [1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key)));
+    }
+
+    /** the cameras a multi preview was taken with: a view that stood, or its move */
+    get replayCameraShots(): (RigState | readonly number[])[] {
+        return this.replayCameraViews.map((view, i) => (i < 4 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
+    }
+
+    private replayCameraPose(key: number): RigState {
+        const kept = this.replayCameras.kept.get(key);
+        if (kept) return turnedView(kept, this.rig.homeHeading);
+        const { halfW, halfH } = this.map;
+        if (key > 5) {
+            if (!this.cornerCamsSet) this.resetCornerCams();
+            return this.cornerCams.pose(key - 6);
+        }
+        const deg = Math.PI / 180;
+        // all stand outside the board, aimed at its middle
+        const view = [
+            // 1: behind the watched side's lines
+            { heading: 0, pitch: 26 * deg, zoom: halfH * 2 },
+            // 2, 3: across the front, the armies meeting from left and right — from the right, and from the left nearer the ground
+            { heading: Math.PI / 2, pitch: 12 * deg, zoom: halfW * 1.43 },
+            { heading: -Math.PI / 2, pitch: 8 * deg, zoom: halfW * 1.35 },
+            // 4: the whole board from above
+            { heading: 0, pitch: 75 * deg, zoom: Math.max(halfH, halfW * 0.6) * 3.2 },
+        ][key - 1]!;
+        return { ...view, heading: this.rig.homeHeading + view.heading, x: 0, z: 0 };
+    }
+
+    /** this battle's camera is not the viewer's own move any more: nothing kept of it (the stored one stays) */
+    private dropCameraPath(): void {
+        if (this.phase === 'battle') this.cameraPathRec = null;
+    }
+
     // ---- the automatic battle camera (battleCamera.ts) — a replay's films (preview and take), when the viewer turned it on
+
+    /** the corner cameras: kept going through a watched battle, so a cut to one finds it on its fight */
+    private readonly cornerCams = new CornerCameras();
+    private cornerCamsSet = false;
+    private cornerCamsSim: BattleSim | null = null;
+    /** the pose a corner camera left the rig in — anything else: the viewer took it */
+    private cornerShown: RigState | null = null;
+    /** a multi preview: each corner's move, as {@link filmCameraSamples} */
+    private filmCornerSamples: number[][] = [];
+
+    private resetCornerCams(): void {
+        this.cornerCams.reset(this.rig.homeHeading, this.map.halfW, this.map.halfH);
+        this.cornerCamsSet = true;
+    }
+
+    private updateCornerCameras(dtSeconds: number, gameDt: number): void {
+        const cams = this.replayCameras;
+        const live = this.filmDt === null;
+        if (live && cams.corner !== null && this.cornerShown) {
+            // panned, zoomed or turned: the view is the viewer's again
+            const p = this.rig.getPose();
+            const s = this.cornerShown;
+            if (Math.abs(p.x - s.x) + Math.abs(p.z - s.z) + Math.abs(p.zoom - s.zoom) > 0.05 || Math.abs(p.heading - s.heading) + Math.abs(p.pitch - s.pitch) > 0.002) cams.corner = null;
+        }
+        const sim = this.sim;
+        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || !(live || this.filmMulti)) return;
+        if (this.cornerCamsSim !== sim) {
+            this.cornerCamsSim = sim;
+            this.resetCornerCams();
+        }
+        this.cornerCams.update(dtSeconds, gameDt, sim.actors);
+        if (this.filmMulti && !live) {
+            for (let i = 0; i < CornerCameras.count; i++) {
+                const p = this.cornerCams.pose(i);
+                (this.filmCornerSamples[i] ??= []).push(sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
+        } else if (cams.corner !== null) {
+            this.rig.setPose(this.cornerCams.pose(cams.corner));
+            this.cornerShown = this.rig.getPose();
+        }
+    }
 
     private readonly battleCam = new BattleCamera();
     private battleCamSim: BattleSim | null = null;
@@ -9365,14 +9576,16 @@ export class Game {
 
     private updateBattleCamera(dtSeconds: number, gameDt: number): void {
         const sim = this.sim;
-        // a film flying the viewer's own camera move (cameraPath.ts) — over the automatic camera
-        if (sim && this.phase === 'battle' && this.filmDt !== null && this.filmCameraPath) {
-            this.rig.setPose(this.filmCameraPath.poseAt(sim.renderElapsed));
+        // a film flying its preview's cameras, or the viewer's own camera move (cameraPath.ts) — over the automatic camera
+        const path = this.filmShots?.[this.filmShot] ?? this.filmCameraPath;
+        if (sim && (this.phase === 'battle' || this.phase === 'hpDraw') && this.filmDt !== null && path) {
+            this.rig.setPose(path.poseAt(sim.renderElapsed));
             this.battleCamSim = null;
             return;
         }
-        // only while a film is shot (preview or take) — watching a replay, the viewer steers
-        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || this.filmDt === null || !prefs().autoBattleCamera) {
+        // while a film is shot (preview or take) by the setting; watching a replay the viewer steers, unless its Auto key is on
+        const auto = this.filmDt !== null ? prefs().autoBattleCamera || this.filmMulti : this.replayCameras.auto;
+        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || !auto) {
             this.battleCamSim = null;
             return;
         }
@@ -10033,12 +10246,19 @@ export class Game {
                     ? komturTalents(unit.type.id)
                     : this.techTree.ownedFor(unit.seat, unit.type.id),
             items: unit.items,
+            carrierItems: this.carrierOf(unit)?.items ?? [],
             attackTiers: this.boostState.attack[unit.seat] ?? 0,
             hpTiers: this.boostState.hp[unit.seat] ?? 0,
             rangeBoost: this.roundBoosts.range[unit.seat] ?? false,
             speedBoost: this.roundBoosts.speed[unit.seat] ?? false,
             hasTech: (s, t, id) => this.techTree.has(s, t, id),
         });
+    }
+
+    /** the carrier (UnitType.mount: the oliphant) whose basket this unit rides in */
+    private carrierOf(unit: Unit): Unit | null {
+        const host = unit.hostUnitId === null ? null : this.placement.unitById(unit.hostUnitId);
+        return host?.type.mount ? host : null;
     }
 
     /**
@@ -10051,10 +10271,12 @@ export class Game {
         const intel = this.placement.intelOf(unit);
         const building = this.intelBuildingSeat(unit);
         const owned = this.intelTechOwned(unit);
+        const carrier = this.carrierOf(unit);
         return this.resolveUnitStats(unit, {
             level: intel?.level ?? unit.level,
             ownedTechs: owned,
             items: intel?.items ?? [],
+            carrierItems: (carrier && this.placement.intelOf(carrier)?.items) ?? [],
             attackTiers: building.boostAttack,
             hpTiers: building.boostHp,
             rangeBoost: building.rangeBoost,
@@ -10072,6 +10294,8 @@ export class Game {
             level: number;
             ownedTechs: ReadonlySet<string>;
             items: readonly string[];
+            /** the runes of the carrier it rides on (see carrierOf) */
+            carrierItems: readonly string[];
             attackTiers: number;
             hpTiers: number;
             rangeBoost: boolean;
@@ -10122,6 +10346,16 @@ export class Game {
             stats.minRange *= mods.range ?? 1;
             stats.speed *= mods.speed ?? 1;
             stats.attackInterval *= mods.attackInterval ?? 1;
+        }
+        // a carrier's runes work for its crew too: attack, HP and range (its speed carries them anyway;
+        // the shield rune: hasShieldHp)
+        for (const id of opts.carrierItems) {
+            const mods = this.types.rune(id)?.mods;
+            if (!mods) continue;
+            stats.hp *= mods.hp ?? 1;
+            stats.damage *= mods.damage ?? 1;
+            stats.range *= mods.range ?? 1;
+            stats.minRange *= mods.range ?? 1;
         }
         const rb = this.settings.deploy;
         // flat, and after the item loop on purpose — a speed rune multiplies
@@ -12048,6 +12282,7 @@ export class Game {
                           z: s.z,
                           radius: spell.strike.radius,
                           damage: spell.strike.damage,
+                          ...(spell.strike.buildingDamageMult ? { buildingDamageMult: spell.strike.buildingDamageMult } : {}),
                           delaySeconds: spell.delaySeconds,
                           yaw: s.yaw,
                           ...(spell.strike.rect ? { rect: { ...spell.strike.rect } } : {}),
@@ -14103,7 +14338,12 @@ export class Game {
             );
             this.rig.update(dtSeconds);
             this.tutorial?.tickCamera();
+            this.updateCornerCameras(dtSeconds, gameDt);
             this.updateBattleCamera(dtSeconds, gameDt);
+            if (this.filmDt !== null && this.sim && this.phase === 'battle') {
+                const p = this.rig.getPose();
+                this.filmCameraSamples.push(this.sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
             this.recordCameraPath();
         } else if (soloPaused && !this.introActive && !this.outroActive && !this.cameraSwing) {
             // the pause menu: the pad still works its buttons (the camera stays put)

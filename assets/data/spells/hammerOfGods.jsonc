@@ -12,7 +12,8 @@
         "delaySeconds": 4,
         "fx": "hammer",
         // the damage zone is the hammer's footprint, also its ground scar and marker
-        "strike": { "damage": 1000, "radius": 24, "rect": { "halfWidth": 14.535, "halfDepth": 29.07 } },
+        // (buildingDamageMult: against walls, gates and bought towers; base buildings take nothing)
+        "strike": { "damage": 1000, "buildingDamageMult": 3, "radius": 24, "rect": { "halfWidth": 14.535, "halfDepth": 29.07 } },
     },
     "marker": {
         "glow": "rgba(40, 28, 8, 0.55)",

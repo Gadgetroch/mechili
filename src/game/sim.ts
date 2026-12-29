@@ -28,7 +28,7 @@ import type { SeatId } from './seats';
 import { detAtan2, detCos, detPow2, detSin, hypot, wrapPi } from './detMath';
 import { escortHosts } from './escort';
 import { FLAME_JET_SPEED, FLAME_MOUTH_R, flameLandRadius, flameSplashRadius, inFlame, STATIC_MOUTH_AHEAD } from './flameShape';
-import { mulberry32, simGroundHeightAt, simGroundSupportAt, worldHeightAt } from './map';
+import { CELL, mulberry32, simGroundHeightAt, simGroundSupportAt, worldHeightAt } from './map';
 import { GROUND_UNIT_Y, UNIT_FEET_Y } from './groundQuality';
 import {
     effectiveWeaponReach,
@@ -470,6 +470,29 @@ function detHash01(n: number): number {
     let x = Math.imul(n | 0, 1664525) + 1013904223;
     x = Math.imul(x ^ (x >>> 13), 1274126177);
     return ((x >>> 0) % 1_000_000) / 1_000_000;
+}
+
+/** does a blast (a circle, or the strike's turned rectangle) touch a building's stone? */
+function blastTouchesBox(b: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number, radius: number, strike?: SpellStrike): boolean {
+    if (!strike?.rect) {
+        return hypot(Math.max(b.x0, Math.min(b.x1, x)) - x, Math.max(b.z0, Math.min(b.z1, z)) - z) <= radius;
+    }
+    // two rectangles overlap unless one of their four axes separates them
+    const { halfWidth: hw, halfDepth: hd } = strike.rect;
+    const c = detCos(strike.yaw ?? 0);
+    const sn = detSin(strike.yaw ?? 0);
+    const hx = (b.x1 - b.x0) / 2;
+    const hz = (b.z1 - b.z0) / 2;
+    const dx = (b.x0 + b.x1) / 2 - strike.x;
+    const dz = (b.z0 + b.z1) / 2 - strike.z;
+    const ac = Math.abs(c);
+    const as = Math.abs(sn);
+    return (
+        Math.abs(dx) <= hx + hw * ac + hd * as &&
+        Math.abs(dz) <= hz + hw * as + hd * ac &&
+        Math.abs(dx * c + dz * sn) <= hw + hx * ac + hz * as &&
+        Math.abs(-dx * sn + dz * c) <= hd + hx * as + hz * ac
+    );
 }
 
 /** circle (default) or rectangle footprint.
@@ -1426,7 +1449,8 @@ export class BattleSim {
             const stats = config.statsOf(unit);
             this.resolved.set(unit, stats);
             // shield pool mirrors the leveled max HP (0 when the pack has none)
-            const shieldMax = hasShieldHp(unit, config.hasTech, config.types)
+            const host = unit.hostUnitId === null ? undefined : units.find((u) => u.id === unit.hostUnitId);
+            const shieldMax = hasShieldHp(unit, config.hasTech, config.types, host)
                 ? stats.hp * this.levelMult(unit)
                 : 0;
             const maxHp = stats.hp * this.levelMult(unit);
@@ -4561,27 +4585,24 @@ export class BattleSim {
         const domes = this.actors.filter((a) => this.domeOf(a) !== null);
         const hitDomes = new Set<Actor>();
         for (const a of this.actors) {
-            if (!a.alive || a.unit.type.extra) continue;
-            // No spell takes a building — not the hammer, not a meteor, not the
-            // dragon's breath. Towers and strongholds fall to armies only, so a
-            // charge can never trigger the stronghold lifeline on its own.
-            // Walls are the exception: a hammer or a dragon can break one.
+            if (!a.alive) continue;
+            // No spell takes a base building — not the hammer, not a meteor, not the
+            // dragon's breath. They fall to armies only, so a charge can never trigger
+            // the stronghold lifeline on its own. Walls and gates are hit by all of
+            // them, a bought tower only by a strike made for it (buildingDamageMult).
             let inArea: boolean;
+            let dealt = damage;
             if (a.unit.type.wall) {
-                // the long stone, not its centre: the spot of it nearest the blast
-                let box: WallBox | null = null;
-                for (const r of this.wallBoxes) {
-                    if (r.owner === a) {
-                        box = r;
-                        break;
-                    }
-                }
-                if (!box) continue;
-                const px = Math.max(box.x0, Math.min(box.x1, x));
-                const pz = Math.max(box.z0, Math.min(box.z1, z));
-                inArea = strike ? strikeHits(strike, px, pz, 0) : hypot(px - x, pz - z) <= radius;
+                // the long stone, not its centre: any part of it in the blast (a gate has several boxes)
+                inArea = this.wallBoxes.some((r) => r.owner === a && blastTouchesBox(r, x, z, radius, strike));
+                dealt *= strike?.buildingDamageMult ?? 1;
+            } else if (a.unit.type.extra && a.unit.type.garrison && strike?.buildingDamageMult) {
+                const hx = (a.unit.type.footprint.cols * CELL) / 2;
+                const hz = (a.unit.type.footprint.rows * CELL) / 2;
+                inArea = blastTouchesBox({ x0: a.x - hx, x1: a.x + hx, z0: a.z - hz, z1: a.z + hz }, x, z, radius, strike);
+                dealt *= strike.buildingDamageMult;
             } else {
-                if (a.unit.type.structure) continue;
+                if (a.unit.type.structure || a.unit.type.extra) continue;
                 inArea = strike
                     ? strikeHits(strike, a.x, a.z, a.radius)
                     : hypot(a.x - x, a.z - z) <= radius + a.radius;
@@ -4592,7 +4613,7 @@ export class BattleSim {
                 hitDomes.add(dome);
                 continue;
             }
-            this.applyBurnDamage(a, damage, { x: a.x - x, z: a.z - z });
+            this.applyBurnDamage(a, dealt, { x: a.x - x, z: a.z - z });
         }
         for (const d of domes) {
             const domeHit = strike

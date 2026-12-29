@@ -806,7 +806,8 @@ export interface UnitType {
      * Riders bought onto it (the oliphant's basket): like a wall's posts — each one a
      * purchase at the rider type's price — but they ride along. They stand at `seats`
      * (world units in the carrier's own frame: `fwd` ahead, `side` to its right, `up`
-     * above its feet), shoot from there, nobody aims at them, and they fall with it.
+     * above its feet), shoot from there, can be shot at (ground melee doesn't reach them),
+     * have the carrier's runes (attack, HP, range, shield), and fall with it.
      * A carrier with riders stays where it was put (as a wall with posts).
      */
     mount?: {

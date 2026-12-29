@@ -94,6 +94,8 @@ export interface Prefs {
     audioMuted: boolean;
     /** replays (and their films): the camera follows the fighting by itself (battleCamera.ts) */
     autoBattleCamera: boolean;
+    /** a replay's preview is taken from all its cameras at once, to cut between them (replayFilm.ts) */
+    multiCameraPreview: boolean;
     /** camera shake on big hits (stronghold collapse, tower blasts, …) — scales its strength (screenShake.ts) */
     cameraShake: CameraShake;
     /** keys / edge scrolling / Q-E run up and coast, the wheel zoom glides (dragging stays direct) */
@@ -435,6 +437,7 @@ const DEFAULTS: Prefs = {
     hallNotices: true,
     audioMuted: false,
     autoBattleCamera: true,
+    multiCameraPreview: false,
     cameraShake: 'normal',
     cameraSmoothing: 'normal',
     masterVolume: 1,
@@ -828,6 +831,7 @@ const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     hallNotices: asBool,
     audioMuted: asBool,
     autoBattleCamera: asBool,
+    multiCameraPreview: asBool,
     cameraShake: asWord(CAMERA_SHAKE_LEVELS),
     cameraSmoothing: asWord(CAMERA_SMOOTHING_LEVELS),
     masterVolume: asUnitInterval(),
