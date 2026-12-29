@@ -1197,14 +1197,6 @@ ${chatFloatStyles(u, pc, ec)}
     color: ${u.brassLight};
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
-.mechili-menu .m-hint-text {
-    max-width: 420px;
-    margin: 0 auto;
-    font-size: 15px;
-    line-height: 1.45;
-    text-align: center;
-    color: ${u.text};
-}
 .mechili-menu .m-toggle-card .m-ico {
     width: 20px;
     height: 20px;
@@ -1622,7 +1614,7 @@ ${chatFloatStyles(u, pc, ec)}
     gap: 12px;
     width: 100%;
 }
-.mechili-menu .m-lobby-footer > .m-cancel { flex: none; width: auto; align-self: center; }
+.mechili-menu .m-lobby-footer > .m-cancel, .mechili-menu .m-lobby-footer > .m-practice-tutorial { flex: none; width: auto; align-self: center; }
 .mechili-menu .m-lobby-footer > [data-mode="startstar"] {
     flex: 1;
     width: auto;
@@ -1633,6 +1625,11 @@ ${chatFloatStyles(u, pc, ec)}
     font-size: 15px;
 }
 .mechili-menu .m-lobby-settings .m-field { min-width: 0; }
+/* a label on two lines keeps its field in line with the others; a long value ends in "…" */
+.mechili-menu .m-lobby-advanced { align-items: end; }
+.mechili-menu .m-lobby-advanced .m-field select { padding-inline: 8px; text-overflow: ellipsis; }
+/* between the groups of settings: money, battle, place */
+.mechili-menu .m-lobby-advanced .m-field-line { grid-column: 1 / -1; width: 100%; height: 0; margin: 2px 0; border: 0; border-top: 1px solid rgba(90, 48, 16, 0.35); }
 /* the preset bar: next to Players, across the rest of the row (the whole row on phones) */
 .mechili-menu .m-lobby-basic .m-preset-field { grid-column: span 3; }
 @media (max-width: 719px) {
@@ -2645,6 +2642,8 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-suggest-btn::before { content: '✦ '; color: ${u.brass}; opacity: 0.9; }
 /* with a mouse the Feedback link in the bottom-left row stands in for it */
 @media (pointer: fine) { .mechili-suggest-btn { display: none; } }
+/* only on the main menu's first screen: on a phone it lay over the text of the other ones */
+.mechili-menu-chrome:has(.m-view.is-active:not([data-view="main"])) .mechili-suggest-btn { display: none; }
 /* the feedback docked open at the main menu's top left — desktop-sized windows only;
    there the corner button (which opens the same as a dialog) steps aside */
 .mechili-feedback-dock { display: none; }

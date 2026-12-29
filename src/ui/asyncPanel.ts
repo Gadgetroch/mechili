@@ -5,6 +5,7 @@ import type { CanonicalSeatDef } from '../game/seats';
 import { OPEN_SEAT_NAME, seatChipsOf } from '../menu/lobbyRoster';
 import { t } from '../i18n';
 import { INK, INK_MUTED, INK_RUST, PARCHMENT_EDGE, PARCHMENT_FILL, THEME, WOOD_BUTTON } from '../theme';
+import { lineIcon, type LineIcon } from './lineIcons';
 import { alertState, refreshTurnAlerts, turnAlertsOff, turnAlertsOn } from './turnAlerts';
 
 /**
@@ -16,9 +17,19 @@ const STYLE = `
 .async-back .async-box { width: min(440px, 92vw); max-width: min(440px, 92vw); }
 .async-back .async-box:focus { outline: none; }
 .async-back .async-box > div { display: flex; flex-direction: column; gap: 10px; }
-.async-back .async-box > div:empty { display: none; }
+.async-back .async-box > div > div { display: flex; flex-direction: column; gap: 10px; }
+.async-back .async-box > div:empty, .async-back .async-box [hidden] { display: none; }
 .async-back .async-box button { width: 100%; min-height: 44px; text-align: left; }
 .async-back .async-box button.primary { text-align: center; }
+.async-back .async-box button.with-icon { display: flex; align-items: center; gap: 10px; text-align: left; }
+.async-back .line-icon { flex: none; width: 22px; height: 22px; opacity: .75; }
+.async-back .line-icon svg { display: block; }
+.async-back .async-more .line-icon { width: 18px; }
+.async-back .async-more .line-icon svg { width: 18px; height: 22px; }
+.async-back .async-box .async-more { display: flex; flex-flow: row wrap; gap: 6px; margin-top: -6px; }
+.async-back .async-box .async-more:empty { display: none; }
+.async-back .async-box .async-more button { flex: 1 1 45%; width: auto; min-height: 40px; padding: 6px 10px; font-size: 13px; }
+.async-back .async-apart { margin-top: 4px; padding-top: 12px; border-top: 1px solid rgba(90, 48, 16, 0.35); }
 .async-back .async-box button small { display: block; margin-top: 2px; font-size: 12px; font-weight: normal; opacity: .8; }
 .async-back .async-box p { margin: 0; font-size: 13px; line-height: 1.4; }
 .async-back .async-box p strong::after { content: ':'; }
@@ -77,15 +88,28 @@ export function addText(box: HTMLElement, text: string): HTMLElement {
     return line;
 }
 
-export function addButton(box: HTMLElement, label: string, run: () => void, note = '', main = false): HTMLButtonElement {
+export function addButton(box: HTMLElement, label: string, run: () => void, note = '', main = false, icon: LineIcon | null = null): HTMLButtonElement {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = label;
-    if (main) button.className = 'primary';
-    if (note) button.append(Object.assign(document.createElement('small'), { textContent: note }));
+    if (main) button.classList.add('primary');
+    const text = document.createElement('span');
+    text.textContent = label;
+    if (note) text.append(Object.assign(document.createElement('small'), { textContent: note }));
+    if (icon) {
+        button.classList.add('with-icon');
+        button.append(lineIcon(icon));
+    }
+    button.append(text);
     button.addEventListener('click', run);
     box.append(button);
     return button;
+}
+
+function addSection(box: HTMLElement, title: string): HTMLElement {
+    const section = document.createElement('div');
+    section.append(Object.assign(document.createElement('h3'), { textContent: title }));
+    box.append(section);
+    return section;
 }
 
 /** The address in a field, and a button that copies it. */
@@ -98,8 +122,8 @@ function addShare(box: HTMLElement, link: string): void {
     box.append(field);
     const copy = addButton(box, t('menu:correspondence.copy'), () => {
         field.select();
-        void navigator.clipboard?.writeText(link).then(() => (copy.textContent = t('menu:correspondence.copied')));
-    });
+        void navigator.clipboard?.writeText(link).then(() => (copy.lastElementChild!.textContent = t('menu:correspondence.copied')));
+    }, '', false, 'copy');
 }
 
 function go(key: MatchKey): void {
@@ -139,27 +163,55 @@ function whoText(m: ListedMatch): string {
 function addMatch(list: HTMLElement, m: ListedMatch): void {
     const where = m.over ? t('menu:correspondence.finished') : m.round < 1 ? t('menu:correspondence.commander') : t('menu:correspondence.round', { round: m.round });
     const open = m.over ? () => void attempt(async () => go(await playAgain(m))) : () => go(m);
-    addButton(list, `${whoText(m)} · ${where}`, open, stateText(m)).disabled = m.over && !m.joined;
+    addButton(list, `${whoText(m)} · ${where}`, open, stateText(m), false, m.over ? 'again' : m.myTurn ? 'swords' : 'hourglass').disabled = m.over && !m.joined;
     if (m.over) return;
-    if (m.invites.length > 0) addButton(list, t('menu:correspondence.inviteAgain'), () => showInvites(m, m.invites, m.seats));
+    // what else can be done with this match: smaller, side by side right under it
+    const more = Object.assign(document.createElement('div'), { className: 'async-more' });
+    list.append(more);
+    const addMinor = (label: string, icon: LineIcon, run: () => void, note = ''): void => void addButton(more, label, run, note, false, icon);
+    if (m.invites.length > 0) addMinor(t('menu:correspondence.inviteAgain'), 'link', () => showInvites(m, m.invites, m.seats));
     const late = m.seats.filter((seat) => seat.late).map(({ name }) => name);
-    if (late.length > 0 && !m.seats[m.seat]!.late) addButton(list, t('menu:correspondence.goOn', { name: late.join(', ') }), () => void attempt(async () => {
+    if (late.length > 0 && !m.seats[m.seat]!.late) addMinor(t('menu:correspondence.goOn', { name: late.join(', ') }), 'forward', () => void attempt(async () => {
         await goOnWithout(m);
         await openAsyncPanel();
     }), t('menu:correspondence.goOnHint'));
-    if (m.mayFill) addButton(list, t('menu:correspondence.fill'), () => void attempt(async () => {
+    if (m.mayFill) addMinor(t('menu:correspondence.fill'), 'ai', () => void attempt(async () => {
         await fillWithAi(m);
         go(m);
     }));
+}
+
+/** My turn first, then the ones that wait for somebody; those that ended stay folded behind one button. */
+function addMatches(list: HTMLElement, ended: HTMLElement, matches: ListedMatch[]): void {
+    const running = matches.filter((m) => !m.over);
+    for (const [title, group] of [
+        [t('menu:correspondence.yourTurn'), running.filter((m) => m.myTurn)],
+        [t('menu:correspondence.waiting'), running.filter((m) => !m.myTurn)],
+    ] as const) {
+        if (group.length === 0) continue;
+        const section = addSection(list, `${title} (${group.length})`);
+        for (const m of group) addMatch(section, m);
+    }
+    const over = matches.filter((m) => m.over).slice(0, 5);
+    if (over.length === 0) return;
+    const rows = document.createElement('div');
+    rows.hidden = true;
+    for (const m of over) addMatch(rows, m);
+    const fold = addButton(ended, `${t('menu:correspondence.ended')} (${over.length})`, () => {
+        rows.hidden = !rows.hidden;
+        fold.setAttribute('aria-expanded', String(!rows.hidden));
+    }, '', false, 'ended');
+    fold.setAttribute('aria-expanded', 'false');
+    ended.append(rows);
 }
 
 /** What others have opened with their own settings: a tap takes a free seat. */
 async function addOpenMatches(place: HTMLElement): Promise<void> {
     const matches = await listOpenMatches();
     if (matches.length === 0) return;
-    place.append(Object.assign(document.createElement('h3'), { textContent: t('menu:correspondence.openMatches') }));
+    const section = addSection(place, t('menu:correspondence.openMatches'));
     for (const { id, names, seats, free } of matches) {
-        addButton(place, `${names.join(', ')} · ${seats === 4 ? '2v2' : '1v1'}`, () => void attempt(async () => go(await enterOpenMatch(id))), t('menu:correspondence.freeSeats', { n: free }));
+        addButton(section, `${names.join(', ')} · ${seats === 4 ? '2v2' : '1v1'}`, () => void attempt(async () => go(await enterOpenMatch(id))), t('menu:correspondence.freeSeats', { n: free }), false, 'seat');
     }
 }
 
@@ -186,7 +238,7 @@ async function addAlerts(place: HTMLElement): Promise<void> {
                 addText(place, t('menu:correspondence.alert.failed'));
             },
         );
-    }, t(`menu:correspondence.alert.${state}Hint`));
+    }, t(`menu:correspondence.alert.${state}Hint`), false, state === 'on' ? 'bell' : 'bellOff');
 }
 
 /** the lobby where a match is set up (main.ts) */
@@ -201,27 +253,31 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
     const list = document.createElement('div');
     list.textContent = t('menu:correspondence.loading');
     box.append(list);
-    addButton(box, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true);
-    addButton(box, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'));
+    const start = addSection(box, t('menu:correspondence.newMatch'));
+    addButton(start, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true, 'globe');
+    addButton(start, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'), false, 'friends');
     if (setUpMatch) {
-        addButton(box, t('menu:correspondence.setUp'), () => {
+        addButton(start, t('menu:correspondence.setUp'), () => {
             close();
             setUpMatch?.();
-        }, t('menu:correspondence.setUpHint'));
+        }, t('menu:correspondence.setUpHint'), false, 'settings');
     }
     const others = document.createElement('div');
     box.append(others);
     void addOpenMatches(others).catch((e: unknown) => console.warn('correspondence', e));
+    const ended = document.createElement('div');
+    box.append(ended);
+    const settings = Object.assign(document.createElement('div'), { className: 'async-apart' });
+    box.append(settings);
     const alerts = document.createElement('div');
-    box.append(alerts);
+    settings.append(alerts);
     void addAlerts(alerts);
-    addButton(box, t('menu:correspondence.device'), openDevicePanel, t('menu:correspondence.deviceHint'));
+    addButton(settings, t('menu:correspondence.device'), openDevicePanel, t('menu:correspondence.deviceHint'), false, 'phone');
     addButton(box, t('common:close'), close);
     try {
         const matches = await listAsyncMatches();
         list.textContent = '';
-        // running ones first, then the last few that ended
-        for (const m of [...matches.filter((one) => !one.over), ...matches.filter((one) => one.over).slice(0, 5)]) addMatch(list, m);
+        addMatches(list, ended, matches);
         if (matches.length === 0) addText(list, t('menu:correspondence.empty'));
     } catch (e) {
         list.textContent = reasonOf(e);
@@ -253,12 +309,12 @@ export function startSetUpMatch(config: CustomGameConfig, roster: readonly Canon
     const free = roster.filter(isFree);
     if (free.length === 0) return start(() => 'friend')();
     const { box, close } = openBox(t('menu:correspondence.seatsFor'));
-    addButton(box, t('menu:correspondence.byLink'), start(() => 'friend'), t('menu:correspondence.byLinkHint'), true).focus();
+    addButton(box, t('menu:correspondence.byLink'), start(() => 'friend'), t('menu:correspondence.byLinkHint'), true, 'friends').focus();
     const mySide = roster[0]!.side;
     if (free.some(({ side }) => side === mySide) && free.some(({ side }) => side !== mySide)) {
-        addButton(box, t('menu:correspondence.allyByLink'), start(({ side }) => (side === mySide ? 'friend' : 'anyone')));
+        addButton(box, t('menu:correspondence.allyByLink'), start(({ side }) => (side === mySide ? 'friend' : 'anyone')), '', false, 'ally');
     }
-    addButton(box, t('menu:correspondence.byAnyone'), start(() => 'anyone'), t('menu:correspondence.byAnyoneHint'));
+    addButton(box, t('menu:correspondence.byAnyone'), start(() => 'anyone'), t('menu:correspondence.byAnyoneHint'), false, 'globe');
     addButton(box, t('menu:correspondence.back'), close);
 }
 
@@ -271,9 +327,9 @@ async function chooseFriend(): Promise<void> {
     for (const matches of met.values()) {
         const [latest] = matches;
         const running = matches.filter((m) => !m.over).length;
-        addButton(box, latest!.opponent!, () => void attempt(async () => go(await createAsyncMatch([{ side: 'a', kind: 'me' }, { side: 'b', kind: 'friend' }], null, latest!.id))), running ? t('menu:correspondence.running', { n: running }) : '');
+        addButton(box, latest!.opponent!, () => void attempt(async () => go(await createAsyncMatch([{ side: 'a', kind: 'me' }, { side: 'b', kind: 'friend' }], null, latest!.id))), running ? t('menu:correspondence.running', { n: running }) : '', false, 'person');
     }
-    addButton(box, t('menu:correspondence.somebodyNew'), () => void attempt(inviteFriend), t('menu:correspondence.playFriendHint'), true);
+    addButton(box, t('menu:correspondence.somebodyNew'), () => void attempt(inviteFriend), t('menu:correspondence.playFriendHint'), true, 'link');
     addButton(box, t('menu:correspondence.back'), () => void openAsyncPanel());
 }
 
@@ -285,7 +341,7 @@ function showInvites(own: MatchKey, invites: Invite[], seats: readonly { side: '
         if (seats.length > 2) box.append(Object.assign(document.createElement('h3'), { textContent: t(side === seats[0]!.side ? 'menu:correspondence.allyLink' : 'menu:correspondence.rivalLink') }));
         addShare(box, matchLink({ id: own.id, token }, true));
     }
-    addButton(box, t('menu:correspondence.start'), () => go(own), '', true);
+    addButton(box, t('menu:correspondence.start'), () => go(own), '', true, 'swords');
 }
 
 /** The same player on another device: a code read there, typed here, or the other way round. */
@@ -311,12 +367,12 @@ function openDevicePanel(): void {
 
 export function askLeave(forfeit: () => void, leave: () => void, hasAlly = false): void {
     const { box, close } = openBox(t('menu:correspondence.leave'));
-    addButton(box, t('menu:correspondence.leaveKept'), leave, '', true);
-    addButton(box, t('menu:correspondence.stay'), close);
+    addButton(box, t('menu:correspondence.leaveKept'), leave, '', true, 'keep');
+    addButton(box, t('menu:correspondence.stay'), close, '', false, 'swords');
     addButton(box, t('menu:correspondence.forfeit'), () => {
         close();
         forfeit();
-    }, t(hasAlly ? 'menu:correspondence.forfeitAlly' : 'menu:correspondence.forfeitHint'));
+    }, t(hasAlly ? 'menu:correspondence.forfeitAlly' : 'menu:correspondence.forfeitHint'), false, 'flag');
 }
 
 export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'wait'): void {
