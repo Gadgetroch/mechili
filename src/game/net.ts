@@ -1,3 +1,4 @@
+import type { SealedEnvelope } from './sealedDeploy';
 import Peer, { type DataConnection } from 'peerjs';
 import { lan } from 'steam-electron-build/native';
 import type { Action, LoggedAction } from './actions';
@@ -703,6 +704,8 @@ export type NetMessage =
            *  seq but removes its action from the log, so every later message looked like a gap
            *  and asked for a resync that reseeded the same wrong count — an endless loop. */
           seqs?: number[];
+          /** the rejoining seat's own envelopes the host could not open yet */
+          seal?: { round: number; envelopes: SealedEnvelope[] };
       }
     /** host declines a starRejoin (seat not actually pending, version
      *  mismatch, or the seat was already reclaimed by a race winner) */
@@ -716,6 +719,17 @@ export type NetMessage =
      * displayed round/phase, both of which the normal 'action' relay does.
      */
     | { type: 'starForfeit'; team: Team }
+    // ---- sealed deployment (sealedDeploy.ts; GameSettings.sealedDeploy) -----
+    /** guest to host: a build message the host stores but cannot read yet */
+    | { type: 'sealed'; envelope: SealedEnvelope }
+    /** host to guest: our side of `round` is locked in, and this is its commitment */
+    | { type: 'sealLock'; round: number; digest: string }
+    /** guest to host: the key of its envelopes of `round` */
+    | { type: 'sealKey'; round: number; key: string }
+    /** guest to host, after a reload that lost its secret */
+    | { type: 'sealReset'; round: number }
+    /** host to guest, at battle start: what opens the commitment */
+    | { type: 'sealReveal'; round: number; salt: string }
     /**
      * App-level liveness check — see {@link watchLiveness}. WebRTC's own
      * 'close'/'error' events fire promptly for an ORDERLY teardown (a

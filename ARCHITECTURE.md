@@ -108,6 +108,13 @@ clients:
    (`remoteQueue`) and apply once our game reaches their round.
 3. Battle starts when BOTH sides sent `endDeployment`; battle speed is
    synced (`speed` message).
+   **Sealed deployment** (`GameSettings.sealedDeploy`, off by default, `?sealed`
+   on the host; star 1v1 only, `src/game/sealedDeploy.ts`): points 2 and 3
+   above describe an older protocol — today every action is sent at once. With
+   the setting on, the player facing the host sends it encrypted; the host
+   stores it, locks in, commits to its own side (`sealLock`) and only then gets
+   the round's key (`sealKey`). What cannot be opened is played without — a
+   round never stalls.
 4. Reconnect: both sides keep a sessionStorage `ResumeMarker`. The reloader
    re-opens its peer, sends `resume`; the survivor answers `state`
    {seed, settings, actions, battleElapsed} and the reloader hydrates —
