@@ -1647,11 +1647,17 @@ void main() {`,
     /** Stamp blood under a hit/kill (G) — tight stain, short soft edge. */
     stampBlood(x: number, z: number, radius: number, strength = 0.14, color?: number): void {
         if (this.groundEffects !== 'high') return; // medium: sand + scorch only
-        this.stampWearChannel(x, z, radius, strength, 'g');
-        this.stampWearChannel(x, z, radius * 1.35, strength * 0.35, 'g');
-        if (color != null) {
-            this.stampBloodTint(x, z, radius, strength, color);
-            this.stampBloodTint(x, z, radius * 1.35, strength * 0.35, color);
+        const drop = (dx: number, dz: number, r: number, s: number): void => {
+            this.stampWearChannel(x + dx, z + dz, r, s, 'g');
+            if (color != null) this.stampBloodTint(x + dx, z + dz, r, s, color);
+        };
+        // a splash, not a disc: the puddle, and smaller ones run together with it to some sides
+        drop(0, 0, radius * 0.85, strength);
+        const from = Math.random() * Math.PI * 2;
+        for (let i = 0; i < 4; i++) {
+            const angle = from + i * 1.7 + Math.random() * 0.7;
+            const far = radius * (0.55 + Math.random() * 0.75);
+            drop(Math.cos(angle) * far, Math.sin(angle) * far, radius * (0.25 + Math.random() * 0.4), strength * 0.6);
         }
     }
 
@@ -2737,7 +2743,10 @@ void main() {`,
                     '\tvec3 wear = texture2D(uSandMask, vMacroUv).rgb;\n' +
                     '\tfloat sandLum = preSnowLum;\n' +
                     '\tfloat scorchM = smoothstep(0.04, 0.34, wear.b);\n' +
-                    '\tfloat bloodM = smoothstep(0.08, 0.35, wear.g);\n' +
+                    // seeps between the blades (dark ones first); thin at the rim, where the grass shows through
+                    '\tfloat bloodM = step( 0.02, wear.g ) * smoothstep( 0.08, 0.35, wear.g - ( sandLum - 0.12 ) * 0.5 );\n' +
+                    '\tfloat bloodDeep = smoothstep( 0.2, 0.75, wear.g );\n' +
+                    '\tbloodM *= mix( 0.62, 0.92, bloodDeep );\n' +
                     '\tfloat sandM = smoothstep(0.06, 0.38, wear.r - (sandLum - 0.25) * 0.35);\n' +
                     texRGBWhere('sandTexel', 'scorchM + sandM > 0.0', 'uSand', 'vMapUv', hexDetail) +
                     // Soft organic ash (no floor-grid — that read as pixels).
@@ -2761,6 +2770,7 @@ void main() {`,
                         ? '\tvec3 goreTint = texture2D(uBloodTint, vMacroUv).rgb;\n' +
                           '\tfloat hasGore = step(0.004, max(goreTint.r, max(goreTint.g, goreTint.b)));\n' +
                           '\tvec3 bloodCol = mix(vec3(0.06, 0.005, 0.008), goreTint, hasGore);\n' +
+                          '\tbloodCol *= mix( 1.7, 1.0, bloodDeep );\n' +
                           '\tdiffuseColor.rgb = mix(diffuseColor.rgb, bloodCol, bloodM);\n'
                         : '\tdiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.005, 0.008), bloodM);\n') +
                     // In snow: footprints = pressed pack (darker frost), not bare mud.
@@ -2844,7 +2854,7 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
             shader.fragmentShader = frag;
         };
         material.customProgramCacheKey = () =>
-            `ground-hazard-v100${slopeNoiseUniform.value ? '-bn' : ''}${richHazards ? '-dyn' : ''}${sea ? '-sea' : ''}${sand && sandMask ? '-wear-rgb' : ''}${bloodTintMask ? '-gore' : ''}${baseSandMask ? '-base' : ''}${photo ? '-pginner' : ''}${useCloseTile ? '-closey' : ''}${hex ? '-hex2' : ''}${variants ? `-gv${JSON.stringify(GRASS_VARIANTS).replace(/[^0-9.]/g, '')}` : ''}-gs${
+            `ground-hazard-v101${slopeNoiseUniform.value ? '-bn' : ''}${richHazards ? '-dyn' : ''}${sea ? '-sea' : ''}${sand && sandMask ? '-wear-rgb' : ''}${bloodTintMask ? '-gore' : ''}${baseSandMask ? '-base' : ''}${photo ? '-pginner' : ''}${useCloseTile ? '-closey' : ''}${hex ? '-hex2' : ''}${variants ? `-gv${JSON.stringify(GRASS_VARIANTS).replace(/[^0-9.]/g, '')}` : ''}-gs${
                 WEAR_BLEND.grassStampShow.toFixed(2)
             }-${useDetail ? groundDetailCacheKey(profile) : 'plain'}-fcg-slope${slopeEarth ? (earthOwn ? 'e' : 'es') : ''}${slopeRock ? 'r2' : ''}${slopeRock && slopeRockNormal ? `n${SLOPE_ROCK_NORMAL}` : ''}${detail ? '-zones7' : ''}${off.size ? `-bench-${[...off].sort().join('.')}` : ''}`;
     }

@@ -14144,6 +14144,7 @@ export class Game {
         this.updateBlobShadows();
         this.tickShadowMapUpdate();
         this.updateSandWear();
+        this.updateFootDust();
         this.updateSelectionUi();
         this.drainStarRemoteQueue();
         this.drainSpectateQueue();
@@ -14318,6 +14319,29 @@ export class Game {
                 this.persistTimer = 0;
                 this.onStateCheckpoint();
             }
+        }
+    }
+
+    /** where each running or heavy unit last kicked up dust (render-only) */
+    private readonly dustLast = new WeakMap<Actor, { x: number; z: number }>();
+
+    /** Dust behind what runs or weighs a lot, as long as the ground is bare. */
+    private updateFootDust(): void {
+        if (this.phase !== 'battle' || !this.sim || prefs().groundEffects !== 'high' || (this.weather?.groundSnow ?? 0) > 0.25) return;
+        for (const a of this.sim.actors) {
+            const t = a.unit.type;
+            if (!a.alive || a.altitude > 0 || t.structure || t.extra || t.flying || t.boat || (t.speed < 5.5 && a.radius < 1.6)) continue;
+            const last = this.dustLast.get(a);
+            if (!last) {
+                this.dustLast.set(a, { x: a.rx, z: a.rz });
+                continue;
+            }
+            const far = Math.hypot(a.rx - last.x, a.rz - last.z);
+            if (far < 1.6 + a.radius) continue;
+            last.x = a.rx;
+            last.z = a.rz;
+            // (a jump — a swap, a throw — leaves no trail)
+            if (far < 6) this.particles.kickDust(a.rx, worldHeightAt(a.rx, a.rz), a.rz, Math.min(2.2, 0.7 + a.radius * 0.5));
         }
     }
 

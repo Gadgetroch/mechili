@@ -766,6 +766,8 @@ export class Particles {
     private readonly darkBlood = new Color();
     /** feathers and fur tufts: slow, drifting down (a crow's or a bat's death) */
     private readonly flakes: SoftParticlePool;
+    /** earth kicked up by hooves, running feet and heavy steps */
+    private readonly footDust: SoftParticlePool;
     /** heavy bodies still falling: their dust ring goes up when they land */
     private readonly thuds: { at: number; x: number; z: number; r: number }[] = [];
     private clock = 0;
@@ -791,6 +793,23 @@ export class Particles {
             fadeStart: 0.25,
             maxParticles: 384,
         });
+        this.footDust = new SoftParticlePool(scene, {
+            blending: NormalBlending,
+            size: 3,
+            opacity: 0.42,
+            gravity: 0.15, // hangs in the air
+            drag: 2.4,
+            fadeIn: 0.12,
+            fadeStart: 0.8,
+            sizeGrowth: 1.3,
+            maxParticles: 768,
+        });
+    }
+
+    /** a puff of earth at a foot; `size` 1 = a man running */
+    kickDust(x: number, y: number, z: number, size: number): void {
+        if (waterGroundAt(x, z) < y - 0.2) return;
+        this.footDust.burst(x, y + 0.2 * size, z, { count: 1, color: 0x9a8a68, colorEnd: 0xb3a483, speed: 1.1 * size, life: 0.9 + 0.35 * size, up: 0.5, sizeMul: size });
     }
 
     /**
@@ -940,6 +959,7 @@ export class Particles {
         this.blood.update(dt);
         this.healMotes.update(dt);
         this.flakes.update(dt);
+        this.footDust.update(dt);
     }
 
     /** one glowing ember drifting up off the ground (a fire dying down): small, slow, rising */
