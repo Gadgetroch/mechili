@@ -43,6 +43,7 @@ import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
 import { BattleCamera, CornerCameras } from './battleCamera';
+import { newSense, type FilmSense } from './autoCut';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
 import { focusablesIn, GamepadCursor } from '../engine/gamepadCursor';
 import { openPadKeyboard } from '../engine/padKeyboard';
@@ -9302,6 +9303,8 @@ export class Game {
         this.filmDt = 0;
         this.filmCameraSamples = [];
         this.filmCornerSamples = [];
+        this.filmSense = newSense();
+        this.filmLeftView = this.rig.getPose();
         return true;
     }
 
@@ -9315,6 +9318,15 @@ export class Game {
         } finally {
             this.filmSkipDraw = false;
         }
+    }
+
+    /** the same moment drawn again, from the camera {@link filmShot} and the view set now: the other half of a dissolve */
+    filmRedraw(): void {
+        if (this.filmDt === null || this.disposed) return;
+        const shot = this.filmShots?.[this.filmShot];
+        if (shot && this.sim) this.rig.setPose(shot.poseAt(this.sim.renderElapsed));
+        this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
+        this.renderFrame();
     }
 
     /**
@@ -9337,18 +9349,45 @@ export class Game {
         this.sun.shadow.autoUpdate = false;
         this.sun.shadow.needsUpdate = true;
         this.filmSharedLight = true;
+        const hot = this.sim && this.phase === 'battle' ? this.cornerCams.hotSpots(this.sim.actors) : [];
+        this.filmSense.gain.push(this.phase === 'battle' ? this.cornerCams.gained : 0);
         try {
             views.forEach((view, i) => {
                 this.rig.setPose(view ?? own);
                 this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
                 this.renderFrame();
                 drawn(i);
+                this.senseView(i, hot);
             });
         } finally {
             this.filmSharedLight = false;
             this.sun.shadow.autoUpdate = autoUpdate;
             this.rig.setPose(own);
         }
+    }
+    /** a multi preview's measurements for "Auto cut" */
+    filmSense: FilmSense = newSense();
+
+    /** what the camera just drawn sees of the fighting */
+    private senseView(index: number, hot: readonly { actor: Actor; heat: number }[]): void {
+        const { camera } = this.rig;
+        let heat = 0, x = 0, y = 0;
+        const p = new Vector3();
+        for (const spot of hot) {
+            const { rx, rz, altitude } = spot.actor;
+            p.set(rx, groundHeightAt(rx, rz) + altitude + 1, rz);
+            const distance = p.distanceTo(camera.position);
+            p.project(camera);
+            if (p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) continue;
+            const h = spot.heat * Math.min(1, 40 / Math.max(1, distance));
+            heat += h;
+            x += h * (p.x + 1) * 0.5;
+            y += h * (1 - p.y) * 0.5;
+        }
+        const view = (this.filmSense.views[index] ??= { heat: [], x: [], y: [] });
+        view.heat.push(heat);
+        view.x.push(heat > 0 ? x / heat : 0.5);
+        view.y.push(heat > 0 ? y / heat : 0.5);
     }
     /** drawFilmViews: the shadows are laid already */
     private filmSharedLight = false;
@@ -9476,14 +9515,17 @@ export class Game {
         this.cornerShown = this.rig.getPose();
     }
 
-    /** every camera's view right now, in the order of their keys; null: the automatic one, which holds the rig */
+    /** where the viewer had the camera when the film was started */
+    private filmLeftView: RigState | null = null;
+
+    /** a multi preview's views right now: the cameras in the order of their keys (null: the automatic one, which holds the rig), then the viewer's own */
     get replayCameraViews(): (RigState | null)[] {
-        return [1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key)));
+        return [...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key))), this.filmLeftView];
     }
 
     /** the cameras a multi preview was taken with: a view that stood, or its move */
     get replayCameraShots(): (RigState | readonly number[])[] {
-        return this.replayCameraViews.map((view, i) => (i < 4 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
+        return this.replayCameraViews.map((view, i) => (i < 4 || i === 9 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
     }
 
     private replayCameraPose(key: number): RigState {

@@ -3563,6 +3563,7 @@ const RAW = import.meta.glob(
         '../../assets/fonts/NotoSerifThai-Regular.ttf',
         '../../assets/icons/icons.webp',
         '../../assets/marketing/feuerware_melodan.webp',
+        '../../assets/marketing/steam-logo-large.webp',
         '../../assets/models/bolt.glb',
         '../../assets/models/brick.glb',
         '../../assets/models/floorpieces.glb',

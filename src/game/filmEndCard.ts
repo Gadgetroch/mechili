@@ -1,24 +1,31 @@
 /**
- * The end of every replay film: the last frame fades into the Melodan
- * picture with the logo and a line to wishlist it. Fixed here on purpose,
+ * The end of every replay film: the battle fades into the Melodan
+ * picture with the logo, a pulsing line to wishlist it and Steam's logo. Fixed here on purpose,
  * nothing to set in the preview. All sizes are shares of the frame, so it
  * fits the wide film, 2K and an upright Short alike.
  */
 import { assetUrl } from './assets';
 
-const TEXT = ['Wishlist now', 'on Steam'];
+const TEXT = 'WISHLIST NOW';
 /** how long it is on, its fade included (seconds) */
 export const END_CARD_SECONDS = 3;
-const FADE_SECONDS = 0.5;
+export const END_FADE_SECONDS = 0.6;
+/** a moment after the picture the logo slides in from above and Steam from below (share of the height), the line appears where it is */
+const FRONT_AFTER = 0.25;
+const FRONT_SECONDS = 0.5;
+const FRONT_SLIDE = 0.07;
+/** the line grows by this much and back, once in PULSE_SECONDS */
+const PULSE = 0.07;
+const PULSE_SECONDS = 1;
 /** the logo's letters and arms in its file, without the empty border */
 const LOGO = { x: 99, y: 129, w: 1315, h: 431 };
 /** which part of the picture an upright frame keeps, 0 left … 1 right: the castle */
 const FOCUS_X = 0.72;
 const FONT = 'Marcellus';
 
-async function image(path: string): Promise<HTMLImageElement> {
+async function image(url: string): Promise<HTMLImageElement> {
     const img = new Image();
-    img.src = assetUrl(path);
+    img.src = url;
     await img.decode();
     return img;
 }
@@ -33,14 +40,30 @@ export interface EndCard {
 
 /** loads the pictures and the font first: a film that lacks them fails before it is rendered */
 export async function makeEndCard(width: number, height: number): Promise<EndCard> {
-    const [back, logo] = await Promise.all([image('ui/menu-bg.webp'), image('ui/logo.webp'), document.fonts.load(`40px ${FONT}`, TEXT.join(' '))]);
+    const [back, logo, steam] = await Promise.all([
+        image(assetUrl('ui/menu-bg.webp')),
+        image(assetUrl('ui/logo.webp')),
+        image(assetUrl('marketing/steam-logo-large.webp')),
+        document.fonts.load(`40px ${FONT}`, TEXT),
+    ]);
     const layer = () => {
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         return { canvas, g: canvas.getContext('2d', { alpha: false })! };
     };
+    // from top to bottom: the logo, the line, Steam — the line the widest
+    const textW = Math.min(width * 0.8, height * 0.95);
+    const logoW = textW * 0.72, logoH = (logoW * LOGO.h) / LOGO.w;
+    const steamW = textW * 0.42, steamH = (steamW * steam.height) / steam.width;
     const card = layer();
+    card.g.font = `100px ${FONT}, serif`;
+    const size = (100 * textW) / card.g.measureText(TEXT).width;
+    // the logo at the top, Steam at the bottom; upright a little further in: a Short's app covers its edges
+    const upright = height > width;
+    const logoY = height * (upright ? 0.13 : 0.08);
+    const steamY = height * (upright ? 0.8 : 0.92) - steamH;
+    const textY = (logoY + logoH + steamY) / 2;
     {
         const { g } = card;
         g.imageSmoothingQuality = 'high';
@@ -49,19 +72,6 @@ export async function makeEndCard(width: number, height: number): Promise<EndCar
         g.drawImage(back, Math.min(0, Math.max(width - w, width / 2 - w * (w > width * 1.5 ? FOCUS_X : 0.5))), (height - h) / 2, w, h);
         g.fillStyle = 'rgba(8, 6, 4, 0.5)';
         g.fillRect(0, 0, width, height);
-        const logoW = Math.min(width * 0.84, height * 1.05);
-        const logoH = (logoW * LOGO.h) / LOGO.w;
-        const size = logoW * 0.1;
-        const line = size * 1.25;
-        const top = (height - logoH - size * 0.9 - line * TEXT.length) / 2;
-        g.drawImage(logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h, (width - logoW) / 2, top, logoW, logoH);
-        g.font = `${size}px ${FONT}, serif`;
-        g.textAlign = 'center';
-        g.textBaseline = 'top';
-        g.fillStyle = '#f6e3b0';
-        g.shadowColor = 'rgba(0, 0, 0, 0.8)';
-        g.shadowBlur = size * 0.25;
-        TEXT.forEach((text, i) => g.fillText(text, width / 2, top + logoH + size * 0.9 + i * line));
     }
     const last = layer();
     const out = layer();
@@ -69,11 +79,33 @@ export async function makeEndCard(width: number, height: number): Promise<EndCar
         canvas: out.canvas,
         from: (picture) => last.g.drawImage(picture, 0, 0, width, height),
         draw: (t) => {
-            const u = Math.min(1, t / FADE_SECONDS);
+            const ease = (u: number) => {
+                const c = Math.max(0, Math.min(1, u));
+                return c * c * (3 - 2 * c);
+            };
             out.g.globalAlpha = 1;
             out.g.drawImage(last.canvas, 0, 0);
-            out.g.globalAlpha = u * u * (3 - 2 * u);
+            out.g.globalAlpha = ease(t / END_FADE_SECONDS);
             out.g.drawImage(card.canvas, 0, 0);
+            const { g } = out;
+            const shown = ease((t - FRONT_AFTER) / FRONT_SECONDS);
+            const slide = FRONT_SLIDE * height * (1 - shown);
+            const beat = 0.5 - 0.5 * Math.cos((t / PULSE_SECONDS) * Math.PI * 2);
+            g.globalAlpha = shown;
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h, (width - logoW) / 2, logoY - slide, logoW, logoH);
+            g.drawImage(steam, (width - steamW) / 2, steamY + slide, steamW, steamH);
+            g.save();
+            g.translate(width / 2, textY);
+            g.scale(1 + PULSE * beat, 1 + PULSE * beat);
+            g.font = `${size}px ${FONT}, serif`;
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillStyle = '#ffffff';
+            g.shadowColor = `rgba(255, 255, 255, ${0.15 + 0.5 * beat})`;
+            g.shadowBlur = size * 0.45;
+            g.fillText(TEXT, 0, 0);
+            g.restore();
         },
     };
 }

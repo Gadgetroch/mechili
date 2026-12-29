@@ -182,6 +182,7 @@ class BattleHeat {
             this.actorsSeen = actors;
         }
         const fade = gameDt > 0 ? Math.pow(0.5, gameDt / HEAT_HALF_LIFE) : 1;
+        this.gained = 0;
         for (let i = 0; i < n; i++) {
             const a = actors[i]!;
             let h = this.heat[i]! * fade;
@@ -189,10 +190,19 @@ class BattleHeat {
             const lost = this.lastHp[i]! - hp;
             if (lost > 0 && a.maxHp > 0) h += (lost / a.maxHp) * HEAT_PER_HP_LOST * sizeWeight(a);
             if (this.wasAlive[i] && !a.alive) h += HEAT_DEATH * sizeWeight(a);
+            this.gained += h - this.heat[i]! * fade;
             this.heat[i] = h;
             this.lastHp[i] = hp;
             this.wasAlive[i] = a.alive ? 1 : 0;
         }
+    }
+
+    /** the heat that came in with the last frame */
+    gained = 0;
+
+    /** the hottest units, and how hot */
+    hotSpots(actors: readonly Actor[]): { actor: Actor; heat: number }[] {
+        return this.hotUnits(actors).map((i) => ({ actor: actors[i]!, heat: this.heat[i]! }));
     }
 
     /** the hottest units (dead ones too: a death is worth seeing, where it fell) */

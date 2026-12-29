@@ -2344,12 +2344,12 @@ html.m-site-pointing { cursor: pointer; }
     border-radius: 2px;
     cursor: nwse-resize;
 }
-.mechili-film-preview .fp-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.mechili-film-preview .fp-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
 .mechili-film-preview .fp-gap { flex: 1; }
 .mechili-film-preview .fp-bar {
     position: relative;
     height: 22px;
-    margin: 2px 9px 20px;
+    margin: 16px 9px 20px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid ${u.border};
     border-radius: 3px;
@@ -2358,6 +2358,17 @@ html.m-site-pointing { cursor: pointer; }
 }
 .mechili-film-preview .fp-sel { position: absolute; top: 0; bottom: 0; background: rgba(214, 170, 90, 0.32); }
 .mechili-film-preview .fp-head { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: ${u.text}; pointer-events: none; }
+.mechili-film-preview .fp-head span {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding-bottom: 2px;
+    font-size: 12px;
+    line-height: 14px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
 .mechili-film-preview .fp-handle {
     position: absolute;
     top: -5px;
@@ -2412,6 +2423,7 @@ html.m-site-pointing { cursor: pointer; }
 }
 .mechili-film-preview .fp-key.is-on { background: ${u.brassLight}; }
 .mechili-film-preview .fp-info { font-size: 12px; color: ${u.textMuted}; }
+.mechili-film-preview .fp-actions button[hidden] { display: none; }
 .mechili-film-preview .fp-actions button {
     padding: 7px 14px;
     border: 1.5px solid ${u.border};

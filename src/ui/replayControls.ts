@@ -62,7 +62,7 @@ export class ReplayControls {
             `</div>` +
             // filming this round: which camera the film has, and its preview
             `<div class="rc-row rc-film">` +
-            `<label title="The film's camera. As left: where you put it. Auto: it follows the fighting by itself (wide, mid and close shots). My move: how you moved it watching this battle, smoothed — watch it again to record a new one. Multi: the preview shows the cameras of keys 1–5 side by side, to cut between them.">🎥 <select class="rc-camera"></select></label>` +
+            `<label title="The film's camera. As left: where you put it. Auto: it follows the fighting by itself (wide, mid and close shots). My move: how you moved it watching this battle, smoothed — watch it again to record a new one. Multi: the preview shows the cameras of keys 1–9 and yours as left side by side, to cut between them.">🎥 <select class="rc-camera"></select></label>` +
             `<button type="button" class="rc-preview" title="A quick film of this round's battle to look at — from there, the real one in 4K (wide or a Short)">🎬 Preview</button>` +
             `</div>` +
             // hidden for now: saving a replay's board as a scenario
