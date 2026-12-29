@@ -77,6 +77,7 @@ function frostHash(n: number): number {
 /** ground frost fades out in this many opacity steps (one cached disc each) */
 const FROST_DISC_STEPS = 12;
 import { LAKE_FOAM_FNS_GLSL, LAKE_WATER_Y, lakeShared } from './lakeGlsl';
+import { BOARD_LINES_CALL, boardLinesMaterial, type BoardRect, type BoardStroke } from './boardLines';
 import { teamColors } from './colors';
 import { prefs, type GroundEffectsQuality } from './prefs';
 
@@ -532,6 +533,8 @@ const HAZARD_ROUGHNESS_GLSL =
  * player edge) and generates the ground mesh.
  */
 /** deployment overlay: the shade over ground the local seat can't place on */
+/** the overlay's lines are laid out in these pixels per world unit */
+const OVERLAY_SCALE = 8;
 const PLACE_BLOCKED_SHADE = 'rgba(6, 10, 14, 0.45)';
 
 /** how opaque the single-cell lines get when shown (1 = as painted) */
@@ -2421,7 +2424,9 @@ void main() {`,
     /** the cell layers' ripple: shared uniforms, reveal / erase by distance, a bright front */
     private attachCellRipple(mat: MeshBasicMaterial): void {
         this.cellRipple.board.value.set(this.width, this.height);
-        mat.onBeforeCompile = (shader) => {
+        const lines = mat.onBeforeCompile;
+        mat.onBeforeCompile = (shader, renderer) => {
+            lines.call(mat, shader, renderer);
             shader.uniforms.uRippleCenter = this.cellRipple.center;
             shader.uniforms.uRippleRadius = this.cellRipple.radius;
             shader.uniforms.uRippleBoard = this.cellRipple.board;
@@ -2430,10 +2435,10 @@ void main() {`,
             shader.fragmentShader =
                 'uniform vec2 uRippleCenter;\nuniform float uRippleRadius;\nuniform vec2 uRippleBoard;\nuniform float uRippleFloor;\n' +
                 shader.fragmentShader.replace(
-                    '#include <map_fragment>',
-                    `#include <map_fragment>
-	// board position of this texel (the overlay plane is centred, texture top = -z)
-	vec2 rpP = vec2( ( vMapUv.x - 0.5 ) * uRippleBoard.x, ( 0.5 - vMapUv.y ) * uRippleBoard.y );
+                    BOARD_LINES_CALL,
+                    `${BOARD_LINES_CALL}
+	// board position of this pixel (the overlay plane is centred)
+	vec2 rpP = vBoardPx / ${OVERLAY_SCALE.toFixed(1)} - 0.5 * uRippleBoard;
 	float rpD = distance( rpP, uRippleCenter );
 	// shown inside the wave, a brighter band riding its front
 	float rpIn = 1.0 - smoothstep( uRippleRadius - ${f}, uRippleRadius, rpD );
@@ -2441,7 +2446,7 @@ void main() {`,
 	diffuseColor.a = min( 1.0, diffuseColor.a * max( uRippleFloor, rpIn + rpRing * ${CELL_RIPPLE_GLOW.toFixed(2)} ) );`,
                 );
         };
-        mat.customProgramCacheKey = () => 'cell-grid-ripple-v3';
+        mat.customProgramCacheKey = () => 'cell-grid-ripple-v4';
     }
 
     /**
@@ -3187,15 +3192,11 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
      * strictly but nothing used to show it.
      */
     createOverlayMesh(lane: 'full' | 'left' | 'right' = 'full'): Mesh {
-        const TEX_SCALE = 8;
-        const w = this.width * TEX_SCALE;
-        const h = this.height * TEX_SCALE;
-        const cellPx = CELL * TEX_SCALE;
+        const w = this.width * OVERLAY_SCALE;
+        const h = this.height * OVERLAY_SCALE;
+        const cellPx = CELL * OVERLAY_SCALE;
 
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d')!;
+        const size = [w, h] as const;
         const t = THEME.terrain;
 
         // deployment zones: the ground this seat may place on shows plain, the rest
@@ -3222,94 +3223,42 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         // Where I may place: my main zone (in duo/2v2 only my own lane — laneOk
         // enforces that strictly) and, once unlocked, the flank strips beside the
         // OPPONENT's half (crossed rule; each at the map edge, so it's in one lane).
-        const placeable: [number, number, number, number][] = [];
-        if (lane === 'full') placeable.push([mainLeft, myY, mainRight - mainLeft, zonePx]);
-        else if (lane === 'left') placeable.push([mainLeft, myY, midX - mainLeft, zonePx]);
-        else placeable.push([midX, myY, mainRight - midX, zonePx]);
+        const box = (x: number, y: number, zw: number, zh: number): BoardRect => [x, y, x + zw, y + zh];
+        const placeable: BoardRect[] = [];
+        if (lane === 'full') placeable.push(box(mainLeft, myY, mainRight - mainLeft, zonePx));
+        else if (lane === 'left') placeable.push(box(mainLeft, myY, midX - mainLeft, zonePx));
+        else placeable.push(box(midX, myY, mainRight - midX, zonePx));
         if (this.flanksUnlocked) {
-            if (lane !== 'right') placeable.push([rimPx, enemyY, flankPx, zonePx]);
-            if (lane !== 'left') placeable.push([w - rimPx - flankPx, enemyY, flankPx, zonePx]);
+            if (lane !== 'right') placeable.push(box(rimPx, enemyY, flankPx, zonePx));
+            if (lane !== 'left') placeable.push(box(w - rimPx - flankPx, enemyY, flankPx, zonePx));
         }
 
         // Everything on the board I can't place on is darkened (its own layer below,
         // faded by setDeployShade; the world beyond gets the same from the fog chunk)
 
         // outlines: my ground in my colour, my ally's lane faintly, the enemy zone faintly
-        const outline = (x: number, y: number, zw: number, zh: number, tint: string, alpha: number, width: number) => {
-            ctx.strokeStyle = `${tint} ${alpha})`;
-            ctx.lineWidth = width;
-            ctx.strokeRect(x + 1.5, y + 1.5, zw - 3, zh - 3);
-        };
-        for (const [x, y, zw, zh] of placeable) outline(x, y, zw, zh, myTint, 0.55, 3);
-        if (lane === 'left') outline(midX, myY, mainRight - midX, zonePx, myTint, 0.22, 2);
-        if (lane === 'right') outline(mainLeft, myY, midX - mainLeft, zonePx, myTint, 0.22, 2);
-        outline(mainLeft, enemyY, mainRight - mainLeft, zonePx, enemyTint, 0.3, 2);
+        const outline = (rect: BoardRect, tint: string, alpha: number, width: number): BoardStroke => ({ rect, width, color: `${tint} ${alpha})` });
+        const strokes = placeable.map((rect) => outline(rect, myTint, 0.55, 3));
+        if (lane === 'left') strokes.push(outline(box(midX, myY, mainRight - midX, zonePx), myTint, 0.22, 2));
+        if (lane === 'right') strokes.push(outline(box(mainLeft, myY, midX - mainLeft, zonePx), myTint, 0.22, 2));
+        strokes.push(outline(box(mainLeft, enemyY, mainRight - mainLeft, zonePx), enemyTint, 0.3, 2));
 
         // tile grid — playable band only; outer rim stays clear so it reads as terrain.
         // The always-on overlay draws only the grid's outer edge; the single-cell lines
         // are their own layer below, shown while a unit is selected (updateCellGrid).
-        const rim = this.size.rimCells;
-        // `placeableOnly`: clip to the ground this seat may place on (the cells
-        // matter only there; the shaded rest stays clean)
-        const cellLines = (c2d: CanvasRenderingContext2D, placeableOnly = false) => {
-            c2d.save();
-            if (placeableOnly) {
-                c2d.beginPath();
-                for (const [x, y, zw, zh] of placeable) c2d.rect(x, y, zw, zh);
-                c2d.clip();
-            }
-            c2d.beginPath();
-            for (let c = rim; c <= this.cols - rim; c++) {
-                const x = c * cellPx;
-                c2d.moveTo(x, rimPx);
-                c2d.lineTo(x, h - rimPx);
-            }
-            for (let r = rim; r <= this.rows - rim; r++) {
-                const y = r * cellPx;
-                c2d.moveTo(rimPx, y);
-                c2d.lineTo(w - rimPx, y);
-            }
-            c2d.stroke();
-            c2d.restore();
-        };
-        ctx.strokeStyle = t.grid;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(rimPx, rimPx, w - 2 * rimPx, h - 2 * rimPx);
+        // The cells matter only on the ground this seat may place on; the shaded rest stays clean.
+        const band: BoardRect = [rimPx - 1, rimPx - 1, w - rimPx + 1, h - rimPx + 1];
+        const cellGrid = (color: string) => ({ cell: cellPx, area: band, width: 2, color, clip: placeable });
+        const outerEdge = (color: string): BoardStroke => ({ rect: band, width: 2, color });
+        strokes.push(outerEdge(t.grid));
 
         // the centre line and the lane divider, drawn on the base and again over the
         // cell layer, so the cell lines never cover them
-        const markers = (c2d: CanvasRenderingContext2D) => {
-            // center line through the middle strip
-            c2d.strokeStyle = t.centerLine;
-            c2d.lineWidth = 3;
-            c2d.beginPath();
-            c2d.moveTo(rimPx, h / 2);
-            c2d.lineTo(w - rimPx, h / 2);
-            c2d.stroke();
-
-            // duo/2v2: a dashed line marking where MY OWN lane ends within my
-            // own zone — laneOk enforces this strictly (a click past it is
-            // rejected), so without this there's no visual cue at all for where
-            // a seat may actually place
-            if (lane !== 'full') {
-                const myZoneTop = this.ownAtFar ? rimPx : h - rimPx - zonePx;
-                const myZoneBottom = this.ownAtFar ? rimPx + zonePx : h - rimPx;
-                c2d.save();
-                c2d.strokeStyle = t.laneLine;
-                c2d.lineWidth = 3;
-                c2d.setLineDash([14, 10]);
-                c2d.beginPath();
-                c2d.moveTo(midX, myZoneTop);
-                c2d.lineTo(midX, myZoneBottom);
-                c2d.stroke();
-                c2d.restore();
-            }
-        };
-        markers(ctx);
-
-        const texture = new CanvasTexture(canvas);
-        texture.colorSpace = SRGBColorSpace;
-        texture.anisotropy = 8;
+        const markers: BoardStroke[] = [{ rect: [rimPx, h / 2 - 1.5, w - rimPx, h / 2 + 1.5], width: 3, color: t.centerLine }];
+        // duo/2v2: a dashed line marking where MY OWN lane ends within my own zone — laneOk
+        // enforces this strictly (a click past it is rejected), so without this there's no
+        // visual cue at all for where a seat may actually place
+        if (lane !== 'full') markers.push({ rect: [midX - 1.5, myY, midX + 1.5, myY + zonePx], width: 3, color: t.laneLine, dash: [14, 10] });
 
         // follows the ground relief so grid lines hug the terrain
         const geometry = new PlaneGeometry(this.width, this.height, this.cols * 2, this.rows * 2);
@@ -3317,23 +3266,14 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         this.applyRelief(geometry);
         const mesh = new Mesh(
             geometry,
-            new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
+            boardLinesMaterial({ size, strokes: [...strokes, ...markers] }),
         );
         mesh.position.y = 0.02;
 
         // The shade over ground this seat can't place on, the outer rim included:
         // under the outlines, faded in only while this seat is deploying.
-        const shade = document.createElement('canvas');
-        shade.width = w;
-        shade.height = h;
-        const sctx = shade.getContext('2d')!;
-        sctx.fillStyle = PLACE_BLOCKED_SHADE;
-        sctx.fillRect(0, 0, w, h);
-        for (const [x, y, zw, zh] of placeable) sctx.clearRect(x, y, zw, zh);
-        const shadeTex = new CanvasTexture(shade);
-        shadeTex.colorSpace = SRGBColorSpace;
-        shadeTex.anisotropy = 8;
-        const shadeMat = new MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false, opacity: 0 });
+        const shadeMat = boardLinesMaterial({ size, shade: { color: PLACE_BLOCKED_SHADE, clip: placeable } });
+        shadeMat.opacity = 0;
         const shadeMesh = new Mesh(geometry, shadeMat);
         // before the base overlay's outlines (same plane, so order decides)
         shadeMesh.renderOrder = -1;
@@ -3343,18 +3283,8 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
 
         // The single-cell lines, their own layer (over the base, sharing its geometry so
         // they follow the relief), with the centre / lane markers repeated on top.
-        const cells = document.createElement('canvas');
-        cells.width = w;
-        cells.height = h;
-        const cctx = cells.getContext('2d')!;
-        cctx.strokeStyle = t.grid;
-        cctx.lineWidth = 2;
-        cellLines(cctx, true);
-        markers(cctx);
-        const cellTex = new CanvasTexture(cells);
-        cellTex.colorSpace = SRGBColorSpace;
-        cellTex.anisotropy = 8;
-        const cellMat = new MeshBasicMaterial({ map: cellTex, transparent: true, depthWrite: false, opacity: 0 });
+        const cellMat = boardLinesMaterial({ size, grid: cellGrid(t.grid), strokes: markers });
+        cellMat.opacity = 0;
         this.attachCellRipple(cellMat);
         const cellMesh = new Mesh(geometry, cellMat);
         cellMesh.renderOrder = 1;
@@ -3364,17 +3294,8 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         // The single-cell lines are white on purpose — on lawn. On snow they vanish, so a dark
         // twin of just those lines sits over them, fading in with the snow (and out again),
         // sharing the overlay's geometry so it follows the relief. Nothing else changes colour.
-        const dark = document.createElement('canvas');
-        dark.width = w;
-        dark.height = h;
-        const dctx = dark.getContext('2d')!;
-        dctx.strokeStyle = t.gridSnow;
-        dctx.lineWidth = 2;
-        cellLines(dctx, true);
-        const darkTex = new CanvasTexture(dark);
-        darkTex.colorSpace = SRGBColorSpace;
-        darkTex.anisotropy = 8;
-        const darkMat = new MeshBasicMaterial({ map: darkTex, transparent: true, depthWrite: false, opacity: 0 });
+        const darkMat = boardLinesMaterial({ size, grid: cellGrid(t.gridSnow) });
+        darkMat.opacity = 0;
         this.attachCellRipple(darkMat);
         const darkMesh = new Mesh(geometry, darkMat);
         darkMesh.renderOrder = 2;
@@ -3382,17 +3303,8 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         this.overlayDarkGrid = darkMat;
 
         // and the always-on outer edge's dark twin (snow only)
-        const edgeCanvas = document.createElement('canvas');
-        edgeCanvas.width = w;
-        edgeCanvas.height = h;
-        const ectx = edgeCanvas.getContext('2d')!;
-        ectx.strokeStyle = t.gridSnow;
-        ectx.lineWidth = 2;
-        ectx.strokeRect(rimPx, rimPx, w - 2 * rimPx, h - 2 * rimPx);
-        const edgeTex = new CanvasTexture(edgeCanvas);
-        edgeTex.colorSpace = SRGBColorSpace;
-        edgeTex.anisotropy = 8;
-        const edgeMat = new MeshBasicMaterial({ map: edgeTex, transparent: true, depthWrite: false, opacity: 0 });
+        const edgeMat = boardLinesMaterial({ size, strokes: [outerEdge(t.gridSnow)] });
+        edgeMat.opacity = 0;
         const edgeMesh = new Mesh(geometry, edgeMat);
         edgeMesh.renderOrder = 2;
         mesh.add(edgeMesh);
