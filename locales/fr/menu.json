@@ -3,6 +3,9 @@
     "title": "Parties en différé",
     "loading": "Chargement…",
     "empty": "Joue un tour quand tu veux. Ton adversaire n’a pas besoin d’être en ligne.",
+    "newMatch": "Nouvelle partie",
+    "waiting": "En attente des autres",
+    "ended": "Parties finies",
     "playAnyone": "Jouer maintenant",
     "playAnyoneHint": "Personne en ligne ? Commence quand même : le prochain joueur te répondra",
     "playFriend": "Jouer avec un ami",
@@ -385,7 +388,7 @@
   "tutorial6": "5\nMurs et siège",
   "tutorial7": "6\nTactique",
   "tutorialHintTitle": "Nouveau sur Melodan ?",
-  "tutorialHintBody": "La leçon Bases te montre le déroulement d’un match en cinq minutes environ. Les autres leçons de la page Tutoriel expliquent le reste quand tu veux.",
-  "tutorialHintPlay": "Jouer les Bases",
-  "tutorialHintSkip": "Jouer sans"
+  "tutorialHintBody": "Le tutoriel te montre le déroulement d’un match en cinq minutes environ. Tu peux le lancer quand tu veux : menu principal, Tutoriel.",
+  "tutorialHintPlay": "Commencer le tutoriel (5 min)",
+  "tutorialHintSkip": "Passer, je sais jouer"
 }

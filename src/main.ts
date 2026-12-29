@@ -1209,6 +1209,7 @@ menu.innerHTML = `
                 </label>
                 <!-- Back left, Start right, across the column's full width -->
                 <div class="m-lobby-footer">
+                    <button class="m-btn m-small m-practice-tutorial" data-mode="tutorial" data-i18n="menu:tutorial" style="display:none"></button>
                     <button class="m-btn m-small m-cancel" style="display:none"></button>
                     <button class="m-btn m-small" data-mode="startstar" style="display:none"></button>
                 </div>
@@ -1566,6 +1567,8 @@ function hideGuestStartWait(): void {
     startStarBtn.disabled = false;
 }
 const cancelEl = menu.querySelector<HTMLButtonElement>('.m-cancel')!;
+/** the way back to the lessons, in the Practice lobby */
+const practiceTutorialEl = menu.querySelector<HTMLButtonElement>('.m-practice-tutorial')!;
 const spModeEl = menu.querySelector<HTMLDivElement>('[data-view="sp"]')!;
 const spScenariosEl = menu.querySelector<HTMLDivElement>('[data-view="sp-editor"]')!;
 const spCampaignsEl = menu.querySelector<HTMLDivElement>('[data-view="sp-campaigns"]')!;
@@ -1881,6 +1884,7 @@ function resetSessionChrome(): void {
     statusEl.style.display = 'none';
     statusEl.textContent = '';
     cancelEl.style.display = 'none';
+    practiceTutorialEl.style.display = 'none';
     startStarBtn.style.display = 'none';
     clearRosterTable();
     clearLobbySettings();
@@ -4734,6 +4738,7 @@ function openPracticeLobby(mode: CustomGameMode, correspondence = false): void {
     startStarBtn.style.display = '';
     cancelEl.textContent = t('menu:back');
     cancelEl.style.display = '';
+    practiceTutorialEl.style.display = correspondence ? 'none' : '';
 }
 
 function startPracticeMatch(): void {
