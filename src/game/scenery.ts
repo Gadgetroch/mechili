@@ -3884,6 +3884,8 @@ ${OUTER_MOUNTAIN_SNOW_GLSL}
     float rockTint = clamp( vRock * ( 1.0 - vGrass ) * ( 1.0 - snowF ), 0.0, 1.0 );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.6, 0.56 ), rockTint );
     diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowF);
+    // the slopes still read under deep snow
+    diffuseColor.rgb *= 1.0 - snowF * mountainZone * ( 0.4 * smoothstep( 0.1, 0.55, vSlope ) + 0.22 * slopeNoise( vWorldXZ / 11.0 ) );
 ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             `;
 
@@ -3891,14 +3893,15 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}
                 'varying float vBeach;\nvarying float vGrass;\nvarying float vRock;\nvarying float vSnow;\nvarying float vTerrainH;\nvarying vec2 vWorldXZ;\nvarying float vSlope;\nvarying vec3 vWorldN;\n' +
                 SLOPE_GROUND_FNS +
                 'uniform float uSnowCover;\nuniform float uAlpineCap;\nuniform float uDryGrass;\n' +
-                shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>${inject}`);
+                // after the painted colours (color_fragment), so snow covers them
+                shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${inject}`);
 
             // Keep Three's chunk boundaries stable; only assign once so the compiler
             // sees a single coherent shader.
             shader.fragmentShader = frag;
         };
 
-        material.customProgramCacheKey = () => `outer-meadow-snowonly-v18-${groundDetailCacheKey(
+        material.customProgramCacheKey = () => `outer-meadow-snowonly-v19-${groundDetailCacheKey(
             groundMaterialProfile(),
         )}`;
         material.needsUpdate = true;

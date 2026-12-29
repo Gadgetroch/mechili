@@ -276,7 +276,7 @@ export class UnitInstanceRenderer {
             const k = 0.12 + 0.5 * (0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE));
             _glow.setHex(ESCORT_COLOR).multiplyScalar(k);
         } else if (tint === 'debuff') {
-            const k = 0.01 + 0.08 * (0.5 + 0.5 * Math.sin(timeSeconds * 5));
+            const k = 0.005 + 0.045 * (0.5 + 0.5 * Math.sin(timeSeconds * 5));
             _glow.setRGB(1.0 * k, 0.08 * k, 0.1 * k);
         } else {
             _glow.setRGB(0, 0, 0);

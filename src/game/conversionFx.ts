@@ -399,7 +399,7 @@ function finishLayer(layer: RayLayer, n: number): void {
 
 /** a lightning bolt (UnitType.lightning) shows this long (s), and this wide */
 const BOLT_SECONDS = 0.28;
-const BOLT_WIDTH = 0.6;
+const BOLT_WIDTH = 0.8;
 /** a bolt zigzags: this many pieces, its kinks out sideways up to this share of its length (capped, m) */
 const BOLT_PIECES = 10;
 const BOLT_JAG = 0.06;
