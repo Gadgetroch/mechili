@@ -1985,7 +1985,7 @@ export class Hud {
                         icon: 'spec-archer',
                         title: t('hud:groupArchers', { n: g.count, defaultValue: 'Wall archers ({{n}})' }),
                         desc: t('hud:groupArchersDesc', {
-                            defaultValue: 'One archer onto each selected walkway or oliphant with a free post.',
+                            defaultValue: 'One archer onto each selected walkway, tower or oliphant with a free post.',
                         }),
                     };
                 case 'postAlt': {
@@ -1998,7 +1998,7 @@ export class Hud {
                         title: `${name} (${g.count})`,
                         desc: t('hud:groupPostAltDesc', {
                             name,
-                            defaultValue: 'One {{name}} onto each selected walkway or oliphant with room for it.',
+                            defaultValue: 'One {{name}} onto each selected walkway, tower or oliphant with room for it.',
                         }),
                     };
                 }
