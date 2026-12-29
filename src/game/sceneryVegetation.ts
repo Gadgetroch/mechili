@@ -397,10 +397,10 @@ export function createVegetationInstances(kind: VegetationKind, capacity: number
     return mesh;
 }
 
-export function createBillboardInstances(kind: VegetationKind, capacity: number, farOut = false): InstancedMesh | null {
+export function createBillboardInstances(kind: VegetationKind, capacity: number, distance: 0 | 1 | 2 = 0): InstancedMesh | null {
     const asset = billboardCache.get(kind);
     if (!asset || capacity < 1) return null;
-    const mesh = new InstancedMesh(farOut ? asset.farGeometry : asset.geometry, asset.material, capacity);
+    const mesh = new InstancedMesh(asset.geometries[distance], asset.material, capacity);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.count = 0;

@@ -306,8 +306,8 @@ const ALM_TILT = 0.26;
  */
 const FOREST_TREES = 0.65;
 
-/** beyond this distance from the playable cells a forest tree takes its lighter mesh */
-const FAR_FOREST = 45;
+/** beyond these distances from the playable cells a forest tree takes its lighter mesh, then the lightest */
+const FAR_FOREST = { ultra: [45, 160], other: [8, 90] } as const;
 
 /** how far a spot lies outside the playable cells (the rim not counted) */
 function forestRoom(map: BattleMap, x: number, z: number): number {
@@ -5194,13 +5194,18 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             }
 
             // far from the board the lighter mesh does: it is only ever seen small
-            const isFarOut = (p: Plant) => !p.near && forestRoom(map, p.x, p.z) > FAR_FOREST;
-            for (const [list, farOut] of [[farList.filter((p) => !isFarOut(p)), false], [farList.filter(isFarOut), true]] as const) {
+            const [farFrom, horizonFrom] = this.quality === 'ultra' ? FAR_FOREST.ultra : FAR_FOREST.other;
+            const distanceOf = (p: Plant) => {
+                const away = p.near ? 0 : forestRoom(map, p.x, p.z);
+                return away > horizonFrom ? 2 : away > farFrom ? 1 : 0;
+            };
+            for (const distance of [0, 1, 2] as const) {
+                const list = farList.filter((p) => distanceOf(p) === distance);
                 if (list.length === 0) continue;
                 // one mesh per sector round the board: the ones out of view are not drawn
                 const inSector = new Array<number>(FOREST_SECTORS).fill(0);
                 for (const p of list) inSector[forestSector(p.x, p.z)]!++;
-                const meshes = inSector.map((n) => createBillboardInstances(kind, n, farOut));
+                const meshes = inSector.map((n) => createBillboardInstances(kind, n, distance));
                 if (meshes.every((mesh) => !mesh)) {
                     console.warn(`[scenery] billboard '${kind}' missing`);
                 } else {
