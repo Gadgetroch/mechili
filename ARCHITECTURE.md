@@ -109,11 +109,13 @@ clients:
 3. Battle starts when BOTH sides sent `endDeployment`; battle speed is
    synced (`speed` message).
    **Sealed deployment** (`GameSettings.sealedDeploy`, off by default, `?sealed`
-   on the host; star 1v1 only, `src/game/sealedDeploy.ts`): points 2 and 3
+   on the host; 1v1 and 2v2, `src/game/sealedDeploy.ts`): points 2 and 3
    above describe an older protocol — today every action is sent at once. With
-   the setting on, the player facing the host sends it encrypted; the host
-   stores it, locks in, commits to its own side (`sealLock`) and only then gets
-   the round's key (`sealKey`). What cannot be opened is played without — a
+   the setting on, the players facing the host send it encrypted; the host
+   stores it, waits for its whole side to lock in, commits to it (`sealLock`)
+   and only then gets the round's keys (`sealKey`). Two allies exchange their
+   secrets through the host, which cannot open them (`sealHello`,
+   `sealShare`), and read each other's envelopes live. What cannot be opened is played without — a
    round never stalls.
 4. Reconnect: both sides keep a sessionStorage `ResumeMarker`. The reloader
    re-opens its peer, sends `resume`; the survivor answers `state`
