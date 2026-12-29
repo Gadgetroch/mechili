@@ -42,7 +42,7 @@ export interface WallMeetHeight {
     /** no thicker than at level 1 at this end (see WallMeet.thin) */
     thin?: boolean;
 }
-import { GROUND_UNIT_Y } from './groundQuality';
+import { GROUND_UNIT_Y, UNIT_FEET_Y } from './groundQuality';
 import { BOAT_KEEL_Y } from './water';
 import {
     attackNodeWorld,
@@ -2473,7 +2473,7 @@ export class Unit {
     /** current hover base for idle bob (deployment keeps flyers near the ground) */
     memberBaseY(): number {
         const flying = this.flightCeiling();
-        if (!flying) return GROUND_UNIT_Y;
+        if (!flying) return this.type.structure ? GROUND_UNIT_Y : UNIT_FEET_Y;
         // rockets use absolute combat altitude (see seatMembers) — this is
         // only consulted for crow-rider-style flyers
         if (this.type.rocket) return flying;
@@ -2911,7 +2911,8 @@ export class Unit {
         // their spot, and the idle sway would float them off it
         if (this.pinnedY != null) return;
         const base = this.memberBaseY();
-        const amplitude = 0.04;
+        // only what flies hovers: feet on the ground stay on it, the idle clip moves the body
+        const amplitude = this.flightCeiling() ? 0.04 : 0;
         const ox = this.view.position.x;
         const oz = this.view.position.z;
         const modelId = this.type.modelId ?? this.type.id;

@@ -1,9 +1,5 @@
-/**
- * Which lessons this player has won, and whether the "new here?" hint before Single Player
- * was answered — kept on this device only.
- */
+/** Which lessons this player has won — kept on this device only. */
 const DONE_KEY = 'melodan.tutorial.done';
-const HINT_KEY = 'melodan.tutorial.hintDismissed';
 
 /** the Tutorial page's lessons (its buttons tutorial-<id>) */
 export const TUTORIAL_LESSONS: readonly number[] = [1, 2, 3, 4, 6, 7];
@@ -31,23 +27,5 @@ export function markTutorialLessonDone(id: number): void {
         localStorage.setItem(DONE_KEY, JSON.stringify(done));
     } catch {
         /* private mode: the tick is just not kept */
-    }
-}
-
-/** Single Player asks first whether to play the Basics — until they did, or said no once */
-export function shouldOfferTutorial(): boolean {
-    if (doneTutorialLessons().includes(1)) return false;
-    try {
-        return localStorage.getItem(HINT_KEY) !== '1';
-    } catch {
-        return false;
-    }
-}
-
-export function dismissTutorialHint(): void {
-    try {
-        localStorage.setItem(HINT_KEY, '1');
-    } catch {
-        /* ignore */
     }
 }

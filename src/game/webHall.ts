@@ -3,7 +3,7 @@
  * or two machines, see one another in the hall). Same surface as the Steam hall (hallCommon's
  * `Hall`), so the panel and main.ts do not care which one runs.
  *
- * Shape: a well-known peer id per build (`melodan-hall-v…`). The first tab to claim it is the
+ * Shape: a well-known peer id per build and site (`melodan-hall-v…`). The first tab to claim it is the
  * hub and relays the roster and chat to everyone else; the others connect to it. When the hub
  * goes, the rest race to claim the id again — one wins, the others connect to the winner. A
  * single browser relaying everything is fine for testing and small numbers, nothing more:
@@ -32,9 +32,14 @@ import {
     type HallProfile,
     type HallStatus,
 } from './hallCommon';
-import { fetchLobbyRooms, GAME_VERSION, getPeerServerConfig } from './net';
+import { fetchLobbyRooms, GAME_VERSION, getPeerServerConfig, matchUrl } from './net';
 
-const HUB_ID = `melodan-hall-v${String(GAME_VERSION).replace(/[^A-Za-z0-9]/g, '-')}`;
+/** A copy of the game on another site has its own rooms and matches, so its own hall too; melodan.com keeps the plain id. */
+function siteSuffix(): string {
+    const { hostname } = new URL(matchUrl());
+    return /(^|\.)melodan\.com$/.test(hostname) ? '' : `-${hostname.replace(/[^A-Za-z0-9]+/g, '-')}`;
+}
+const HUB_ID = `melodan-hall-v${String(GAME_VERSION).replace(/[^A-Za-z0-9]/g, '-')}${siteSuffix()}`;
 /** the web room list (a PHP request): read this often while in the hall */
 const ROOMS_POLL_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 6000;
