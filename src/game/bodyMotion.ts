@@ -23,6 +23,8 @@ const TURN_ROLL_MAX = 0.12;
 /** the jolt of a hit that takes HARD_HIT of its health, as a turning speed (rad/s) */
 const JOLT = 3.2;
 const HARD_HIT = 0.2;
+/** closer than this to where it wants to be, and as slow, it is there: a unit at rest costs nothing */
+const SETTLED = 0.0015;
 /** the spring back upright: a little under critical, so a jolt sways once */
 const STIFF = 130;
 const DAMP = 15;
@@ -46,7 +48,14 @@ export function tickBodyMotion(m: BodyMotion | undefined, time: number, yaw: num
     }
     m.hp = hp;
     const roll = Math.max(-TURN_ROLL_MAX, Math.min(TURN_ROLL_MAX, turned * TURN_ROLL)) * moving;
-    m.pitchSpeed += ((-RUN_LEAN * moving - m.pitch) * STIFF - m.pitchSpeed * DAMP) * dt;
+    const lean = -RUN_LEAN * moving;
+    if (Math.abs(lean - m.pitch) + Math.abs(roll - m.roll) < SETTLED && Math.abs(m.pitchSpeed) + Math.abs(m.rollSpeed) < SETTLED * 10) {
+        // (the last hair: a standing unit goes to exactly upright, a runner keeps its angle)
+        if (moving === 0) m.pitch = m.roll = 0;
+        m.pitchSpeed = m.rollSpeed = 0;
+        return m;
+    }
+    m.pitchSpeed += ((lean - m.pitch) * STIFF - m.pitchSpeed * DAMP) * dt;
     m.rollSpeed += ((roll - m.roll) * STIFF - m.rollSpeed * DAMP) * dt;
     m.pitch += m.pitchSpeed * dt;
     m.roll += m.rollSpeed * dt;

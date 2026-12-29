@@ -5161,9 +5161,9 @@ export class BattleSim {
                     a.mesh.position.y = groundY;
                     if (skin && a.alive && leansIntoRun(a.unit.type.id)) {
                         a.body = tickBodyMotion(a.body, timeSeconds, yaw, moving, a.hp, a.maxHp, a.index);
-                        a.mesh.rotation.order = 'YXZ';
-                        a.mesh.rotation.x = a.body.pitch;
-                        a.mesh.rotation.z = a.body.roll;
+                        const turn = a.mesh.rotation;
+                        // (one write: each one rebuilds the quaternion)
+                        if (turn.x !== a.body.pitch || turn.z !== a.body.roll) turn.set(a.body.pitch, yaw, a.body.roll, 'YXZ');
                     }
                 }
             }
