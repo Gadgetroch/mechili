@@ -16,6 +16,7 @@ import type { GameSettings, PostedUnitsMode, StrongholdMode, WallsMode } from '.
 import type { SeasonsMode } from './seasons';
 import type { MapSize } from './map';
 import type { TerrainShape } from './terrainShapes';
+import type { Biome } from './biome';
 
 /** the board sizes a generated-terrain room can pick (MAP_PRESETS in scenario/editorDraft.ts) */
 export type GeneratedBoardSize = 'compact' | 'standard' | 'wide' | 'deep';
@@ -367,6 +368,8 @@ export interface CustomGameConfig {
     boardSize?: GeneratedBoardSize;
     /** the generated board relief; see GameSettings.terrainShape */
     terrainShape?: TerrainShape;
+    /** the generated landscape; see GameSettings.biome */
+    biome?: Biome;
 }
 
 /**

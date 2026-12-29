@@ -2295,7 +2295,7 @@ export class Game {
         this.scene.add(this.groundMesh);
         // the match seed shapes the mountains too (same on every peer, and in the replay)
         this.seed = settings.seed ?? (Math.random() * 0x7fffffff) | 0;
-        this.scenery = new Scenery(this.map, this.seed, this.landscape);
+        this.scenery = new Scenery(this.map, this.seed, this.landscape, settings.biome);
         this.scene.add(this.scenery.group);
         this.inputDisposers.push(onPrefsChange(() => this.applyPrefs()));
         this.rallyVisuals = new RallyVisuals(this.scene, this.map);
@@ -4170,7 +4170,7 @@ export class Game {
         this.scene.remove(this.scenery.group);
         disposeTree(this.scenery.group);
         this.scenery.disposeWaterReflection();
-        this.scenery = new Scenery(this.map, this.seed, editing ?? this.landscape);
+        this.scenery = new Scenery(this.map, this.seed, editing ?? this.landscape, this.settings.biome);
         this.scenery.setWaterMirror(this.effectToggles.isEnabled('waterMirror'));
         this.scenery.setLakeBed(this.effectToggles.isEnabled('lakeBed'));
         this.scene.add(this.scenery.group);
