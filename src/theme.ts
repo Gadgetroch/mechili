@@ -547,7 +547,7 @@ html .mechili-menu::before {
     opacity: 1;
 }
 /* text that sits on the menu's parchment itself (rows, buttons and fields keep theirs) */
-html .mechili-menu :is(.m-spmode-row, .m-spmode-horde, .m-lobby-role-row, .m-lobby-ready-row, .m-hint-text) { color: ${INK}; }
+html .mechili-menu :is(.m-spmode-row, .m-spmode-horde, .m-lobby-role-row, .m-lobby-ready-row) { color: ${INK}; }
 html .mechili-menu :is(.m-status, .m-rooms-label, .m-scenario-list-label, .m-lobby-settings-toggle, .m-lobby-settings-reset) { color: ${INK_MUTED}; }
 /* field labels on the parchment in ink — the room's settings included (no dark box of their own) */
 html .mechili-menu .m-field { color: ${INK_MUTED}; }

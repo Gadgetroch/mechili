@@ -1,4 +1,4 @@
-import { dismissTutorialHint, doneTutorialLessons, shouldOfferTutorial, tutorialUnfinished } from './game/tutorialProgress';
+import { doneTutorialLessons, tutorialUnfinished } from './game/tutorialProgress';
 import { isBenignBrowserError, setDiagnosticsMode } from './game/diagnostics';
 import { Application, Assets, Container, Sprite, Text } from 'pixi.js';
 import { retryFailedUnitModels } from './game/unitModels';
@@ -1054,12 +1054,6 @@ menu.innerHTML = `
         </div>
         <button class="m-btn m-small" data-mode="tutorial-back" data-i18n="common:close"></button>
     </div>
-    <div class="m-view m-spmode" data-view="sp-hint">
-        <div class="m-spmode-title" data-i18n="menu:tutorialHintTitle"></div>
-        <div class="m-hint-text" data-i18n="menu:tutorialHintBody"></div>
-        <button class="m-btn" data-mode="sp-hint-tutorial">${iconHtml('ui-unit', 'm-ico mask-ico')}<span class="m-label" data-i18n="menu:tutorialHintPlay"></span></button>
-        <button class="m-btn m-small" data-mode="sp-hint-skip" data-i18n="menu:tutorialHintSkip"></button>
-    </div>
     <div class="m-view m-spmode" data-view="sp">
         <div class="m-spmode-title" data-i18n="menu:singlePlayer"></div>
         <div class="m-toggle-row m-toggle-grid">
@@ -1135,11 +1129,11 @@ menu.innerHTML = `
                      showHostLobbySettings — so this ordering only shows up there.) -->
                 <!-- the match itself, always in view: who plays, what kind, how it is won, the waves -->
                 <div class="m-lobby-settings m-lobby-basic">
-                    <label class="m-field"><span class="m-field-label" data-icon="👥" data-i18n="menu:players"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:players"></span>
                         <select class="cg-players"></select>
                     </label>
                     <!-- the kind of match: a preset writes its values over the settings below -->
-                    <div class="m-field m-preset-field"><span class="m-field-label" data-icon="📜" data-i18n="menu:preset"></span>
+                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:preset"></span>
                         <div class="m-segmented cg-preset" role="radiogroup">
                             ${ROOM_PRESETS.map((p) => `<button type="button" role="radio" data-preset="${p.id}"></button>`).join('')}
                         </div>
@@ -1167,44 +1161,44 @@ menu.innerHTML = `
                         <select class="cg-posted"></select>
                     </label>
                     <!-- what there is to spend -->
-                    <label class="m-field"><span class="m-field-label" data-icon="💰" data-i18n="menu:money"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:money"></span>
                         <select class="cg-money"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🎁" data-i18n="menu:startMoney"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:startMoney"></span>
                         <select class="cg-start-money"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🛒" data-i18n="menu:buysPerRound"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:buysPerRound"></span>
                         <select class="cg-buys"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🃏" data-i18n="menu:roundCards"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:roundCards"></span>
                         <select class="cg-roundcards"></select>
                     </label>
                     <hr class="m-field-line">
                     <!-- the battle -->
-                    <label class="m-field"><span class="m-field-label" data-icon="❤️" data-i18n="menu:hp"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:hp"></span>
                         <select class="cg-commander-hp"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🏰" data-i18n="menu:stronghold"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:stronghold"></span>
                         <select class="cg-stronghold"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🧟" data-i18n="menu:horde"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:horde"></span>
                         <select class="cg-horde"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="⏱️" data-i18n="menu:pace"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:pace"></span>
                         <select class="cg-pace"></select>
                     </label>
                     <hr class="m-field-line">
                     <!-- the place -->
-                    <label class="m-field m-landscape-field"><span class="m-field-label" data-icon="🗺️" data-i18n="menu:mapSetting"></span>
+                    <label class="m-field m-landscape-field"><span class="m-field-label" data-i18n="menu:mapSetting"></span>
                         <select class="cg-landscape"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="⛰️" data-i18n="menu:terrainSetting"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:terrainSetting"></span>
                         <select class="cg-terrain"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🍂" data-i18n="menu:seasons"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:seasons"></span>
                         <select class="cg-seasons"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-icon="🌫️" data-i18n="menu:fogOfWar"></span>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:fogOfWar"></span>
                         <select class="cg-fog"></select>
                     </label>
                 </div>
@@ -1438,7 +1432,6 @@ const MENU_PAGE_MODES = new Set([
     'sp-campaigns-back',
     'sp-practice-back',
     'sp-back',
-    'sp-hint-skip',
     'mms-back',
     'mm-back',
     'cg-back',
@@ -1792,12 +1785,11 @@ wrapper.appendChild(loadoutPanel.el);
 
 /** Exclusive menu screens — only one is active at a time. Session owns
  *  connecting / lobby / waiting UI so main never stacks under it. */
-type MenuViewId = 'main' | 'mp' | 'sp' | 'sp-hint' | 'sp-editor' | 'sp-campaigns' | 'tutorial' | 'matchmaking' | 'mm-simple' | 'session';
+type MenuViewId = 'main' | 'mp' | 'sp' | 'sp-editor' | 'sp-campaigns' | 'tutorial' | 'matchmaking' | 'mm-simple' | 'session';
 const menuViews: Record<MenuViewId, HTMLElement> = {
     main: mainButtonsEl,
     mp: menu.querySelector<HTMLDivElement>('[data-view="mp"]')!,
     sp: spModeEl,
-    'sp-hint': menu.querySelector<HTMLDivElement>('[data-view="sp-hint"]')!,
     'sp-editor': spScenariosEl,
     'sp-campaigns': spCampaignsEl,
     tutorial: tutorialEl,
@@ -1919,7 +1911,7 @@ function showMenuView(view: MenuViewId, opts?: { quiet?: boolean }): void {
     // a room / lobby / connection returns to the screen it was opened from (not to the
     // one-time tutorial hint, already answered by then: to the main menu)
     if (view === 'session' && currentMenuView !== 'session') {
-        sessionReturnView = currentMenuView === 'sp-hint' ? 'main' : currentMenuView;
+        sessionReturnView = currentMenuView;
     }
     const swapping = view !== prev && menuChromeVisible;
     const fromHeight = swapping ? menu.getBoundingClientRect().height : 0;
@@ -5894,14 +5886,6 @@ menu.addEventListener('click', (e) => {
             markDoneLessons(tutorialEl);
             showMenuView('tutorial');
             break;
-        case 'sp-hint-tutorial':
-            showMenuView('main', { quiet: true });
-            startLocalMatch({ tutorial: 1 });
-            break;
-        case 'sp-hint-skip':
-            dismissTutorialHint();
-            openPracticeLobby(loadPracticeConfig().mode);
-            break;
         case 'about':
             openAbout(wrapper);
             break;
@@ -5935,8 +5919,6 @@ menu.addEventListener('click', (e) => {
         case 'single':
             // the campaign and the editor are dev tools: players go straight to Practice
             if (debugEnabled()) showMenuView('sp');
-            // new players first hear about the tutorial (once, until they played the basics)
-            else if (shouldOfferTutorial()) showMenuView('sp-hint');
             else openPracticeLobby(loadPracticeConfig().mode);
             break;
         case 'multiplayer':

@@ -386,9 +386,5 @@
   "hallToastRoomSolo": "{{name}} attend un adversaire en {{mode}}. Rejoindre met fin à cette partie.",
   "rosterAddAi": "+ IA",
   "tutorial6": "5\nMurs et siège",
-  "tutorial7": "6\nTactique",
-  "tutorialHintTitle": "Nouveau sur Melodan ?",
-  "tutorialHintBody": "Le tutoriel te montre le déroulement d’un match en cinq minutes environ. Tu peux le lancer quand tu veux : menu principal, Tutoriel.",
-  "tutorialHintPlay": "Commencer le tutoriel (5 min)",
-  "tutorialHintSkip": "Passer, je sais jouer"
+  "tutorial7": "6\nTactique"
 }

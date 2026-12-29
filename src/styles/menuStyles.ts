@@ -1197,14 +1197,6 @@ ${chatFloatStyles(u, pc, ec)}
     color: ${u.brassLight};
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
-.mechili-menu .m-hint-text {
-    max-width: 420px;
-    margin: 0 auto;
-    font-size: 15px;
-    line-height: 1.45;
-    text-align: center;
-    color: ${u.text};
-}
 .mechili-menu .m-toggle-card .m-ico {
     width: 20px;
     height: 20px;
@@ -1636,8 +1628,6 @@ ${chatFloatStyles(u, pc, ec)}
 /* a label on two lines keeps its field in line with the others; a long value ends in "…" */
 .mechili-menu .m-lobby-advanced { align-items: end; }
 .mechili-menu .m-lobby-advanced .m-field select { padding-inline: 8px; text-overflow: ellipsis; }
-/* a picture per setting, silent for screen readers where the browser can */
-.mechili-menu .m-field-label[data-icon]::before { content: attr(data-icon) ' '; content: attr(data-icon) ' ' / ''; }
 /* between the groups of settings: money, battle, place */
 .mechili-menu .m-lobby-advanced .m-field-line { grid-column: 1 / -1; width: 100%; height: 0; margin: 2px 0; border: 0; border-top: 1px solid rgba(90, 48, 16, 0.35); }
 /* the preset bar: next to Players, across the rest of the row (the whole row on phones) */
