@@ -414,6 +414,8 @@ class AudioBus {
         if (!ctx) return;
         const l = ctx.listener;
         if (l.positionX) {
+            // a write crosses to the audio thread, even with the same value
+            if (l.positionX.value === Math.fround(x) && l.positionY.value === Math.fround(y) && l.positionZ.value === Math.fround(z)) return;
             l.positionX.value = x;
             l.positionY.value = y;
             l.positionZ.value = z;
@@ -431,6 +433,7 @@ class AudioBus {
         if (!ctx) return;
         const l = ctx.listener;
         if (l.forwardX) {
+            if (l.forwardX.value === Math.fround(fx) && l.forwardY.value === Math.fround(fy) && l.forwardZ.value === Math.fround(fz)) return;
             l.forwardX.value = fx;
             l.forwardY.value = fy;
             l.forwardZ.value = fz;

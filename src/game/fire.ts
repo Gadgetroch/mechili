@@ -838,14 +838,13 @@ export class HazardField {
 
     /** iterate active acid cell centers (for VFX — order is deterministic) */
     forEachAcidCell(fn: (x: number, z: number, expiresRound: number) => void): void {
-        for (let cz = 0; cz < this.cellRows; cz++) {
-            for (let cx = 0; cx < this.cellCols; cx++) {
-                const i = this.index(cx, cz);
-                const exp = this.acidExpires[i]!;
-                if (exp === 0) continue;
-                const c = this.cellCenter(cx, cz);
-                fn(c.x, c.z, exp);
-            }
+        const cells = this.acidExpires;
+        for (let i = 0; i < cells.length; i++) {
+            const exp = cells[i]!;
+            if (exp === 0) continue;
+            const cx = i % this.cellCols;
+            const c = this.cellCenter(cx, (i - cx) / this.cellCols);
+            fn(c.x, c.z, exp);
         }
     }
 
@@ -1072,14 +1071,13 @@ export class HazardField {
     }
 
     forEachOilCell(fn: (x: number, z: number, expiresRound: number) => void): void {
-        for (let cz = 0; cz < this.cellRows; cz++) {
-            for (let cx = 0; cx < this.cellCols; cx++) {
-                const i = this.index(cx, cz);
-                const exp = this.oilExpires[i]!;
-                if (exp === 0) continue;
-                const c = this.cellCenter(cx, cz);
-                fn(c.x, c.z, exp);
-            }
+        const cells = this.oilExpires;
+        for (let i = 0; i < cells.length; i++) {
+            const exp = cells[i]!;
+            if (exp === 0) continue;
+            const cx = i % this.cellCols;
+            const c = this.cellCenter(cx, (i - cx) / this.cellCols);
+            fn(c.x, c.z, exp);
         }
     }
 }
