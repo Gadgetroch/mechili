@@ -306,12 +306,12 @@
     "resMax900": "900p",
     "resMax720": "720p",
     "resMax540": "540p",
-    "uiEffects": "Effets d'interface",
-    "uiEffectsHint": "pièces, étincelles et animations dans les menus",
-    "battleMarks": "Traces de combat",
-    "battleMarksHint": "sang, flèches plantées et morts",
-    "postFx": "Post-effets",
-    "postFxHint": "lueur, vignette et netteté ; Ultra ajoute le contraste local"
+    "uiEffects": "Effets d’interface",
+    "uiEffectsHint": "pièces, étincelles et animations des menus",
+    "battleMarks": "Traces de bataille",
+    "battleMarksHint": "sang, flèches plantées et morts au sol",
+    "postFx": "Post-traitement",
+    "postFxHint": "lueur, vignette et netteté ; Ultra ajoute du contraste local"
   },
   "walls": {
     "off": "Désactivés",
@@ -358,5 +358,5 @@
     "mixed": "Unités en un clic, bâtiments en double clic"
   },
   "muteInBackground": "Couper le son quand le jeu est en arrière-plan",
-  "hallNotices": "Demander quand des joueurs se connectent"
+  "hallNotices": "Me demander quand des joueurs arrivent en ligne"
 }

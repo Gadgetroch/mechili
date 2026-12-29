@@ -879,8 +879,8 @@ function segmentSpan(x0: number, z0: number, dx: number, dz: number, r: WallBox)
     return [t0, t1];
 }
 
-/** the size of the stand-in target the fire-coverage overlay shoots at (a footman's) */
-const COVER_PROBE_RADIUS = 0.6;
+/** the size of the stand-in target the fire-coverage overlay shoots at, and the range rings are drawn for (a footman's) */
+export const COVER_PROBE_RADIUS = 0.6;
 
 /** how far outside a wall (past the walker's size) a goal standing in it is moved to */
 const WALL_GOAL_CLEAR = 0.3;

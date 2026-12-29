@@ -352,7 +352,7 @@ import { HpBars } from '../ui/hpBars';
 import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SelectionInfo } from '../ui/hud';
 import { groupSteps, type GroupActionId, type GroupStep } from './groupActions';
 import type { YearProgress } from '../ui/yearTally';
-import { renderAllUnitIcons } from '../ui/unitIcons';
+import { renderAllUnitIcons } from '../ui/savedUnitIcons';
 import { reportDiagnostic, setDiagnosticsMatch } from './diagnostics';
 import { stuckBoltAttachOf, stuckBoltBoneAt, updateAnimatedUnits } from './unitAnimated';
 import { setUnitInstanceRenderer, UnitInstanceRenderer } from './unitInstances';
