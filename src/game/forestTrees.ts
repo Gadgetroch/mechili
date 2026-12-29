@@ -243,9 +243,10 @@ interface Detail {
     boughs: number;
     step: number;
 }
-/** the trees at the board's rim, and the lighter ones far out (same pictures, fewer and larger) */
+/** the trees at the board's rim, the lighter ones behind them and those on the horizon (same pictures, fewer and larger) */
 const NEAR: Detail = { clumps: 1, leaves: 1, radius: 1, boughs: 1, step: 0.064 };
 const FAR: Detail = { clumps: 0.45, leaves: 0.6, radius: 1.45, boughs: 0.65, step: 0.1 };
+const HORIZON: Detail = { clumps: 0.3, leaves: 0.45, radius: 1.9, boughs: 0.5, step: 0.17 };
 
 const SHAPES: Record<ForestKind, (m: Mesher, d: Detail) => void> = {
     oak(m, d) {
@@ -382,8 +383,8 @@ const KEEP_COVER = /* glsl */ `
 const SHEET_GAIN = '3.9';
 
 export interface ForestTree {
-    geometry: BufferGeometry;
-    farGeometry: BufferGeometry;
+    /** near, far, on the horizon */
+    geometries: readonly [BufferGeometry, BufferGeometry, BufferGeometry];
     material: MeshBasicMaterial;
 }
 
@@ -410,5 +411,5 @@ export function makeForestTree(kind: ForestKind, height: number, map: Texture): 
     };
     attachWindSway(material, height);
     material.customProgramCacheKey = () => 'forest-tree';
-    return { geometry: shape(kind, height, NEAR), farGeometry: shape(kind, height, FAR), material };
+    return { geometries: [shape(kind, height, NEAR), shape(kind, height, FAR), shape(kind, height, HORIZON)], material };
 }

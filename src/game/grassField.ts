@@ -160,7 +160,8 @@ function bladeGeometry(segments: number): BufferGeometry {
         uv.push(0, t, 1, t);
         if (i > 0) {
             const a = (i - 1) * 2;
-            idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            idx.push(a, a + 1, a + 2);
+            if (i < segments) idx.push(a + 1, a + 3, a + 2); // (the tip is a point)
         }
     }
     const g = new BufferGeometry();
