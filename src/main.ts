@@ -1135,11 +1135,11 @@ menu.innerHTML = `
                      showHostLobbySettings — so this ordering only shows up there.) -->
                 <!-- the match itself, always in view: who plays, what kind, how it is won, the waves -->
                 <div class="m-lobby-settings m-lobby-basic">
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:players"></span>
+                    <label class="m-field"><span class="m-field-label" data-icon="👥" data-i18n="menu:players"></span>
                         <select class="cg-players"></select>
                     </label>
                     <!-- the kind of match: a preset writes its values over the settings below -->
-                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:preset"></span>
+                    <div class="m-field m-preset-field"><span class="m-field-label" data-icon="📜" data-i18n="menu:preset"></span>
                         <div class="m-segmented cg-preset" role="radiogroup">
                             ${ROOM_PRESETS.map((p) => `<button type="button" role="radio" data-preset="${p.id}"></button>`).join('')}
                         </div>
@@ -1159,27 +1159,6 @@ menu.innerHTML = `
                     <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:victory"></span>
                         <select class="cg-victory"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:horde"></span>
-                        <select class="cg-horde"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:pace"></span>
-                        <select class="cg-pace"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:roundCards"></span>
-                        <select class="cg-roundcards"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:hp"></span>
-                        <select class="cg-commander-hp"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:money"></span>
-                        <select class="cg-money"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:startMoney"></span>
-                        <select class="cg-start-money"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:buysPerRound"></span>
-                        <select class="cg-buys"></select>
-                    </label>
                     <!-- Walls and Posted units: not shown — Normal (off by the Classic preset), Passive; see roomConfig -->
                     <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:walls"></span>
                         <select class="cg-walls"></select>
@@ -1187,19 +1166,45 @@ menu.innerHTML = `
                     <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:postedUnits"></span>
                         <select class="cg-posted"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:seasons"></span>
-                        <select class="cg-seasons"></select>
+                    <!-- what there is to spend -->
+                    <label class="m-field"><span class="m-field-label" data-icon="💰" data-i18n="menu:money"></span>
+                        <select class="cg-money"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:stronghold"></span>
+                    <label class="m-field"><span class="m-field-label" data-icon="🎁" data-i18n="menu:startMoney"></span>
+                        <select class="cg-start-money"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-icon="🛒" data-i18n="menu:buysPerRound"></span>
+                        <select class="cg-buys"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-icon="🃏" data-i18n="menu:roundCards"></span>
+                        <select class="cg-roundcards"></select>
+                    </label>
+                    <hr class="m-field-line">
+                    <!-- the battle -->
+                    <label class="m-field"><span class="m-field-label" data-icon="❤️" data-i18n="menu:hp"></span>
+                        <select class="cg-commander-hp"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-icon="🏰" data-i18n="menu:stronghold"></span>
                         <select class="cg-stronghold"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:terrainSetting"></span>
-                        <select class="cg-terrain"></select>
+                    <label class="m-field"><span class="m-field-label" data-icon="🧟" data-i18n="menu:horde"></span>
+                        <select class="cg-horde"></select>
                     </label>
-                    <label class="m-field m-landscape-field"><span class="m-field-label" data-i18n="menu:mapSetting"></span>
+                    <label class="m-field"><span class="m-field-label" data-icon="⏱️" data-i18n="menu:pace"></span>
+                        <select class="cg-pace"></select>
+                    </label>
+                    <hr class="m-field-line">
+                    <!-- the place -->
+                    <label class="m-field m-landscape-field"><span class="m-field-label" data-icon="🗺️" data-i18n="menu:mapSetting"></span>
                         <select class="cg-landscape"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:fogOfWar"></span>
+                    <label class="m-field"><span class="m-field-label" data-icon="⛰️" data-i18n="menu:terrainSetting"></span>
+                        <select class="cg-terrain"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-icon="🍂" data-i18n="menu:seasons"></span>
+                        <select class="cg-seasons"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-icon="🌫️" data-i18n="menu:fogOfWar"></span>
                         <select class="cg-fog"></select>
                     </label>
                 </div>

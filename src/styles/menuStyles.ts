@@ -1633,6 +1633,10 @@ ${chatFloatStyles(u, pc, ec)}
     font-size: 15px;
 }
 .mechili-menu .m-lobby-settings .m-field { min-width: 0; }
+/* a picture per setting, silent for screen readers where the browser can */
+.mechili-menu .m-field-label[data-icon]::before { content: attr(data-icon) ' '; content: attr(data-icon) ' ' / ''; }
+/* between the groups of settings: money, battle, place */
+.mechili-menu .m-lobby-advanced .m-field-line { grid-column: 1 / -1; width: 100%; height: 0; margin: 2px 0; border: 0; border-top: 1px solid rgba(90, 48, 16, 0.35); }
 /* the preset bar: next to Players, across the rest of the row (the whole row on phones) */
 .mechili-menu .m-lobby-basic .m-preset-field { grid-column: span 3; }
 @media (max-width: 719px) {
