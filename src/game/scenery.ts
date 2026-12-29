@@ -647,6 +647,12 @@ const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
 /** after the ground (GROUND_ORDER), before the overlays on it (1) */
 const SKY_LAST_ORDER = 0.7;
 
+const FOREST_SECTORS = 8;
+
+function forestSector(x: number, z: number): number {
+    return Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * FOREST_SECTORS) % FOREST_SECTORS;
+}
+
 /**
  * The same sampler, not worked out again for a point asked for lately: the lawn's mask, its slope
  * and shore tests all land on one grid, each point up to nine times. Exact: only the very same
@@ -5191,8 +5197,11 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const isFarOut = (p: Plant) => !p.near && forestRoom(map, p.x, p.z) > FAR_FOREST;
             for (const [list, farOut] of [[farList.filter((p) => !isFarOut(p)), false], [farList.filter(isFarOut), true]] as const) {
                 if (list.length === 0) continue;
-                const mesh = createBillboardInstances(kind, list.length, farOut);
-                if (!mesh) {
+                // one mesh per sector round the board: the ones out of view are not drawn
+                const inSector = new Array<number>(FOREST_SECTORS).fill(0);
+                for (const p of list) inSector[forestSector(p.x, p.z)]!++;
+                const meshes = inSector.map((n) => createBillboardInstances(kind, n, farOut));
+                if (meshes.every((mesh) => !mesh)) {
                     console.warn(`[scenery] billboard '${kind}' missing`);
                 } else {
                     for (const p of list) {
@@ -5200,7 +5209,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                         const room = p.near ? Infinity : forestRoom(map, p.x, p.z);
                         const sc = Math.min(p.sc * BILLBOARD_SCALE, widestForestScale(kind, room));
                         placeBillboardInstance(
-                            mesh,
+                            meshes[forestSector(p.x, p.z)]!,
                             p.x,
                             groundY(p.x, p.z) - BILLBOARD_Y_SINK,
                             p.z,
@@ -5211,9 +5220,12 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                         this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
                         shadows.push({ x: p.x, z: p.z, radius: billboardShadowRadius(kind, sc) });
                     }
-                    mesh.instanceMatrix.needsUpdate = true;
-                    this.group.add(mesh);
-                    farN += mesh.count;
+                    for (const mesh of meshes) {
+                        if (!mesh) continue;
+                        mesh.instanceMatrix.needsUpdate = true;
+                        this.group.add(mesh);
+                        farN += mesh.count;
+                    }
                 }
             }
         }
