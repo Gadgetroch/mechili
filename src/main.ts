@@ -1209,8 +1209,8 @@ menu.innerHTML = `
                 </label>
                 <!-- Back left, Start right, across the column's full width -->
                 <div class="m-lobby-footer">
-                    <button class="m-btn m-small m-practice-tutorial" data-mode="tutorial" data-i18n="menu:tutorial" style="display:none"></button>
                     <button class="m-btn m-small m-cancel" style="display:none"></button>
+                    <button class="m-btn m-small m-practice-tutorial" data-mode="tutorial" data-i18n="menu:tutorial" style="display:none"></button>
                     <button class="m-btn m-small" data-mode="startstar" style="display:none"></button>
                 </div>
             </div>

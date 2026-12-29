@@ -1622,7 +1622,7 @@ ${chatFloatStyles(u, pc, ec)}
     gap: 12px;
     width: 100%;
 }
-.mechili-menu .m-lobby-footer > .m-cancel { flex: none; width: auto; align-self: center; }
+.mechili-menu .m-lobby-footer > .m-cancel, .mechili-menu .m-lobby-footer > .m-practice-tutorial { flex: none; width: auto; align-self: center; }
 .mechili-menu .m-lobby-footer > [data-mode="startstar"] {
     flex: 1;
     width: auto;
@@ -2645,6 +2645,8 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-suggest-btn::before { content: '✦ '; color: ${u.brass}; opacity: 0.9; }
 /* with a mouse the Feedback link in the bottom-left row stands in for it */
 @media (pointer: fine) { .mechili-suggest-btn { display: none; } }
+/* only on the main menu's first screen: on a phone it lay over the text of the other ones */
+.mechili-menu-chrome:has(.m-view.is-active:not([data-view="main"])) .mechili-suggest-btn { display: none; }
 /* the feedback docked open at the main menu's top left — desktop-sized windows only;
    there the corner button (which opens the same as a dialog) steps aside */
 .mechili-feedback-dock { display: none; }

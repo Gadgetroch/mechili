@@ -22,7 +22,9 @@ const STYLE = `
 .async-back .async-box button.primary { text-align: center; }
 .async-back .async-box button.with-icon { display: flex; align-items: center; gap: 10px; text-align: left; }
 .async-back .async-icon { flex: none; width: 24px; font-size: 18px; line-height: 1; text-align: center; }
-.async-back .async-box button.minor { width: auto; align-self: flex-end; min-height: 40px; margin-top: -6px; font-size: 13px; }
+.async-back .async-box .async-more { display: flex; flex-flow: row wrap; gap: 6px; margin-top: -6px; }
+.async-back .async-box .async-more:empty { display: none; }
+.async-back .async-box .async-more button { flex: 1 1 45%; width: auto; min-height: 40px; padding: 6px 10px; font-size: 13px; }
 .async-back .async-apart { margin-top: 4px; padding-top: 12px; border-top: 1px solid rgba(90, 48, 16, 0.35); }
 .async-back .async-box button small { display: block; margin-top: 2px; font-size: 12px; font-weight: normal; opacity: .8; }
 .async-back .async-box p { margin: 0; font-size: 13px; line-height: 1.4; }
@@ -161,8 +163,10 @@ function addMatch(list: HTMLElement, m: ListedMatch): void {
     const open = m.over ? () => void attempt(async () => go(await playAgain(m))) : () => go(m);
     addButton(list, `${whoText(m)} · ${where}`, open, stateText(m), false, m.over ? '🔁' : m.myTurn ? '⚔️' : '⏳').disabled = m.over && !m.joined;
     if (m.over) return;
-    // what else can be done with this match: smaller, right under it
-    const addMinor = (label: string, icon: string, run: () => void, note = ''): void => addButton(list, label, run, note, false, icon).classList.add('minor');
+    // what else can be done with this match: smaller, side by side right under it
+    const more = Object.assign(document.createElement('div'), { className: 'async-more' });
+    list.append(more);
+    const addMinor = (label: string, icon: string, run: () => void, note = ''): void => void addButton(more, label, run, note, false, icon);
     if (m.invites.length > 0) addMinor(t('menu:correspondence.inviteAgain'), '🔗', () => showInvites(m, m.invites, m.seats));
     const late = m.seats.filter((seat) => seat.late).map(({ name }) => name);
     if (late.length > 0 && !m.seats[m.seat]!.late) addMinor(t('menu:correspondence.goOn', { name: late.join(', ') }), '⏩', () => void attempt(async () => {
