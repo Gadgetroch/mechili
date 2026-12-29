@@ -66,7 +66,7 @@ void main() {
 	float toSun = max( dot( d, sunDir ), 0.0 );
 	c += sun * ( pow( toSun, 6.0 ) * 0.35 + pow( toSun, 60.0 ) * 2.5 );
 	// a painted sky is more saturated than the light it gives
-	c = mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, ${Number(localStorage.getItem('lab-sat') ?? 0.2).toFixed(2)} );
+	c = mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, 0.2 );
 	gl_FragColor = vec4( c, 1.0 );
 }`,
             }),
