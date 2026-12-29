@@ -42,7 +42,7 @@ import { trackGpuMemory } from '../engine/gpuMemory';
 import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
-import { BattleCamera } from './battleCamera';
+import { BattleCamera, CornerCameras } from './battleCamera';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
 import { focusablesIn, GamepadCursor } from '../engine/gamepadCursor';
 import { openPadKeyboard } from '../engine/padKeyboard';
@@ -615,10 +615,19 @@ const AMBIENT = 0.83;
 const SUN_SHARE = 0.45;
 const SUN_LIFT = 0.5;
 
-/** a replay's camera keys: the automatic camera live, and the views the viewer kept on keys */
+/** a view turned round the board's middle by `by` (rad) */
+function turnedView(v: RigState, by: number): RigState {
+    const sin = Math.sin(by), cos = Math.cos(by);
+    return { ...v, x: v.x * cos + v.z * sin, z: v.z * cos - v.x * sin, heading: v.heading + by };
+}
+
+/** a replay's camera keys: the automatic camera live, the followed corner camera, and the views the viewer kept on keys */
 export interface ReplayCameras {
     auto: boolean;
-    kept: Map<number, ReturnType<CameraRig['getPose']>>;
+    /** 0…3 (keys 6–9): the corner camera shown; null: none */
+    corner: number | null;
+    /** seen from the watched side, so they fit every replay ({@link turnedView}) */
+    kept: Map<number, RigState>;
 }
 
 export class Game {
@@ -9288,6 +9297,7 @@ export class Game {
         if (normal >= 0) this.applySpeedIndex(normal);
         this.filmDt = 0;
         this.filmCameraSamples = [];
+        this.filmCornerSamples = [];
         return true;
     }
 
@@ -9384,7 +9394,7 @@ export class Game {
             this.cameraPathSim = sim;
             this.cameraPathRec = new CameraPathRecorder();
         }
-        if (this.replayCameras.auto) this.dropCameraPath();
+        if (this.replayCameras.auto || this.replayCameras.corner !== null) this.dropCameraPath();
         this.cameraPathRec?.add(sim.renderElapsed, this.rig.getPose());
     }
 
@@ -9397,26 +9407,36 @@ export class Game {
         if (rec.store({ replay: this.cameraPathReplay, seat: this.humanSeat, round: this.round })) this.onCameraPathStored?.();
     }
 
-    // ---- a replay's cameras by key: 1–4 fixed views (Shift keeps the shown view on the key), 5 the automatic one live
+    // ---- a replay's cameras by key: 1–4 fixed views, 5 the automatic one live, 6–9 close from the corners (Shift keeps the shown view on a key, but 5)
 
     /** handed in by main.ts, kept over the replay's rebuilds */
-    replayCameras: ReplayCameras = { auto: false, kept: new Map() };
-    /** a view was kept on a key (a note says so) */
-    onReplayCameraKept: ((key: number) => void) | null = null;
+    replayCameras: ReplayCameras = { auto: false, corner: null, kept: new Map() };
+    /** a view was kept on a key, or its own view is back on it */
+    onReplayCameraKept: ((key: number, kept: boolean) => void) | null = null;
 
     /** a replay's own keys; true: handled */
     private replayKey(e: KeyboardEvent): boolean {
         if (!this.watching || !this.replayLog || this.filmDt !== null || e.ctrlKey || e.metaKey || e.altKey) return false;
         if (this.matchOver || this.introActive || this.outroActive) return false;
         const digit = e.code.startsWith('Digit') ? parseInt(e.code.slice(5), 10) : 0;
-        if (digit >= 1 && digit <= 5) {
+        if (digit >= 1 && digit <= 9) {
             e.preventDefault();
             if (e.repeat) return true;
             if (digit === 5) {
-                if (!e.shiftKey) this.replayCameras.auto = !this.replayCameras.auto;
+                if (e.shiftKey) return true;
+                this.replayCameras.auto = !this.replayCameras.auto;
+                this.replayCameras.corner = null;
             } else if (e.shiftKey) {
-                this.replayCameras.kept.set(digit, this.rig.getPose());
-                this.onReplayCameraKept?.(digit);
+                // the view shown is the one kept there already: the key's own view comes back
+                const { kept } = this.replayCameras;
+                const p = this.rig.getPose();
+                const was = kept.has(digit) ? this.replayCameraPose(digit) : null;
+                const same = was !== null && Math.abs(p.x - was.x) + Math.abs(p.z - was.z) + Math.abs(p.zoom - was.zoom) < 0.05 && Math.abs(p.heading - was.heading) + Math.abs(p.pitch - was.pitch) < 0.002;
+                if (same) {
+                    kept.delete(digit);
+                    this.cutToReplayCamera(digit);
+                } else kept.set(digit, turnedView(p, -this.rig.homeHeading));
+                this.onReplayCameraKept?.(digit, !same);
             } else this.cutToReplayCamera(digit);
             return true;
         }
@@ -9445,19 +9465,31 @@ export class Game {
     /** cuts to the camera on a key: the view kept there, else its own */
     private cutToReplayCamera(key: number): void {
         this.replayCameras.auto = false;
+        // a corner follows its fight, unless a view was kept on its key
+        this.replayCameras.corner = key > 5 && !this.replayCameras.kept.has(key) ? key - 6 : null;
         this.dropCameraPath();
         this.rig.setPose(this.replayCameraPose(key));
+        this.cornerShown = this.rig.getPose();
     }
 
-    /** the fixed cameras, in the order of their keys */
-    get replayCameraPoses(): RigState[] {
-        return [1, 2, 3, 4].map((key) => this.replayCameraPose(key));
+    /** every camera's view right now, in the order of their keys; null: the automatic one, which holds the rig */
+    get replayCameraViews(): (RigState | null)[] {
+        return [1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key)));
+    }
+
+    /** the cameras a multi preview was taken with: a view that stood, or its move */
+    get replayCameraShots(): (RigState | readonly number[])[] {
+        return this.replayCameraViews.map((view, i) => (i < 4 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
     }
 
     private replayCameraPose(key: number): RigState {
         const kept = this.replayCameras.kept.get(key);
-        if (kept) return kept;
+        if (kept) return turnedView(kept, this.rig.homeHeading);
         const { halfW, halfH } = this.map;
+        if (key > 5) {
+            if (!this.cornerCamsSet) this.resetCornerCams();
+            return this.cornerCams.pose(key - 6);
+        }
         const deg = Math.PI / 180;
         // all stand outside the board, aimed at its middle
         const view = [
@@ -9478,6 +9510,47 @@ export class Game {
     }
 
     // ---- the automatic battle camera (battleCamera.ts) — a replay's films (preview and take), when the viewer turned it on
+
+    /** the corner cameras: kept going through a watched battle, so a cut to one finds it on its fight */
+    private readonly cornerCams = new CornerCameras();
+    private cornerCamsSet = false;
+    private cornerCamsSim: BattleSim | null = null;
+    /** the pose a corner camera left the rig in — anything else: the viewer took it */
+    private cornerShown: RigState | null = null;
+    /** a multi preview: each corner's move, as {@link filmCameraSamples} */
+    private filmCornerSamples: number[][] = [];
+
+    private resetCornerCams(): void {
+        this.cornerCams.reset(this.rig.homeHeading, this.map.halfW, this.map.halfH);
+        this.cornerCamsSet = true;
+    }
+
+    private updateCornerCameras(dtSeconds: number, gameDt: number): void {
+        const cams = this.replayCameras;
+        const live = this.filmDt === null;
+        if (live && cams.corner !== null && this.cornerShown) {
+            // panned, zoomed or turned: the view is the viewer's again
+            const p = this.rig.getPose();
+            const s = this.cornerShown;
+            if (Math.abs(p.x - s.x) + Math.abs(p.z - s.z) + Math.abs(p.zoom - s.zoom) > 0.05 || Math.abs(p.heading - s.heading) + Math.abs(p.pitch - s.pitch) > 0.002) cams.corner = null;
+        }
+        const sim = this.sim;
+        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || !(live || this.filmMulti)) return;
+        if (this.cornerCamsSim !== sim) {
+            this.cornerCamsSim = sim;
+            this.resetCornerCams();
+        }
+        this.cornerCams.update(dtSeconds, gameDt, sim.actors);
+        if (this.filmMulti && !live) {
+            for (let i = 0; i < CornerCameras.count; i++) {
+                const p = this.cornerCams.pose(i);
+                (this.filmCornerSamples[i] ??= []).push(sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
+        } else if (cams.corner !== null) {
+            this.rig.setPose(this.cornerCams.pose(cams.corner));
+            this.cornerShown = this.rig.getPose();
+        }
+    }
 
     private readonly battleCam = new BattleCamera();
     private battleCamSim: BattleSim | null = null;
@@ -14237,6 +14310,7 @@ export class Game {
             );
             this.rig.update(dtSeconds);
             this.tutorial?.tickCamera();
+            this.updateCornerCameras(dtSeconds, gameDt);
             this.updateBattleCamera(dtSeconds, gameDt);
             if (this.filmDt !== null && this.sim && this.phase === 'battle') {
                 const p = this.rig.getPose();

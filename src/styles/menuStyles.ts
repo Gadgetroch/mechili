@@ -2370,9 +2370,8 @@ html.m-site-pointing { cursor: pointer; }
 }
 /* a multi preview: its cameras to cut to, and the cuts on the bar */
 .mechili-film-preview .fp-took { font-size: 12px; color: ${u.textMuted}; }
-.mechili-film-preview .fp-cams { display: flex; justify-content: center; gap: 6px; }
+.mechili-film-preview .fp-cams { display: grid; grid-template-columns: repeat(5, minmax(0, 130px)); justify-content: center; gap: 6px; }
 .mechili-film-preview .fp-cams button {
-    flex: 0 1 160px;
     min-width: 0;
     padding: 2px;
     border: 2px solid ${u.border};
@@ -2397,6 +2396,7 @@ html.m-site-pointing { cursor: pointer; }
     user-select: none;
     touch-action: none;
 }
+.mechili-film-preview .fp-cut.is-on { color: ${u.brassLight}; font-weight: 700; }
 /* the moving frame's markers, in a lane under the bar */
 .mechili-film-preview .fp-key {
     position: absolute;

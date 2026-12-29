@@ -133,6 +133,7 @@ import { builtInCampaigns, campaignLevel, campaignSummary, completedLevels, isBu
 import { loadedLandscape, loadLandscape } from './game/landscape';
 import { discardPrewarmedRenderer, prewarmGpu } from './game/gpuWarmup';
 import { initInputCapabilities, noteGamepadActivity } from './game/inputCapabilities';
+import { loadKeptViews, saveKeptViews } from './game/filmMemory';
 import { applySteamLanguageDefault, debugEnabled, effectiveDpr, GRAPHICS_PRESETS, onPrefsChange, overridePrefs, prefs, updatePrefs } from './game/prefs';
 import { cameraPathFor, cameraPathPlayer, previewCameraPlayer, setCameraPathUse } from './game/cameraPath';
 import { decodeTerrainText, draftTerrainText, setDraftTerrain } from './game/scenario/scenarioTerrain';
@@ -3389,7 +3390,7 @@ let filmBusy = false;
 
 function openReplayView(record: MatchTelemetry, key: string, round: number, seat = recordingSeat(record)): void {
     testBattleReplay = false;
-    replayCameras = { auto: false, kept: new Map() };
+    replayCameras = { auto: false, corner: null, kept: loadKeptViews() };
     currentReplayRecord = record;
     currentReplayKey = key;
     replaySeat = seat;
@@ -3432,8 +3433,8 @@ function openReplayView(record: MatchTelemetry, key: string, round: number, seat
     followReplayRound();
 }
 
-/** the open replay's camera keys (kept over its rebuilds, gone with it) */
-let replayCameras: ReplayCameras = { auto: false, kept: new Map() };
+/** the open replay's camera keys (kept over its rebuilds; the views on them stay for the next, filmMemory.ts) */
+let replayCameras: ReplayCameras = { auto: false, corner: null, kept: loadKeptViews() };
 
 /** the seat a replay is watched from (Game's replay.seat) — starts as the one that recorded it */
 let replaySeat = 0;
@@ -3498,8 +3499,10 @@ function buildReplayGame(opts: { round: number | 'end'; practice?: boolean }): v
     if (game && !opts.practice) {
         game.cameraPathReplay = currentReplayKey;
         game.replayCameras = replayCameras;
-        game.onReplayCameraKept = (key) =>
-            void import('./game/replayFilm').then((film) => film.showFilmNote(wrapper, `This view is on key ${key} now, until the replay is closed`));
+        game.onReplayCameraKept = (key, kept) => {
+            saveKeptViews(replayCameras.kept);
+            void import('./game/replayFilm').then((film) => film.showFilmNote(wrapper, kept ? `This view is on key ${key} now` : `Key ${key} has its own view again`));
+        };
         game.onCameraPathStored = refreshReplayCameraPath;
     }
 }
