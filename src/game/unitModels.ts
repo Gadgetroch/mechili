@@ -19,6 +19,7 @@ import { buildWall, type WallBuildSpec } from './wallBuild';
 import { attachWallStone } from './wallStoneShader';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { getGltfLoader } from '../engine/gltfLoader';
+import { loadFarTriangles } from './farTriangles';
 import { detCos, detSin } from './detMath';
 import { applyTextureBudget, modelTextureBudget } from './textureBudget';
 import { touchFirstDevice } from './inputCapabilities';
@@ -966,6 +967,7 @@ async function loadUnitModelsNow(
     const entries = Object.entries(MODEL_SPECS).filter(([id]) => !only || only.has(id));
     const total = entries.length;
     const textureBudget = modelTextureBudget();
+    const farTriangles = loadFarTriangles();
     let done = 0;
     const loadEntry = async ([id, spec]: (typeof entries)[number]): Promise<void> => {
         loadedKeys.set(id, staticModelKey(id, spec, heights));
@@ -1111,6 +1113,7 @@ async function loadUnitModelsNow(
     } else {
         await Promise.all(entries.map(loadEntry));
     }
+    await farTriangles;
     console.info(`[unitModels] ready: ${[...templates.keys()].join(', ') || '(none)'}`);
     if (!only) scheduleModelRetry();
 }
