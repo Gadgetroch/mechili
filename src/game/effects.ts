@@ -34,12 +34,12 @@ import {
     SphereGeometry,
     Vector2,
     Vector3,
-    type Intersection,
     type Material,
     type Object3D,
     type Scene,
     type Texture,
 } from 'three';
+import { rayTriangles } from './rayTriangles';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGltfLoader } from '../engine/gltfLoader';
 import type { Projectile, SimEvent } from './sim';
@@ -1825,11 +1825,6 @@ export type StuckAttachRef = {
 
 const _seatRay = new Raycaster();
 _seatRay.layers.enable(BATCHED_LAYER);
-const _seatProbe = new Mesh(
-    undefined,
-    new MeshBasicMaterial({ side: DoubleSide }),
-);
-const _seatHits: Intersection[] = [];
 const _seatOrigin = new Vector3();
 const _seatDir = new Vector3();
 const _seatLocalO = new Vector3();
@@ -1899,13 +1894,7 @@ function visualSeatDistance(
     if (asset) {
         attach.updateMatrixWorld(true);
         for (const part of asset.parts) {
-            _seatHits.length = 0;
-            _seatProbe.geometry = part.geometry;
-            _seatProbe.matrixWorld.copy(attach.matrixWorld);
-            _seatProbe.raycast(_seatRay, _seatHits);
-            for (const h of _seatHits) {
-                if (h.point) consider(h.distance, h.point);
-            }
+            rayTriangles(part.geometry, attach.matrixWorld, _seatRay.ray, consider);
         }
         if (bestDist < Infinity) return bestDist;
     } else {

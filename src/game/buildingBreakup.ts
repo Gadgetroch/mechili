@@ -478,6 +478,9 @@ function makeWreck(
     wreck.receiveShadow = src.receiveShadow;
     if (src.customDepthMaterial) wreck.customDepthMaterial = src.customDepthMaterial;
     wreck.frustumCulled = false;
+    // only sorts the draw order: left to three.js, it skins every vertex in the frame the building falls
+    if (!src.geometry.boundingSphere) src.geometry.computeBoundingSphere();
+    wreck.boundingSphere = src.geometry.boundingSphere!.clone();
     wreck.raycast = () => {};
     src.updateWorldMatrix(true, false);
     const centres: Vector3[] = [];
