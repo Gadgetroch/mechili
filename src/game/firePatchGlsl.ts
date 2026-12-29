@@ -3,7 +3,8 @@
  * (buildingHazard.ts). A leaf module: imports only the baked texture.
  */
 import type { Texture } from 'three';
-import { FIRE_PATCH_TILE, firePatchPlaceholder } from './firePatchTexture';
+import { FIRE_PATCH_TILE } from './firePatchBake';
+import { firePatchPlaceholder } from './firePatchTexture';
 
 /** 1 = ultra fire: the patches glow up from under a crust (depth) and cool into thinning cracks */
 export const firePatchUltraUniform = { value: 0 };

@@ -51,6 +51,8 @@ export interface GrassFieldOptions {
     reach: number;
     /** bends per blade: 2 triangles each */
     segments: number;
+    /** share of the grass left between the patches (default PATCHES.between) */
+    between?: number;
     seed: number;
     /** ground height under a point */
     height: (x: number, z: number) => number;
@@ -136,13 +138,13 @@ function hollowGrid(heights: Float32Array, w: number, h: number, cell: number): 
 
 
 /** the share of the grass that grows here: `between` in the gaps … 1 in the middle of a patch (hollow: see hollowGrid) */
-function patchAt(x: number, z: number, hollow: number): number {
+function patchAt(x: number, z: number, hollow: number, between: number): number {
     const n =
         slopeNoiseJs(x / PATCHES.size + 31.7, z / PATCHES.size + 8.3) * 0.7 +
         slopeNoiseJs(x / PATCHES.detail + 3.1, z / PATCHES.detail + 19.9) * 0.3 +
         hollow * PATCHES.valley;
     const t = Math.min(1, Math.max(0, (n - PATCHES.from) / (PATCHES.to - PATCHES.from)));
-    return PATCHES.between + (1 - PATCHES.between) * t * t * (3 - 2 * t);
+    return between + (1 - between) * t * t * (3 - 2 * t);
 }
 
 /** one blade: a strip from root (y 0) to tip (y 1), 1 unit wide at the root, a point at the tip */
@@ -484,6 +486,7 @@ varying float vSnow;
             return (1 - 0.5 * outT) * edge;
         };
         // what the patches leave out over this lawn's own ground, made up for inside them
+        const between = o.between ?? PATCHES.between;
         let even = 0;
         let patchy = 0;
         for (let j = 0; j < mh; j++) {
@@ -494,7 +497,7 @@ varying float vSnow;
                 const z = -outerH + j * MASK_CELL;
                 const w = m * falloffAt(Math.max(Math.abs(x) - o.halfW, Math.abs(z) - o.halfH));
                 even += w;
-                patchy += w * patchAt(x, z, hollows[j * mw + i]!);
+                patchy += w * patchAt(x, z, hollows[j * mw + i]!, between);
             }
         }
         const density = patchy > 0 ? (o.density * even) / patchy : o.density;
@@ -530,13 +533,14 @@ varying float vSnow;
                     const d = Math.max(Math.abs(tx) - o.halfW, Math.abs(tz) - o.halfH);
                     if ((!o.board && d < 0.5) || d > o.band) continue;
                     const hollow = gridAt(hollows, tx, tz);
-                    if (rng() > gridAt(mask, tx, tz) * falloffAt(d) * patchAt(tx, tz, hollow)) continue;
+                    if (rng() > gridAt(mask, tx, tz) * falloffAt(d) * patchAt(tx, tz, hollow, between)) continue;
                     // the tuft: its size, height and colour (its blades vary a little around them)
                     const count = 2 + Math.floor(rng() * 4);
                     const tall = rng() < 0.12;
                     // more water in the hollows: taller there, shorter on the ridges
                     const grown = 1 + hollow * (hollow > 0 ? PATCHES.valleyHeight : PATCHES.ridgeHeight);
                     const h0 = (tall ? 0.5 + rng() * 0.25 : 0.26 + rng() * 0.2) * grown * o.size;
+                    const y = gridAt(heights, tx, tz);
                     const tint0 = rng();
                     const lawn = Math.round(slopeNoiseJs(tx / 23, tz / 23) * 255);
                     const spin = rng() * Math.PI * 2;
@@ -546,7 +550,6 @@ varying float vSnow;
                         const r = 0.02 + rng() * 0.08;
                         const x = tx + Math.cos(a) * r;
                         const z = tz + Math.sin(a) * r;
-                        const y = o.height(x, z);
                         const h = h0 * (0.7 + rng() * 0.45);
                         // facing so its bend points away from the tuft's middle; tall ones droop more
                         const yaw = Math.atan2(Math.cos(a), Math.sin(a)) + (rng() - 0.5) * 0.5;
