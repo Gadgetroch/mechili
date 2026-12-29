@@ -5,10 +5,7 @@
  * Username is identity. Optional password (no email reset — forget it, lose
  * the name). Steam builds use a separate stack later.
  *
- * Storage:
- *   players/open/{shard}/{nameKey}.json
- *   players/sessions/{tokenHash}.json
- *   players/results/{matchId}.json
+ * Storage: SQLite, see db.php.
  *
  * Protocol (JSON, CORS open):
  *   GET  ?action=probe&name=
@@ -25,10 +22,8 @@
  *       Set/clear profile avatar (data URL). { ok, player } — player includes avatar.
  */
 
-const PLAYERS_DIR = __DIR__ . '/players';
-const OPEN_DIR = PLAYERS_DIR . '/open';
-const RESULTS_DIR = PLAYERS_DIR . '/results';
-const SESSIONS_DIR = PLAYERS_DIR . '/sessions';
+require __DIR__ . '/db.php';
+
 const DEFAULT_MMR = 1000;
 const ELO_K = 32;
 const MAX_NAME = 32;
@@ -39,7 +34,6 @@ const SESSION_TTL = 90 * 24 * 3600;
 /** Soft cap matching Melodan client (184² webp/jpeg data URL). */
 const MAX_AVATAR_CHARS = 200000;
 const TRACK = 'open';
-const RATE_LIMIT_FILE = PLAYERS_DIR . '/rate-limit.json';
 /** Brand-new account creation is unauthenticated and writes to disk
  *  (potentially a full ~200KB avatar payload, via handleAvatar's own
  *  fallback-create path) at zero cost to the caller — a scripted loop with
@@ -56,8 +50,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
-
-ensureDirs();
 
 $action = $_GET['action'] ?? ($_SERVER['REQUEST_METHOD'] === 'POST' ? 'result' : '');
 
@@ -83,56 +75,35 @@ try {
     } else {
         respond(['error' => 'bad action'], 400);
     }
+} catch (DbBusy $e) {
+    if ($action === 'claim' || $action === 'avatar') respond(['ok' => false, 'error' => 'lock failed']);
+    if ($action === 'result') respond(['ok' => false, 'error' => 'lock failed', 'rated' => false]);
+    respond(['error' => 'server error'], 500);
+} catch (DbUnavailable $e) {
+    respond(['error' => 'database unavailable'], 500);
 } catch (Throwable $e) {
     respond(['error' => 'server error'], 500);
 }
 
 // ---------------------------------------------------------------------------
 
-function ensureDirs(): void {
-    foreach ([PLAYERS_DIR, OPEN_DIR, RESULTS_DIR, SESSIONS_DIR] as $d) {
-        if (!is_dir($d)) @mkdir($d, 0755, true);
-    }
-    $deny = PLAYERS_DIR . '/.htaccess';
-    if (!is_file($deny)) {
-        @file_put_contents($deny, "Require all denied\n");
-    }
-}
-
 /**
  * Per-IP cooldown gate for brand-new account creation (see
- * ACCOUNT_CREATE_COOLDOWN's own doc comment) — same simple shared-state-file
- * pattern suggest.php already uses for its own per-IP post throttle.
- * Fails OPEN (returns true) on a lock hiccup rather than ever blocking
- * legitimate traffic because of a transient filesystem issue.
+ * ACCOUNT_CREATE_COOLDOWN's own doc comment). Call inside dbWrite().
  */
-function accountCreateAllowed(): bool {
+function accountCreateAllowed(PDO $db): bool {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '?';
-    $fp = fopen(RATE_LIMIT_FILE, 'c+');
-    if (!$fp || !flock($fp, LOCK_EX)) {
-        if ($fp) fclose($fp);
-        return true;
-    }
-    $raw = stream_get_contents($fp);
-    $state = $raw ? (json_decode($raw, true) ?: []) : [];
-    if (!isset($state['create']) || !is_array($state['create'])) $state['create'] = [];
     $now = time();
-    $last = (int) ($state['create'][$ip] ?? 0);
-    if ($now - $last < ACCOUNT_CREATE_COOLDOWN) {
-        flock($fp, LOCK_UN);
-        fclose($fp);
-        return false;
-    }
-    $state['create'][$ip] = $now;
-    // prune stale entries so this file doesn't grow forever
-    $state['create'] = array_filter($state['create'], fn($ts) => $now - $ts < 3600);
-    ftruncate($fp, 0);
-    rewind($fp);
-    fwrite($fp, json_encode($state));
-    fflush($fp);
-    flock($fp, LOCK_UN);
-    fclose($fp);
+    $last = (int) dbQuery($db, 'SELECT created_at FROM account_creations WHERE ip = ?', [$ip])->fetchColumn();
+    if ($now - $last < ACCOUNT_CREATE_COOLDOWN) return false;
+    dbQuery($db, 'DELETE FROM account_creations WHERE created_at <= ?', [$now - 3600]);
+    dbQuery($db, 'INSERT OR REPLACE INTO account_creations VALUES (?, ?)', [$ip, $now]);
     return true;
+}
+
+/** @return array{0:array,1:int} the answer for an address that creates accounts too fast */
+function tooManyAccounts(): array {
+    return [['error' => 'too many new accounts from this address, try again shortly'], 429];
 }
 
 function respond(array $data, int $code = 200): void {
@@ -156,16 +127,6 @@ function nameKey(string $name): string {
     $lower = mb_strtolower(trim($name), 'UTF-8');
     $ascii = preg_replace('/[^a-z0-9_-]/', '', $lower) ?? '';
     return strlen($ascii) >= 2 ? $ascii : 'u' . hash('fnv1a64', $lower);
-}
-
-function shard(string $key): string {
-    return substr(hash('crc32b', $key), 0, 2);
-}
-
-function playerPath(string $key): string {
-    $dir = OPEN_DIR . '/' . shard($key);
-    if (!is_dir($dir)) @mkdir($dir, 0755, true);
-    return $dir . '/' . $key . '.json';
 }
 
 function defaultPlayer(string $name): array {
@@ -243,48 +204,31 @@ function readPassword(?string $raw): ?string {
 }
 
 function readPlayer(string $key): ?array {
-    $path = playerPath($key);
-    if (!is_file($path)) return null;
-    $raw = @file_get_contents($path);
-    $data = $raw ? json_decode($raw, true) : null;
-    return is_array($data) ? $data : null;
+    $row = dbQuery(db(), 'SELECT name_key AS nameKey, name, mmr, peak_mmr AS peakMmr, wins, losses, draws, games,
+        mp_games AS mpGames, games_ai AS gamesAi, games_1v1 AS games1v1, games_2v2 AS games2v2,
+        password_hash AS passwordHash, avatar, created_at AS createdAt, updated_at AS updatedAt
+        FROM players WHERE name_key = ?', [$key])->fetch();
+    return $row ?: null;
 }
 
-function savePlayer(array $player): void {
-    $key = $player['nameKey'] ?? nameKey($player['name'] ?? '');
-    if ($key === '') return;
-    $path = playerPath($key);
-    $fp = fopen($path, 'c+');
-    if (!$fp || !flock($fp, LOCK_EX)) {
-        if ($fp) fclose($fp);
-        @file_put_contents($path, json_encode($player, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-        return;
-    }
-    writeLocked($fp, $player);
-    flock($fp, LOCK_UN);
-    fclose($fp);
+function savePlayer(array $p): void {
+    dbQuery(db(), 'INSERT INTO players VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (name_key) DO UPDATE SET name = excluded.name, mmr = excluded.mmr, peak_mmr = excluded.peak_mmr,
+        wins = excluded.wins, losses = excluded.losses, draws = excluded.draws, games = excluded.games,
+        mp_games = excluded.mp_games, games_ai = excluded.games_ai, games_1v1 = excluded.games_1v1,
+        games_2v2 = excluded.games_2v2, password_hash = excluded.password_hash, avatar = excluded.avatar,
+        updated_at = excluded.updated_at', [
+        $p['nameKey'], $p['name'], (int) $p['mmr'], (int) $p['peakMmr'], (int) $p['wins'], (int) $p['losses'],
+        (int) $p['draws'], (int) $p['games'], (int) $p['mpGames'], (int) $p['gamesAi'], (int) $p['games1v1'],
+        (int) $p['games2v2'], $p['passwordHash'] ?? null, $p['avatar'] ?? null, (int) $p['createdAt'], (int) $p['updatedAt'],
+    ]);
 }
 
-/** @param resource $fp */
-function writeLocked($fp, array $player): void {
-    $json = json_encode($player, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    ftruncate($fp, 0);
-    rewind($fp);
-    fwrite($fp, $json === false ? '{}' : $json);
-    fflush($fp);
-}
-
-function sessionPath(string $tokenHash): string {
-    return SESSIONS_DIR . '/' . $tokenHash . '.json';
-}
-
+/** The player must be saved already (foreign key). */
 function issueSession(string $nameKey): string {
     $token = bin2hex(random_bytes(24));
-    $hash = hash('sha256', $token);
-    @file_put_contents(sessionPath($hash), json_encode([
-        'nameKey' => $nameKey,
-        'exp' => time() + SESSION_TTL,
-    ]));
+    dbQuery(db(), 'DELETE FROM sessions WHERE expires_at < ?', [time()]);
+    dbQuery(db(), 'INSERT INTO sessions VALUES (?, ?, ?)', [hash('sha256', $token), $nameKey, time() + SESSION_TTL]);
     return $token;
 }
 
@@ -292,17 +236,11 @@ function validateSession(?string $token, string $nameKey): bool {
     if ($token === null || $token === '' || !preg_match('/^[a-f0-9]{32,128}$/', $token)) {
         return false;
     }
-    $path = sessionPath(hash('sha256', $token));
-    if (!is_file($path)) return false;
-    $raw = @file_get_contents($path);
-    $data = $raw ? json_decode($raw, true) : null;
-    if (!is_array($data)) return false;
-    if (($data['nameKey'] ?? '') !== $nameKey) return false;
-    if ((int)($data['exp'] ?? 0) < time()) {
-        @unlink($path);
-        return false;
-    }
-    return true;
+    return (bool) dbQuery(
+        db(),
+        'SELECT 1 FROM sessions WHERE token_hash = ? AND name_key = ? AND expires_at >= ?',
+        [hash('sha256', $token), $nameKey, time()]
+    )->fetchColumn();
 }
 
 function handleProbe(): void {
@@ -324,38 +262,39 @@ function handleHello(): void {
     if ($name === null) respond(['error' => 'bad name'], 400);
     $token = isset($_GET['token']) ? (string)$_GET['token'] : '';
     $key = nameKey($name);
-    $player = readPlayer($key);
 
-    if ($player === null) {
-        if (!accountCreateAllowed()) {
-            respond(['error' => 'too many new accounts from this address, try again shortly'], 429);
-        }
-        $player = defaultPlayer($name);
-        savePlayer($player);
-        $newToken = issueSession($key);
-        respond(['ok' => true, 'created' => true, 'player' => publicPlayer($player, true), 'token' => $newToken]);
-    }
+    respond(...dbWrite(db(), static function (PDO $db) use ($name, $token, $key): array {
+        $player = readPlayer($key);
 
-    if (playerHasPassword($player)) {
-        if (!validateSession($token, $key)) {
-            respond(['ok' => false, 'needsPassword' => true, 'player' => null]);
+        if ($player === null) {
+            if (!accountCreateAllowed($db)) return tooManyAccounts();
+            $player = defaultPlayer($name);
+            savePlayer($player);
+            $newToken = issueSession($key);
+            return [['ok' => true, 'created' => true, 'player' => publicPlayer($player, true), 'token' => $newToken], 200];
         }
-        // refresh display casing
-        if (($player['name'] ?? '') !== $name) {
+
+        if (playerHasPassword($player)) {
+            if (!validateSession($token, $key)) {
+                return [['ok' => false, 'needsPassword' => true, 'player' => null], 200];
+            }
+            // refresh display casing
+            if ($player['name'] !== $name) {
+                $player['name'] = $name;
+                $player['updatedAt'] = time();
+                savePlayer($player);
+            }
+            return [['ok' => true, 'player' => publicPlayer($player, true), 'token' => $token], 200];
+        }
+
+        if ($player['name'] !== $name) {
             $player['name'] = $name;
             $player['updatedAt'] = time();
             savePlayer($player);
         }
-        respond(['ok' => true, 'player' => publicPlayer($player, true), 'token' => $token]);
-    }
-
-    if (($player['name'] ?? '') !== $name) {
-        $player['name'] = $name;
-        $player['updatedAt'] = time();
-        savePlayer($player);
-    }
-    $newToken = $token !== '' && validateSession($token, $key) ? $token : issueSession($key);
-    respond(['ok' => true, 'player' => publicPlayer($player, true), 'token' => $newToken]);
+        $newToken = $token !== '' && validateSession($token, $key) ? $token : issueSession($key);
+        return [['ok' => true, 'player' => publicPlayer($player, true), 'token' => $newToken], 200];
+    }));
 }
 
 function handleClaim(): void {
@@ -383,80 +322,55 @@ function handleClaim(): void {
 
     $tokenIn = isset($data['token']) && is_string($data['token']) ? $data['token'] : '';
     $key = nameKey($name);
-    $path = playerPath($key);
-    $fp = fopen($path, 'c+');
-    if (!$fp || !flock($fp, LOCK_EX)) {
-        if ($fp) fclose($fp);
-        respond(['ok' => false, 'error' => 'lock failed'], 200);
-    }
 
-    $fileRaw = stream_get_contents($fp);
-    $player = $fileRaw ? json_decode($fileRaw, true) : null;
-    $created = false;
+    // bcrypt is slow on purpose: done before the write lock, which every request shares
+    $newHash = $setPassword !== null && $setPassword !== '' ? password_hash($setPassword, PASSWORD_DEFAULT) : null;
+    $seen = readPlayer($key);
+    $checkedHash = $seen !== null && playerHasPassword($seen) && $password !== null && $password !== '' ? $seen['passwordHash'] : null;
+    $checkedOk = $checkedHash !== null && password_verify($password, $checkedHash);
 
-    if (!is_array($player)) {
-        if (!accountCreateAllowed()) {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            respond(['error' => 'too many new accounts from this address, try again shortly'], 429);
+    respond(...dbWrite(db(), static function (PDO $db) use ($name, $key, $tokenIn, $password, $newHash, $checkedHash, $checkedOk): array {
+        $player = readPlayer($key);
+
+        if ($player === null) {
+            if (!accountCreateAllowed($db)) return tooManyAccounts();
+            $player = defaultPlayer($name);
+            if ($newHash !== null) $player['passwordHash'] = $newHash;
+            savePlayer($player);
+            $tok = issueSession($key);
+            return [['ok' => true, 'created' => true, 'player' => publicPlayer($player, true), 'token' => $tok], 200];
         }
-        $player = defaultPlayer($name);
-        $created = true;
-        if ($setPassword !== null && $setPassword !== '') {
-            $player['passwordHash'] = password_hash($setPassword, PASSWORD_DEFAULT);
-        }
-        writeLocked($fp, $player);
-        flock($fp, LOCK_UN);
-        fclose($fp);
-        $tok = issueSession($key);
-        respond(['ok' => true, 'created' => true, 'player' => publicPlayer($player, true), 'token' => $tok]);
-    }
 
-    // existing profile
-    if (playerHasPassword($player)) {
-        if (validateSession($tokenIn, $key)) {
+        // existing profile
+        if (playerHasPassword($player)) {
+            if (validateSession($tokenIn, $key)) {
+                $player['name'] = $name;
+                $player['updatedAt'] = time();
+                savePlayer($player);
+                return [['ok' => true, 'player' => publicPlayer($player, true), 'token' => $tokenIn], 200];
+            }
+            if ($password === null || $password === '') {
+                return [['ok' => false, 'needsPassword' => true], 200];
+            }
+            $ok = $player['passwordHash'] === $checkedHash ? $checkedOk : password_verify($password, $player['passwordHash']);
+            if (!$ok) {
+                return [['ok' => false, 'wrongPassword' => true], 200];
+            }
             $player['name'] = $name;
             $player['updatedAt'] = time();
-            writeLocked($fp, $player);
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            respond(['ok' => true, 'player' => publicPlayer($player, true), 'token' => $tokenIn]);
+            savePlayer($player);
+            $tok = issueSession($key);
+            return [['ok' => true, 'player' => publicPlayer($player, true), 'token' => $tok], 200];
         }
-        if ($password === null || $password === '') {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            respond(['ok' => false, 'needsPassword' => true]);
-        }
-        if (!password_verify($password, $player['passwordHash'])) {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            respond(['ok' => false, 'wrongPassword' => true]);
-        }
+
+        // unprotected existing — optional setPassword
+        if ($newHash !== null) $player['passwordHash'] = $newHash;
         $player['name'] = $name;
         $player['updatedAt'] = time();
-        writeLocked($fp, $player);
-        flock($fp, LOCK_UN);
-        fclose($fp);
+        savePlayer($player);
         $tok = issueSession($key);
-        respond(['ok' => true, 'player' => publicPlayer($player, true), 'token' => $tok]);
-    }
-
-    // unprotected existing — optional setPassword
-    if ($setPassword !== null && $setPassword !== '') {
-        $player['passwordHash'] = password_hash($setPassword, PASSWORD_DEFAULT);
-    }
-    $player['name'] = $name;
-    $player['updatedAt'] = time();
-    writeLocked($fp, $player);
-    flock($fp, LOCK_UN);
-    fclose($fp);
-    $tok = issueSession($key);
-    respond([
-        'ok' => true,
-        'created' => false,
-        'player' => publicPlayer($player, true),
-        'token' => $tok,
-    ]);
+        return [['ok' => true, 'created' => false, 'player' => publicPlayer($player, true), 'token' => $tok], 200];
+    }));
 }
 
 function handleAvatar(): void {
@@ -477,84 +391,39 @@ function handleAvatar(): void {
 
     $tokenIn = isset($data['token']) && is_string($data['token']) ? $data['token'] : '';
     $key = nameKey($name);
-    $path = playerPath($key);
-    $fp = fopen($path, 'c+');
-    if (!$fp || !flock($fp, LOCK_EX)) {
-        if ($fp) fclose($fp);
-        respond(['ok' => false, 'error' => 'lock failed'], 200);
-    }
 
-    $fileRaw = stream_get_contents($fp);
-    $player = $fileRaw ? json_decode($fileRaw, true) : null;
-    if (!is_array($player)) {
-        // this is the demonstrated exploit shape: a fresh, never-seen name
-        // with no auth needed at all, paired with up to a ~200KB avatar
-        // payload every single call — the account-creation rate limit
-        // applies here same as hello/claim.
-        if (!accountCreateAllowed()) {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            respond(['error' => 'too many new accounts from this address, try again shortly'], 429);
+    respond(...dbWrite(db(), static function (PDO $db) use ($name, $key, $tokenIn, $avatar): array {
+        $player = readPlayer($key);
+        if ($player === null) {
+            // this is the demonstrated exploit shape: a fresh, never-seen name
+            // with no auth needed at all, paired with up to a ~200KB avatar
+            // payload every single call — the account-creation rate limit
+            // applies here same as hello/claim.
+            if (!accountCreateAllowed($db)) return tooManyAccounts();
+            $player = defaultPlayer($name);
         }
-        $player = defaultPlayer($name);
-    }
 
-    if (playerHasPassword($player) && !validateSession($tokenIn, $key)) {
-        flock($fp, LOCK_UN);
-        fclose($fp);
-        respond(['ok' => false, 'needsPassword' => true]);
-    }
-
-    if ($avatar === '') {
-        unset($player['avatar']);
-    } else {
-        $player['avatar'] = $avatar;
-    }
-    $player['name'] = $name;
-    $player['updatedAt'] = time();
-    writeLocked($fp, $player);
-    flock($fp, LOCK_UN);
-    fclose($fp);
-
-    $tok = null;
-    if ($tokenIn !== '' && validateSession($tokenIn, $key)) {
-        $tok = $tokenIn;
-    } elseif (!playerHasPassword($player)) {
-        $tok = issueSession($key);
-    }
-    respond([
-        'ok' => true,
-        'player' => publicPlayer($player, true),
-        'token' => $tok,
-    ]);
-}
-
-/**
- * @return array{0:?resource,1:?resource,2:array,3:?array}
- */
-function lockPair(string $keyA, string $keyB): array {
-    $keys = [$keyA, $keyB];
-    sort($keys, SORT_STRING);
-    $fps = [];
-    $players = [];
-    foreach ($keys as $key) {
-        $path = playerPath($key);
-        $fp = fopen($path, 'c+');
-        if (!$fp || !flock($fp, LOCK_EX)) {
-            foreach ($fps as $f) { flock($f, LOCK_UN); fclose($f); }
-            return [null, null, [], null];
+        if (playerHasPassword($player) && !validateSession($tokenIn, $key)) {
+            return [['ok' => false, 'needsPassword' => true], 200];
         }
-        $raw = stream_get_contents($fp);
-        $p = $raw ? json_decode($raw, true) : null;
-        if (!is_array($p)) {
-            $p = defaultPlayer($key);
-            $p['nameKey'] = $key;
-            $p['id'] = 'open:' . $key;
+
+        if ($avatar === '') {
+            unset($player['avatar']);
+        } else {
+            $player['avatar'] = $avatar;
         }
-        $fps[$key] = $fp;
-        $players[$key] = $p;
-    }
-    return [$fps[$keyA] ?? null, $fps[$keyB] ?? null, $players[$keyA], $players[$keyB] ?? null];
+        $player['name'] = $name;
+        $player['updatedAt'] = time();
+        savePlayer($player);
+
+        $tok = null;
+        if ($tokenIn !== '' && validateSession($tokenIn, $key)) {
+            $tok = $tokenIn;
+        } elseif (!playerHasPassword($player)) {
+            $tok = issueSession($key);
+        }
+        return [['ok' => true, 'player' => publicPlayer($player, true), 'token' => $tok], 200];
+    }));
 }
 
 function eloExpected(float $a, float $b): float {
@@ -591,97 +460,74 @@ function handleResult(): void {
 
     $token = isset($data['token']) && is_string($data['token']) ? $data['token'] : '';
 
-    $resultPath = RESULTS_DIR . '/' . $matchId . '.json';
-    if (is_file($resultPath)) {
+    // one transaction: the same match sent twice at once is counted once
+    respond(...dbWrite(db(), static fn(PDO $db): array => applyResult($db, $data, $matchId, $token)));
+}
+
+/** @return array{0:array,1:int} */
+function applyResult(PDO $db, array $data, string $matchId, string $token): array {
+    if (dbQuery($db, 'SELECT 1 FROM results WHERE match_id = ?', [$matchId])->fetchColumn()) {
         $localName = displayName((string)(($data['names']['local'] ?? '') ?: ''));
         $player = $localName ? readPlayer(nameKey($localName)) : null;
-        respond([
+        return [[
             'ok' => true,
             'duplicate' => true,
             'player' => $player ? publicPlayer($player) : null,
             'opponent' => null,
-        ]);
+        ], 200];
     }
 
     $mode = (string)($data['mode'] ?? 'unknown');
     $result = (string)($data['result'] ?? '');
     $localName = displayName((string)(($data['names']['local'] ?? '') ?: ''));
     $oppName = displayName((string)(($data['names']['opponent'] ?? '') ?: ''));
-    if ($localName === null) respond(['error' => 'bad names'], 400);
+    if ($localName === null) return [['error' => 'bad names'], 400];
 
     $localKey = nameKey($localName);
 
     // AI / unknown
     if ($mode !== 'mp' || $oppName === null || !in_array($result, ['victory', 'defeat', 'draw'], true)) {
-        // Locked for the WHOLE read-modify-write, not just the final save.
-        // This used to call the unlocked readPlayer() and then a
-        // separately-locked savePlayer() — two concurrent submissions for
-        // the same account (two open tabs, or a client retry) could both
-        // read the same pre-update counts, and the second write would
-        // silently clobber the first's stat increment. The 'mp' path below
-        // already gets this right via lockPair(); this mirrors it for the
-        // single-file case.
-        $localPath = playerPath($localKey);
-        $fp = fopen($localPath, 'c+');
-        if (!$fp || !flock($fp, LOCK_EX)) {
-            if ($fp) fclose($fp);
-            respond(['ok' => false, 'error' => 'lock failed', 'rated' => false], 200);
-        }
-        $fileRaw = stream_get_contents($fp);
-        $localPlayer = $fileRaw ? json_decode($fileRaw, true) : null;
-        $isNew = !is_array($localPlayer);
+        $localPlayer = readPlayer($localKey);
+        $isNew = $localPlayer === null;
         if ($isNew) {
             $localPlayer = defaultPlayer($localName);
         }
         if (!requireLocalAuth($localPlayer, $token)) {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            respond(['ok' => false, 'error' => 'auth', 'needsPassword' => true, 'rated' => false], 200);
+            return [['ok' => false, 'error' => 'auth', 'needsPassword' => true, 'rated' => false], 200];
         }
         if ($mode === 'ai' && in_array($result, ['victory', 'defeat', 'draw'], true)) {
             $localPlayer = bumpUnratedStats($localPlayer, $result, 'gamesAi');
-            writeLocked($fp, $localPlayer);
+            savePlayer($localPlayer);
         } elseif ($mode === '2v2' && in_array($result, ['victory', 'defeat', 'draw'], true)) {
             $localPlayer = bumpUnratedStats($localPlayer, $result, 'games2v2');
-            writeLocked($fp, $localPlayer);
+            savePlayer($localPlayer);
         } elseif ($isNew) {
-            writeLocked($fp, $localPlayer);
+            savePlayer($localPlayer);
         }
-        flock($fp, LOCK_UN);
-        fclose($fp);
-        @file_put_contents($resultPath, json_encode([
-            'matchId' => $matchId,
-            'mode' => $mode,
-            'ts' => time(),
-        ]));
-        respond([
+        dbQuery($db, 'INSERT INTO results (match_id, mode, ts) VALUES (?, ?, ?)', [$matchId, $mode, time()]);
+        return [[
             'ok' => true,
             'duplicate' => false,
             'player' => publicPlayer($localPlayer),
             'opponent' => null,
             'rated' => false,
-        ]);
+        ], 200];
     }
 
     $keyA = $localKey;
     $keyB = nameKey($oppName);
     if ($keyA === $keyB) {
-        respond(['error' => 'same players'], 400);
+        return [['error' => 'same players'], 400];
     }
 
-    [$fpA, $fpB, $a, $b] = lockPair($keyA, $keyB);
-    if ($fpA === null || $fpB === null) {
-        respond(['ok' => false, 'error' => 'lock failed', 'rated' => false], 200);
-    }
+    // a profile unknown so far is created under its key
+    $load = static fn(string $key): array => readPlayer($key) ?? ['nameKey' => $key] + defaultPlayer($key);
+    $a = $load($keyA);
+    $b = $load($keyB);
 
     if (!requireLocalAuth($a, $token)) {
-        flock($fpA, LOCK_UN);
-        flock($fpB, LOCK_UN);
-        fclose($fpA);
-        fclose($fpB);
-        respond(['ok' => false, 'error' => 'auth', 'needsPassword' => true, 'rated' => false], 200);
+        return [['ok' => false, 'error' => 'auth', 'needsPassword' => true, 'rated' => false], 200];
     }
-
     $a['name'] = $localName;
     $b['name'] = $oppName;
 
@@ -712,29 +558,17 @@ function handleResult(): void {
     $a['updatedAt'] = $now;
     $b['updatedAt'] = $now;
 
-    writeLocked($fpA, $a);
-    writeLocked($fpB, $b);
-    flock($fpA, LOCK_UN);
-    flock($fpB, LOCK_UN);
-    fclose($fpA);
-    fclose($fpB);
+    savePlayer($a);
+    savePlayer($b);
+    dbQuery($db, 'INSERT INTO results VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [$matchId, 'mp', $result, $localName, $oppName, $newA, $newB, $now]);
 
-    @file_put_contents($resultPath, json_encode([
-        'matchId' => $matchId,
-        'mode' => 'mp',
-        'result' => $result,
-        'names' => ['local' => $localName, 'opponent' => $oppName],
-        'mmr' => ['local' => $newA, 'opponent' => $newB],
-        'ts' => $now,
-    ], JSON_UNESCAPED_UNICODE));
-
-    respond([
+    return [[
         'ok' => true,
         'duplicate' => false,
         'rated' => true,
         'player' => publicPlayer($a),
         'opponent' => publicPlayer($b),
-    ]);
+    ], 200];
 }
 
 function bumpUnratedStats(array $p, string $result, string $counter): array {
@@ -752,23 +586,7 @@ function handleLadder(): void {
     if ($limit < 1) $limit = 50;
     if ($limit > MAX_LADDER) $limit = MAX_LADDER;
 
-    $rows = [];
-    $shards = glob(OPEN_DIR . '/*', GLOB_ONLYDIR) ?: [];
-    foreach ($shards as $shardDir) {
-        foreach (glob($shardDir . '/*.json') ?: [] as $file) {
-            $raw = @file_get_contents($file);
-            $p = $raw ? json_decode($raw, true) : null;
-            if (!is_array($p)) continue;
-            if ((int)($p['mpGames'] ?? 0) <= 0) continue;
-            $rows[] = [
-                'name' => $p['name'] ?? '',
-                'mmr' => (int)($p['mmr'] ?? DEFAULT_MMR),
-                'wins' => (int)($p['wins'] ?? 0),
-                'losses' => (int)($p['losses'] ?? 0),
-                'games' => (int)($p['mpGames'] ?? 0),
-            ];
-        }
-    }
-    usort($rows, fn($a, $b) => $b['mmr'] <=> $a['mmr'] ?: $b['wins'] <=> $a['wins']);
-    respond(['ladder' => array_slice($rows, 0, $limit), 'track' => TRACK]);
+    $rows = dbQuery(db(), 'SELECT name, mmr, wins, losses, mp_games AS games FROM players
+        WHERE mp_games > 0 ORDER BY mmr DESC, wins DESC, name_key LIMIT ?', [$limit])->fetchAll();
+    respond(['ladder' => $rows, 'track' => TRACK]);
 }
