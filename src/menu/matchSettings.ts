@@ -257,8 +257,8 @@ export function settingsFromUrl(): GameSettings {
     if (Number.isFinite(startMoney) && startMoney >= 0) settings.startMoney = startMoney;
     const seed = Number(params.get('seed'));
     if (seed > 0) settings.seed = seed;
-    // ?sealed: try the sealed deployment (sealedDeploy.ts) in a hosted match
-    if (params.has('sealed')) settings.sealedDeploy = true;
+    // ?sealed=0: host a match without the sealed deployment (sealedDeploy.ts)
+    settings.sealedDeploy = params.get('sealed') !== '0';
     // no ?horde=1 opt-in anymore — the menu forces applyHordeMode itself
     // now that Horde is the only mode; ?hordeFactor= (including `off`)
     // overrides the level — see applyHordeMode
