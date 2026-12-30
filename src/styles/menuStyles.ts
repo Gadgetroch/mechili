@@ -3659,13 +3659,21 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
 /* not one of the preset's settings: a row of its own above it, its select in line with the preset's */
 .mechili-settings .s-resolution { flex-wrap: nowrap; padding: 0 11px; }
 .mechili-settings .s-resolution .s-dpr { min-width: 150px; }
-/* the preset: a framed band over the groups it sets */
-.mechili-settings .s-preset {
-    flex-wrap: nowrap;
-    padding: 8px 10px;
+/* one frame round the preset and the groups it sets */
+.mechili-settings .s-preset-box {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    padding: 8px 10px 12px;
     border: 1px solid ${u.bronze};
     border-radius: 3px;
     background: rgba(184, 146, 74, 0.14);
+}
+.mechili-settings .s-preset {
+    flex-wrap: nowrap;
+    padding-bottom: 8px;
+    border-bottom: 1px solid ${u.bronze};
     font-weight: 700;
 }
 .mechili-settings .s-row .s-preset-select {
@@ -4090,13 +4098,13 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
 }
 /* Two columns of sections as soon as they fit. */
 @media (min-width: 720px) {
-    .mechili-settings .s-panel:not([hidden]) {
+    .mechili-settings :is(.s-panel:not([hidden]), .s-preset-box) {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 18px 32px;
         align-items: start;
     }
-    .mechili-settings :is(.s-resolution, .s-preset, .s-group-tabs) { grid-column: 1 / -1; }
+    .mechili-settings :is(.s-resolution, .s-preset-box, .s-preset, .s-group-tabs) { grid-column: 1 / -1; }
 }
 /* Graphics: every group at once where they fit without scrolling, else the picked one. */
 @media (min-width: 720px) and (min-height: 620px) {

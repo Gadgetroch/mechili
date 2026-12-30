@@ -321,6 +321,8 @@ export function openSettings(parent: HTMLElement): void {
         `<label class="s-row s-resolution"><span class="s-dpr-label"></span> <select class="s-dpr">` +
         MAX_RESOLUTIONS.map((step) => `<option value="${step}"></option>`).join('') +
         `</select></label>` +
+        // one frame round the preset and everything it sets
+        `<div class="s-preset-box">` +
         `<label class="s-row s-preset"><span class="s-preset-label"></span><span class="s-busy" role="status"></span> <select class="s-preset-select">` +
         GRAPHICS_PRESET_IDS.map((id) => `<option value="${id}"></option>`).join('') +
         // not a choice: it only reports that the options below match no preset
@@ -421,6 +423,7 @@ export function openSettings(parent: HTMLElement): void {
               `</select> <span class="s-hint s-uiscale-hint"></span></label>`
             : '') +
         `</section>` +
+        `</div>` +
         `</div>` +
         `</div>` +
         `<div class="actions">` +
