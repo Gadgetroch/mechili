@@ -1,9 +1,9 @@
 /**
  * In-world player flags on each Stronghold: a shared pole with one cloth per
- * seat on that side (avatar face + seat color). Mast sits on the GLB `Flag`
- * empty when present. Visual-only.
+ * seat on that side (avatar face + side color). The pole stands on the roof's
+ * ridge ({@link getUnitMastLocal}). Visual-only.
  *
- * Flip {@link STRONGHOLD_FLAGS_ENABLED} when shipping this feature.
+ * Flip {@link STRONGHOLD_FLAGS_ENABLED} to show them.
  */
 import {
     CanvasTexture,
@@ -26,6 +26,7 @@ import { seatIdsOf, type SeatDef, type SeatId } from './seats';
 import {
     attackNodeWorld,
     getUnitFlagNodeLocal,
+    getUnitMastLocal,
     getUnitVisualHeight,
 } from './unitModels';
 import { type Team, type Unit } from './units';
@@ -36,8 +37,8 @@ export function hasFlagNode(unit: Unit): boolean {
     return getUnitFlagNodeLocal(unit.type.modelId ?? unit.type.id) !== null;
 }
 
-/** Compile-time on/off for rooftop stronghold flags (off until we ship them). */
-export const STRONGHOLD_FLAGS_ENABLED = false;
+/** Compile-time on/off for the rooftop flags. */
+export const STRONGHOLD_FLAGS_ENABLED: boolean = false;
 
 const POLE_HEIGHT = 7.5;
 const POLE_RADIUS = 0.12;
@@ -92,6 +93,8 @@ void main() {
     // texture already carries team color + crest; tint is a soft fallback
     vec3 col = tex.a > 0.5 ? tex.rgb : uTint;
     gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
 }
 `;
 
@@ -267,13 +270,7 @@ export class StrongholdFlags {
         visible = true,
         wind: WindInfo = DEFAULT_WIND,
     ): void {
-        if (!STRONGHOLD_FLAGS_ENABLED) {
-            if (this.stands.size > 0) {
-                for (const stand of this.stands.values()) this.disposeStand(stand);
-                this.stands.clear();
-            }
-            return;
-        }
+        if (!STRONGHOLD_FLAGS_ENABLED) return;
         this.ensure(scene);
         if (!visible) {
             for (const stand of this.stands.values()) stand.root.visible = false;
@@ -390,7 +387,11 @@ export class StrongholdFlags {
     }
 
     private placeStand(stand: Stand, unit: Unit, windYaw: number): void {
-        const anchor = strongholdFlagAnchorWorld(unit);
+        const mast = getUnitMastLocal(unit.type.modelId ?? unit.type.id);
+        const footY = worldHeightAt(unit.world.x, unit.world.z) + unit.memberBaseY();
+        const anchor = mast
+            ? attackNodeWorld(mast, unit.world.x, footY, unit.world.z, unit.facing, unit.visualMeshScale())
+            : strongholdFlagAnchorWorld(unit);
         stand.root.position.set(anchor.x, anchor.y, anchor.z);
         // every flag on the board shares the same wind yaw
         stand.root.rotation.y = windYaw;
