@@ -119,6 +119,7 @@ import {
 import { GrassField } from './grassField';
 import { createOuterGroundGeometry, drawnGroundHeight, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
 import { sculptUltraMountainPositions } from './mountainSculpt';
+import { MountainStreams } from './mountainStream';
 import { ensureOuterMaterialAttrs } from './landscapeMaterials';
 import { applyLandscapeToOuterGeometry, landscapeOuterSampler, type HeightSampler, type LandscapeData } from './landscape';
 import {
@@ -837,6 +838,8 @@ export class Scenery {
     private boardReedBase: Color[] = [];
     private boardPads: InstancedMesh | null = null;
     private boardBlossoms: InstancedMesh | null = null;
+    /** medium and up: streams that fall from the mountains into the lakes */
+    private streams: MountainStreams | null = null;
     /** high, ultra: fish in the board's water and the lakes round it */
     private fish: LakeFish | null = null;
     /** the water changed: the fish go back into it (at most once a second) */
@@ -1956,6 +1959,7 @@ export class Scenery {
         this.time += dtSeconds;
         if (this.waterTimeUniform) this.waterTimeUniform.value = this.time;
         if (this.lakeDepthUsed) this.ensureLakeDepth();
+        this.streams?.update(dtSeconds, this.waterFreezeUniform?.value ?? 0, this.groundSnowCover);
         this.lakeTimeUniform.value = this.time;
         lakeShared.time.value = this.time;
         this.updateFish(dtSeconds);
@@ -3428,6 +3432,17 @@ export class Scenery {
             colors[i * 3 + 1] = c.g;
             colors[i * 3 + 2] = c.b;
         }
+        if (this.detailed && !this.landscape && !this.seaWorld) {
+            this.streams = new MountainStreams({
+                heightAt: this.terrainHeight,
+                lakeAt: this.lakeAt,
+                halfW: map.halfW,
+                halfH: map.halfH,
+                reach: this.reach,
+                waterLevel: WATER_LEVEL_Y,
+                seed: this.seed,
+            });
+        }
         // Ultra procedural folds on the procedural terrain; a static map brings
         // its own overhangs (lean) and paint, the same on every tier.
         if (this.quality === 'ultra' && !this.landscape) {
@@ -3437,7 +3452,7 @@ export class Scenery {
                 noise: this.noise,
                 seed: this.seed,
                 scale: this.os,
-                keepOut: this.almSites.map((site) => ({ x: site.x, z: site.z, r: ALM_RADIUS + ALM_EASE })),
+                keepOut: [...this.almSites.map((site) => ({ x: site.x, z: site.z, r: ALM_RADIUS + ALM_EASE })), ...(this.streams?.keepOut() ?? [])],
             });
         }
         pos.needsUpdate = true;
@@ -3449,6 +3464,10 @@ export class Scenery {
         ensureOuterMaterialAttrs(geometry);
         if (this.landscape) applyLandscapeToOuterGeometry(geometry, this.landscape, { heights: false });
         geometry.computeVertexNormals();
+        if (this.streams) {
+            this.streams.build((x, z) => (drawnGroundHeight(geometry, x, z) ?? this.terrainHeight(x, z)) - 0.05);
+            this.group.add(this.streams.group);
+        }
         const normalAttr = geometry.attributes.normal!;
         const mossArr = new Float32Array(pos.count);
         for (let i = 0; i < pos.count; i++) {
@@ -3582,7 +3601,7 @@ export class Scenery {
     }
 
     private plantClearedAt(x: number, z: number): boolean {
-        return pointInPlantClear(this.plantClears, x, z) || this.underWater(x, z);
+        return pointInPlantClear(this.plantClears, x, z) || this.underWater(x, z) || !!this.streams?.covers(x, z);
     }
 
     /** the ground here lies in water (or right at its edge) — the real ground, under any ice */
