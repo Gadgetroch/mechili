@@ -352,13 +352,6 @@ const attackNodes = new Map<string, { x: number; y: number; z: number }>();
  */
 const flagNodes = new Map<string, { x: number; y: number; z: number }>();
 /**
- * Where a banner's pole stands on the roof, in the space of the model's `Flag` node. The
- * Stronghold's `Flag` is the mouth of its chimney (forge fire, smoke), so its banner stands
- * on the ridge at the other end of the roof.
- */
-const MAST_SPOTS: Readonly<Record<string, readonly [number, number, number]>> = { stronghold: [-0.25, 0.8, 0] };
-const mastNodes = new Map<string, { x: number; y: number; z: number }>();
-/**
  * `Unit1`, `Unit2`, … empties: standing spots authored into a building (the
  * Stronghold's battlements carry five archer posts). Stronghold archers stand
  * and SHOOT from these, so the sim reads them and they ride in {@link
@@ -389,11 +382,6 @@ export function getUnitAttackNodeLocal(id: string): { x: number; y: number; z: n
 /** Rest-local Flag empty offset, or null if the GLB has none. */
 export function getUnitFlagNodeLocal(id: string): { x: number; y: number; z: number } | null {
     return flagNodes.get(id) ?? null;
-}
-
-/** Foot of the banner's pole on the roof (local, before meshScale). */
-export function getUnitMastLocal(id: string): { x: number; y: number; z: number } | null {
-    return mastNodes.get(id) ?? flagNodes.get(id) ?? null;
 }
 
 /** One authored standing spot, 1-based to match the `Unit1`… node names. */
@@ -1071,11 +1059,6 @@ async function loadUnitModelsNow(
                 const p = new Vector3();
                 flag.getWorldPosition(p);
                 flagNodes.set(id, { x: p.x, y: p.y, z: p.z });
-                const mast = MAST_SPOTS[id];
-                if (mast && flag.parent) {
-                    const m = flag.parent.localToWorld(new Vector3(...mast));
-                    mastNodes.set(id, { x: m.x, y: m.y, z: m.z });
-                }
                 console.info(
                     `[unitModels] Flag '${id}' @ (${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)})`,
                 );
@@ -1156,7 +1139,6 @@ function unloadUnitModel(id: string): void {
     visualHalfWidths.delete(id);
     attackNodes.delete(id);
     flagNodes.delete(id);
-    mastNodes.delete(id);
     slotNodes.delete(id);
     failedModels.delete(id);
     loadedKeys.delete(id);
