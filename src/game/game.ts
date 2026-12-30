@@ -143,11 +143,10 @@ import { clearWardDomes, createWardDomeMesh, updateWardDomes, wardDomeSpawnFromE
 import { ForgeFx, forgeGlowMode } from './forgeFx';
 import { GarrisonFx } from './garrisonFx';
 import { hasFlagNode, StrongholdFlags } from './strongholdFlags';
-import { BuildingPennants } from './buildingPennants';
-import { MapLife } from './mapLife';
 import { StrongholdCommanders } from './strongholdCommander';
 import { HordeMarkers, type HordeMarkerSpot } from './hordeMarkers';
 import { compileFor, takePrewarmedRenderer } from './gpuWarmup';
+import { MapLife } from './mapLife';
 import { audio, playMatchMusic, setUnitTypes as setAudioUnitTypes } from './audio';
 import { saveScreenshot, videoRecorder } from './videoRecorder';
 import { saveReloadCamera, takeCameraHandOff, takeReloadCamera } from './reloadCamera';
@@ -692,8 +691,7 @@ export class Game {
     private readonly forgeFx = new ForgeFx();
     private readonly garrisonFx = new GarrisonFx();
     private readonly strongholdFlags = new StrongholdFlags();
-    private readonly buildingPennants = new BuildingPennants();
-    /** birds, fireflies, chimney smoke… (null: scenery off) */
+    /** birds, butterflies, fireflies… (null: scenery off) */
     private mapLife: MapLife | null = null;
     private readonly strongholdCommanders: StrongholdCommanders;
     private readonly hordeMarkers: HordeMarkers;
@@ -3964,6 +3962,13 @@ export class Game {
         }
     }
 
+    private createMapLife(): void {
+        this.mapLife?.dispose();
+        this.mapLife = null;
+        const scenery = prefs().scenery;
+        if (scenery !== 'off') this.mapLife = new MapLife(this.scene, this.map.halfW, this.map.halfH, scenery === 'low');
+    }
+
     /**
      * Live-applies prefs from the settings menu: scenery rebuild, DPR cap,
      * and unit shadow casting. Re-warms GPU programs when graphics tiers change
@@ -4409,7 +4414,6 @@ export class Game {
         this.acidFx.dispose();
         this.hordeMarkers.dispose();
         this.strongholdFlags.dispose();
-        this.buildingPennants.dispose();
         this.mapLife?.dispose();
         this.strongholdCommanders.dispose();
         this.towerDebuffFx.dispose();
@@ -11400,13 +11404,6 @@ export class Game {
         this.garrisonFx.update(dt, forging, this.scene);
     }
 
-    private createMapLife(): void {
-        this.mapLife?.dispose();
-        this.mapLife = null;
-        const scenery = prefs().scenery;
-        if (scenery !== 'off') this.mapLife = new MapLife(this.scene, this.map.halfW, this.map.halfH, scenery === 'low');
-    }
-
     /** Player/enemy avatar flags on each living Stronghold rooftop. */
     private updateStrongholdFlags(): void {
         const keeps: Unit[] = [];
@@ -14358,7 +14355,6 @@ export class Game {
             this.reseatRiders();
         }
         this.updateStrongholdFlags();
-        this.buildingPennants.update(this.placement.allUnits(), this.scene);
         this.mapLife?.update(gameDt, this.placement.allUnits(), this.weather?.snapshot.atmosphere ?? null, this.renderer.domElement.height / (2 * Math.tan((this.rig.camera.fov * Math.PI) / 360)));
         this.updateHordeMarkers();
 

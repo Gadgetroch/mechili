@@ -3,15 +3,14 @@ import {
     Mesh, MeshLambertMaterial, NormalBlending, Points, ShaderMaterial, Vector3, type Scene,
 } from 'three';
 import { worldHeightAt } from './map';
-import { attackNodeWorld, getUnitPerches, getUnitRoofPeak } from './unitModels';
+import { attackNodeWorld, getUnitPerches } from './unitModels';
 import type { Unit } from './units';
 import type { Atmosphere } from './weather';
 import { windStrengthUniform, windTimeUniform } from './wind';
 
 /**
- * What lives on the map: birds on the keep's roof, bats round the tower at night, hawks and
- * butterflies, fireflies and falling leaves. Render-only. One draw for everything that flies, one
- * for the motes, one for the chimney smoke; flight runs in the shader.
+ * What lives on the map: birds on the keep's roof, hawks and butterflies, fireflies and falling
+ * leaves. Render-only. One draw for everything that flies, one for the motes; flight runs in the shader.
  */
 type When = 0 | 1 | 2; // always, by day, at night
 
@@ -33,7 +32,6 @@ interface Kind {
 
 const KINDS = {
     dove: { size: 2.4, colour: 0x9c9a94, beat: 17, glide: 0.35, when: 1, radius: [7, 13], height: [3, 8], speed: 8, erratic: 0.25 },
-    bat: { size: 1.5, colour: 0x17131a, beat: 24, glide: 0, when: 2, radius: [3.5, 8], height: [-1, 4], speed: 8, erratic: 0.9 },
     hawk: { size: 6.5, colour: 0x4a3420, beat: 5, glide: 0.9, when: 1, radius: [22, 40], height: [20, 28], speed: 10, erratic: 0.05 },
     butterfly: { size: 1.1, colour: 0xf0b030, beat: 19, glide: 0, when: 1, radius: [1.5, 4], height: [1, 2.6], speed: 2, erratic: 1 },
 } satisfies Record<string, Kind>;
@@ -44,12 +42,7 @@ const LEAF = 0xb0561a;
 
 const CAPACITY = 96;
 const DOVES = 6;
-const BATS = 5;
 const MOTES = 280;
-/** hearth smoke: puffs per chimney */
-const PUFFS = 14;
-const CHIMNEYS = 6;
-
 /** 1 once a noise has scared the birds off the roof (eased) */
 const alarmUniform = { value: 0 };
 const nightUniform = { value: 0 };
@@ -178,43 +171,9 @@ void main() {
     });
 }
 
-/** grey puffs rising from a chimney, bent by the wind; home: the chimney's top */
-function smokeMaterial(): ShaderMaterial {
-    return new ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: { uTime: windTimeUniform, uWind: windStrengthUniform, uNight: nightUniform, uScale: { value: 1 } },
-        vertexShader: /* glsl */ `
-attribute float seed;
-uniform float uTime, uWind, uScale;
-varying float vThick;
-void main() {
-    float age = fract( uTime * 0.11 + seed );
-    float bend = age * age * ( 2.5 + 5.0 * min( uWind, 2.0 ) );
-    vec3 at = position + vec3( bend + sin( uTime * 0.7 + seed * 40.0 ) * age * 0.7, age * 8.0, bend * 0.25 + cos( uTime * 0.5 + seed * 30.0 ) * age * 0.7 );
-    vThick = smoothstep( 0.0, 0.12, age ) * ( 1.0 - age ) * 0.6;
-    vec4 view = modelViewMatrix * vec4( at, 1.0 );
-    gl_Position = projectionMatrix * view;
-    gl_PointSize = clamp( ( 1.3 + age * 4.0 ) * uScale / -view.z, 1.0, 120.0 );
-}`,
-        fragmentShader: /* glsl */ `
-uniform float uNight;
-varying float vThick;
-void main() {
-    float d = length( gl_PointCoord - 0.5 ) * 2.0;
-    float a = ( 1.0 - smoothstep( 0.1, 1.0, d ) ) * vThick;
-    if ( a < 0.005 ) discard;
-    gl_FragColor = vec4( mix( vec3( 0.62, 0.61, 0.59 ), vec3( 0.24, 0.26, 0.31 ), uNight ), a );
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-}`,
-    });
-}
-
 export class MapLife {
     private readonly flyers = new Mesh(flyerGeometry(), flyerMaterial());
     private readonly motes: Points<BufferGeometry, ShaderMaterial> | null;
-    private readonly smoke: Points<BufferGeometry, ShaderMaterial>;
     private readonly wild: number;
     private roofs = '';
     private alarm = 0;
@@ -226,7 +185,6 @@ export class MapLife {
         scene.add(this.flyers);
         this.wild = this.placeWild(light);
         this.motes = light ? null : this.createMotes();
-        this.smoke = this.createSmoke();
     }
 
     /** a spot along the board's edge, from `from` to `to` units outside it (negative: on the board) */
@@ -281,19 +239,6 @@ export class MapLife {
         return points;
     }
 
-    private createSmoke(): Points<BufferGeometry, ShaderMaterial> {
-        const geometry = new BufferGeometry();
-        geometry.setAttribute('position', new Float32BufferAttribute(CHIMNEYS * PUFFS * 3, 3));
-        geometry.setAttribute('seed', new Float32BufferAttribute(Array.from({ length: CHIMNEYS * PUFFS }, (_, i) => (i % PUFFS) / PUFFS + Math.floor(i / PUFFS) * 0.37), 1));
-        geometry.setDrawRange(0, 0);
-        const points = new Points(geometry, smokeMaterial());
-        points.name = 'map-smoke';
-        points.frustumCulled = false;
-        points.renderOrder = 3;
-        this.scene.add(points);
-        return points;
-    }
-
     /** the first shot: the birds on the roofs are off, for the rest of the battle */
     startle(): void {
         this.alarm = 1;
@@ -310,38 +255,21 @@ export class MapLife {
         nightUniform.value += ((night ? 1 : 0) - nightUniform.value) * ease;
         this.settleOnRoofs(units);
         this.updateMotes(night, air, pixels, ease);
-        this.smoke.material.uniforms.uScale!.value = pixels;
     }
 
     /** the birds' homes follow the buildings; only worked out when one was built, moved or lost */
     private settleOnRoofs(units: readonly Unit[]): void {
-        const homes = units.filter((u) => !u.destroyed && u.team !== 'horde' && u.view.visible && /^(stronghold|research-center|command-tower)$/.test(u.type.modelId ?? u.type.id));
+        const homes = units.filter((u) => !u.destroyed && u.team !== 'horde' && u.view.visible && getUnitPerches(u.type.modelId ?? u.type.id).length > 0);
         const now = homes.map((u) => `${u.id}:${u.world.x}:${u.world.z}:${u.facing}`).join();
         if (now === this.roofs) return;
         this.roofs = now;
         let n = this.wild;
-        let chimneys = 0;
-        const puffs = this.smoke.geometry.getAttribute('position') as Float32BufferAttribute;
         for (const unit of homes) {
             const id = unit.type.modelId ?? unit.type.id;
             const at = (p: { x: number; y: number; z: number }) =>
                 attackNodeWorld(p, unit.world.x, worldHeightAt(unit.world.x, unit.world.z) + unit.memberBaseY(), unit.world.z, unit.facing, unit.visualMeshScale());
-            const peak = getUnitRoofPeak(id);
-            if (!peak) continue;
-            if (id === 'command-tower') {
-                // a house with someone in: its chimney smokes
-                if (chimneys >= CHIMNEYS) continue;
-                const top = at(peak);
-                for (let i = 0; i < PUFFS; i++) puffs.setXYZ(chimneys * PUFFS + i, top.x, top.y, top.z);
-                chimneys++;
-            } else if (id === 'research-center') {
-                for (let i = 0; i < BATS && n < CAPACITY; i++) this.put(n++, KINDS.bat, at(peak), 0);
-            } else {
-                for (const perch of getUnitPerches(id).slice(0, DOVES)) if (n < CAPACITY) this.put(n++, KINDS.dove, at(perch), 0.62);
-            }
+            for (const perch of getUnitPerches(id).slice(0, DOVES)) if (n < CAPACITY) this.put(n++, KINDS.dove, at(perch), 0.62);
         }
-        puffs.needsUpdate = true;
-        this.smoke.geometry.setDrawRange(0, chimneys * PUFFS);
         const geometry = this.flyers.geometry as InstancedBufferGeometry;
         geometry.instanceCount = n;
         for (const name of ['aHome', 'aPath', 'aLook', 'aTint']) geometry.attributes[name]!.needsUpdate = true;
@@ -363,7 +291,7 @@ export class MapLife {
     }
 
     dispose(): void {
-        for (const thing of [this.flyers, this.motes, this.smoke]) {
+        for (const thing of [this.flyers, this.motes]) {
             if (!thing) continue;
             thing.removeFromParent();
             thing.geometry.dispose();
