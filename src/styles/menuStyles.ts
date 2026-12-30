@@ -441,6 +441,31 @@ ${chatFloatStyles(u, pc, ec)}
     height: 26px;
 }
 .hl-waiting[hidden] { display: none; }
+/* correspondence matches waiting for this player's turn: left of the online button */
+.turns-waiting {
+    position: absolute;
+    left: calc(50% - 70px);
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-100%);
+    z-index: 30;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 3px;
+    ${WOOD_BUTTON}
+    color: ${u.brassLight};
+    font: inherit;
+    font-size: 13px;
+    font-weight: bold;
+    line-height: 1;
+    cursor: pointer;
+}
+.turns-waiting[hidden] { display: none; }
+.turns-waiting .line-icon, .turns-waiting svg { display: block; width: 16px; height: 16px; }
+.turns-waiting:hover, .turns-waiting:focus-visible { color: ${u.text}; border-color: ${u.text}; }
 .hl-waiting:hover { opacity: 1; color: ${u.brassLight}; border-color: ${u.brassLight}; }
 .hl-waiting.calling { color: ${u.brassLight}; animation: hl-waiting-glow 1.8s ease-in-out infinite; }
 .hl-waiting.calling.quiet { opacity: 0.4; animation: none; color: ${u.textMuted}; filter: saturate(0.4); }

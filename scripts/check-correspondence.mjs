@@ -107,7 +107,8 @@ const checks = {
         const alices = (more) => alice.ask('sync', { id, token: invite, ...more });
         assert.equal((await enter(alice, id, invite)).ok, true);
         assert.deepEqual((await bobs({ full: true })).settings, { a: [], b: {} });
-        assert.equal((await bobs({ from: 0, messages: [pick] })).myTurn, false);
+        const chosen = await bobs({ from: 0, messages: [pick] });
+        assert.deepEqual([chosen.myTurn, chosen.round], [true, 1], 'he goes on with round 1, whoever he will face');
         assert.deepEqual((await alices({})).theirs, []);
         assert.equal((await alices({ from: 0, messages: [pick] })).theirs.length, 1);
         assert.equal((await bobs({ from: 1, messages: [buy, finish(1)] })).count, 3);
@@ -127,10 +128,13 @@ const checks = {
         const bobs = (from, ...messages) => bob.ask('sync', { id, token, from, messages });
         const alices = (from, ...messages) => alice.ask('sync', { id, token: invite, from, messages });
         await enter(alice, id, invite);
-        await bobs(0, pick);
-        assert.equal((await bobs(1, buy)).error, 'bad-request', 'round 1 waits for both commanders');
+        assert.equal((await alices(0, buy)).error, 'bad-request', 'no round 1 without a commander');
         await alices(0, pick);
-        await alices(1, buy, finish(1));
+        const early = await alices(1, buy, finish(1));
+        assert.deepEqual([early.count, early.myTurn], [3, false], 'round 1 does not wait for the other commander');
+        assert.equal((await alices(3, { ...buy, round: 2 })).error, 'bad-request', 'round 2 does');
+        assert.deepEqual((await bob.ask('sync', { id, token })).theirs, [], 'and he sees neither before he has chosen');
+        await bobs(0, pick);
         for (const round of [99999, 2, 0, -1]) assert.equal((await bobs(1, finish(round))).error, 'bad-request', `a made-up end of round ${round}`);
         assert.equal((await bobs(1, finish(1), finish(2), finish(3))).error, 'bad-request', 'nor two rounds ahead');
         assert.equal((await bobs(1, { type: 'battleEnd', round: 1 })).error, 'bad-request', 'nor a battle that was not fought');
@@ -220,7 +224,7 @@ const checks = {
         await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
         const [told, ...more] = await bobs.received(1);
         assert.deepEqual([told, more], [{ match: id, title: 'Your turn', body: 'Round 2, Alice', link: `./?async=${id}.${token}` }, []]);
-        assert.deepEqual((await alices.received(1)).map((one) => one.body), ['Round 1, Bob'], 'nor is she told of her own turns');
+        assert.deepEqual((await alices.received(1)).map((one) => one.body), [], 'nor is she told of her own turns: round 1 was hers since she chose');
         assert.equal((await gone.received(1)).length, 1);
         await new Promise((done) => setTimeout(done, 100));
         const kept = readdirSync(join(box, 'alerts')).map((name) => readFileSync(join(box, 'alerts', name), 'utf8')).join();

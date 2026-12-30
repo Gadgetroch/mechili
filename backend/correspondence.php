@@ -437,8 +437,13 @@ function openRound(object $match): int {
     return min(array_map(endedRound(...), $match->log));
 }
 
+/** Round 1 is played right after choosing a commander, without waiting for the others' choice. */
+function playableAfter(int $open): int {
+    return max($open, 0);
+}
+
 function isTurnOf(object $match, int $seat): bool {
-    $open = openRound($match);
+    $open = playableAfter(openRound($match));
     foreach (writtenBy($match, $seat) as $own) if (endedRound($match->log[$own]) <= $open) return true;
     return false;
 }
@@ -483,7 +488,7 @@ function summary(object $match, int $seat): array {
         'seats' => $seats,
         'joined' => freeSeats($match) === [],
         'opponent' => $rivals ? implode(' & ', array_column($rivals, 'name')) : null,
-        'round' => $open + 1,
+        'round' => max($open, min(0, endedRound($match->log[$seat]))) + 1,
         'myTurn' => isTurnOf($match, $seat),
         'over' => isOver($match, $seat),
         'lost' => lostSide($match),
@@ -743,10 +748,10 @@ function isWellFormed(mixed $message): bool {
     return strlen((string) json_encode($message, JSON_STYLE)) <= MAX_MESSAGE;
 }
 
-/** A seat only ever plays the round after the last one all have finished: nobody gets ahead, or changes a round already seen. */
+/** A seat only ever plays the round after the last one all have finished (or round 1, see playableAfter): nobody gets further ahead, or changes a round already seen. */
 function isInTurn(object $message, int $mine, int $theirs): bool {
     return match ($message->type) {
-        'action', 'undo' => $mine <= $theirs && $message->round === $mine + 1,
+        'action', 'undo' => $mine <= playableAfter($theirs) && $message->round === $mine + 1,
         'battleEnd' => $message->round >= 1 && $message->round <= min($mine, $theirs),
         default => $message->round === 0,
     };

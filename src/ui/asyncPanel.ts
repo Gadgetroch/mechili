@@ -181,6 +181,19 @@ function addMatch(list: HTMLElement, m: ListedMatch): void {
     }));
 }
 
+/** A button that shows or hides what is under it. */
+function addFold(box: HTMLElement, label: string, icon: LineIcon, open = false): HTMLElement {
+    const rows = document.createElement('div');
+    rows.hidden = !open;
+    const fold = addButton(box, label, () => {
+        rows.hidden = !rows.hidden;
+        fold.setAttribute('aria-expanded', String(!rows.hidden));
+    }, '', false, icon);
+    fold.setAttribute('aria-expanded', String(open));
+    box.append(rows);
+    return rows;
+}
+
 /** My turn first, then the ones that wait for somebody; those that ended stay folded behind one button. */
 function addMatches(list: HTMLElement, ended: HTMLElement, matches: ListedMatch[]): void {
     const running = matches.filter((m) => !m.over);
@@ -194,15 +207,8 @@ function addMatches(list: HTMLElement, ended: HTMLElement, matches: ListedMatch[
     }
     const over = matches.filter((m) => m.over).slice(0, 5);
     if (over.length === 0) return;
-    const rows = document.createElement('div');
-    rows.hidden = true;
+    const rows = addFold(ended, `${t('menu:correspondence.ended')} (${over.length})`, 'ended');
     for (const m of over) addMatch(rows, m);
-    const fold = addButton(ended, `${t('menu:correspondence.ended')} (${over.length})`, () => {
-        rows.hidden = !rows.hidden;
-        fold.setAttribute('aria-expanded', String(!rows.hidden));
-    }, '', false, 'ended');
-    fold.setAttribute('aria-expanded', 'false');
-    ended.append(rows);
 }
 
 /** What others have opened with their own settings: a tap takes a free seat. */
@@ -253,22 +259,15 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
     const list = document.createElement('div');
     list.textContent = t('menu:correspondence.loading');
     box.append(list);
-    const start = addSection(box, t('menu:correspondence.newMatch'));
-    addButton(start, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true, 'globe');
-    addButton(start, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'), false, 'friends');
-    if (setUpMatch) {
-        addButton(start, t('menu:correspondence.setUp'), () => {
-            close();
-            setUpMatch?.();
-        }, t('menu:correspondence.setUpHint'), false, 'settings');
-    }
+    // with matches running, all that is not one of them stays folded
+    const making = document.createElement('div');
+    box.append(making);
     const others = document.createElement('div');
-    box.append(others);
+    addNewMatch(addSection(making, t('menu:correspondence.newMatch')), others, close);
     void addOpenMatches(others).catch((e: unknown) => console.warn('correspondence', e));
     const ended = document.createElement('div');
     box.append(ended);
-    const settings = Object.assign(document.createElement('div'), { className: 'async-apart' });
-    box.append(settings);
+    const settings = addFold(box, t('menu:settings'), 'settings');
     const alerts = document.createElement('div');
     settings.append(alerts);
     void addAlerts(alerts);
@@ -279,9 +278,26 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
         list.textContent = '';
         addMatches(list, ended, matches);
         if (matches.length === 0) addText(list, t('menu:correspondence.empty'));
+        if (matches.some((m) => !m.over)) {
+            const section = making.firstElementChild!;
+            section.firstElementChild!.remove();
+            addFold(making, t('menu:correspondence.newMatch'), 'swords').append(section);
+        }
     } catch (e) {
         list.textContent = reasonOf(e);
     }
+}
+
+function addNewMatch(start: HTMLElement, others: HTMLElement, close: () => void): void {
+    addButton(start, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true, 'globe');
+    addButton(start, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'), false, 'friends');
+    if (setUpMatch) {
+        addButton(start, t('menu:correspondence.setUp'), () => {
+            close();
+            setUpMatch?.();
+        }, t('menu:correspondence.setUpHint'), false, 'settings');
+    }
+    start.append(others);
 }
 
 async function inviteFriend(): Promise<void> {

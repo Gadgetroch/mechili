@@ -70,6 +70,7 @@ import {
 } from './game/net-steam';
 import { hall, type HallJoin, type HallMember, type HallRoom } from './game/hall';
 import { HallPanel } from './ui/hallPanel';
+import { turnsButton } from './ui/turnCount';
 
 /** set once the menu chrome is built (syncHall may run from a menu change before that) */
 let hallPanelRef: HallPanel | null = null;
@@ -2214,6 +2215,8 @@ hallPanelRef = hallPanel;
 // a single-player match's chat gets the ⚔ (open for matches) beside it too
 if (hall.available) setMatchChatExtra(null, () => hallPanel.createWaitingIcon());
 menuChromeEl.appendChild(hallPanel.el);
+turnsButton.addEventListener('click', () => void openAsyncPanel());
+menuChromeEl.appendChild(turnsButton);
 // on the wrapper, not the menu chrome: the notices also show over a single-player match
 wrapper.appendChild(hallPanel.toastsEl);
 /**

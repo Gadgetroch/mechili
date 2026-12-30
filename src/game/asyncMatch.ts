@@ -7,6 +7,7 @@
 import { Game } from './game';
 import type { Action, LoggedAction } from './actions';
 import type { CustomGameConfig, GuestSession, NetMessage } from './net';
+import { NO_COMMANDER_CARD_ID } from './cards';
 import { BUILD_ID, findBuild, leaveOldBuild } from './builds';
 import { contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
 import type { ChatItem } from './emotes';
@@ -237,10 +238,14 @@ export class AsyncSession implements GuestSession {
     private base!: Pick<CatchUp, 'version' | 'contentHash' | 'seed' | 'settings' | 'roster'>;
     private build = '';
     private summary!: MatchSummary;
+    /** seats that have not chosen a commander yet: the game has "none" in their place, so round 1 can be played at once */
+    private standIns: number[] = [];
     /** last round whose battle the game was told to start */
     private shownRound = -1;
     private ready = false;
     private game: Game | null = null;
+    /** gives up in the game as it is now: the question may still be open while the match is built anew */
+    private quitGame: () => void = () => {};
     private syncing = false;
     private failed = false;
     private closed = false;
@@ -351,10 +356,10 @@ export class AsyncSession implements GuestSession {
         return this.hasUnsentMoves || this.unsaid.length > 0;
     }
 
-    /** The server takes one round at a time: what comes after waits until it has this one of every seat. */
+    /** The server takes one round at a time (round 1 right after the commander): what comes after waits until it has this one of every seat. */
     private sendable(at: number, open: number): Stored[] {
         const waiting = this.logs[at]!.slice(this.acked[at]);
-        const end = waiting.findIndex((m) => (isMove(m) ? m.round > open + 1 : m.type === 'battleEnd' && m.round > open));
+        const end = waiting.findIndex((m) => (isMove(m) ? m.round > Math.max(open, 0) + 1 : m.type === 'battleEnd' && m.round > open));
         return end < 0 ? waiting : waiting.slice(0, end);
     }
 
@@ -488,6 +493,7 @@ export class AsyncSession implements GuestSession {
     catchUp(): CatchUp {
         const seen = lastRound(this.mine, (m) => m.type === 'battleEnd');
         const complete = this.completeRound();
+        this.standIns = [];
         this.shownRound = complete >= 1 && seen < complete ? complete - 1 : complete;
         this.ready = false;
         this.rebuildWanted = false;
@@ -504,7 +510,7 @@ export class AsyncSession implements GuestSession {
         return {
             type: 'matchCatchUp',
             ...structuredClone(this.base),
-            actions: this.logs.flatMap((log, at) => logOf(log.slice(0, this.shown[at]), at)).sort((x, y) => x.round - y.round),
+            actions: [...this.logs.flatMap((log, at) => logOf(log.slice(0, this.shown[at]), at)), ...this.takeStandIns().map((action) => ({ round: 0, t: 0, action }))].sort((x, y) => x.round - y.round),
             battleElapsed: null,
             phaseRemaining: WEEK_SECONDS,
             speedMultiplier: 1,
@@ -515,6 +521,19 @@ export class AsyncSession implements GuestSession {
     /** The last round every seat has finished, as far as this player may know. */
     private completeRound(): number {
         return Math.min(...this.logs.map((log) => lastRound(log, endsRound)));
+    }
+
+    /** Once this player has chosen: a commander "none" for each seat that has not. The real choice builds the game anew. */
+    private takeStandIns(): Action[] {
+        if (this.rewatching || lastRound(this.mine, endsRound) < 0) return [];
+        const missing = this.logs.flatMap((log, at) => (at !== this.seat && !this.aiSeats.includes(at) && !this.standIns.includes(at) && lastRound(log, endsRound) < 0 ? [at] : []));
+        this.standIns.push(...missing);
+        return missing.map((seat): Action => ({ kind: 'chooseCard', team: this.summary.seats[seat]!.side === 'a' ? 'player' : 'enemy', cardId: NO_COMMANDER_CARD_ID, seat }));
+    }
+
+    /** The last round that is settled for this player: the commander is, as soon as it is chosen. */
+    private settledRound(): number {
+        return Math.max(this.completeRound(), Math.min(0, lastRound(this.mine, endsRound)));
     }
 
     private rebuild(): void {
@@ -530,13 +549,22 @@ export class AsyncSession implements GuestSession {
             this.close();
             return;
         }
+        if (this.standIns.some((at) => lastRound(this.logs[at]!, endsRound) >= 0)) this.rebuildWanted = true;
         if (this.rebuildWanted && this.game?.['phase'] !== 'battle') {
             this.rebuild();
             return;
         }
         this.compareBattles();
-        const fresh = this.logs.flatMap((log, seat) => log.slice(this.shown[seat]).filter(isMove).map((m) => ({ m, seat })));
-        this.shown = this.logs.map((log) => log.length);
+        const standIns = this.takeStandIns();
+        // the game takes moves in order: an ally's round 1 would block the commanders that come after it
+        const isOpen = this.logs.every((log, at) => this.standIns.includes(at) || lastRound(log, endsRound) >= 0);
+        const upTo = this.logs.map((log, at) => {
+            const later = isOpen || at === this.seat || this.aiSeats.includes(at) ? -1 : log.findIndex((m) => isMove(m) && m.round > 0);
+            return later < 0 ? log.length : later;
+        });
+        for (const action of standIns) this.deliver({ type: 'action', round: 0, action, seq: (lastSeqSeen(this.game)[action.seat!] ?? 0) + 1 });
+        const fresh = this.logs.flatMap((log, seat) => log.slice(this.shown[seat], upTo[seat]).filter(isMove).map((m) => ({ m, seat })));
+        this.shown = upTo;
         // by round: the game takes them in order, and an ally may be a round ahead
         for (const { m, seat } of fresh.sort((x, y) => x.m.round - y.m.round)) {
             const seq = (lastSeqSeen(this.game)[seat] ?? 0) + 1;
@@ -646,10 +674,11 @@ export class AsyncSession implements GuestSession {
     onGame(game: Game): void {
         this.game = game;
         const quit = game.voluntaryQuit.bind(game);
+        this.quitGame = quit;
         game.voluntaryQuit = () => {
             if (this.rewatching) return this.backToMatch();
             if (!isOver(game)) {
-                askLeave(quit, () => location.assign(location.pathname), this.hasAlly);
+                askLeave(() => this.quitGame(), () => location.assign(location.pathname), this.hasAlly);
                 return;
             }
             history.replaceState(null, '', location.pathname);
@@ -689,16 +718,17 @@ export class AsyncSession implements GuestSession {
 
     private turnView(): TurnView {
         const complete = this.completeRound();
-        const sent = lastRound(this.mine, endsRound) > complete;
+        const settled = this.settledRound();
+        const sent = lastRound(this.mine, endsRound) > settled;
         const watched = lastRound(this.mine, (m) => m.type === 'battleEnd');
         const linesOf = (log: Stored[], round: number) => turnLines(log as Move[], round);
         const others = this.summary.seats.flatMap(({ name }, at) =>
             at === this.seat ? [] : [{ name: name ?? t('menu:correspondence.opponent'), lines: linesOf(this.logs[at]!, complete) }],
         );
         return {
-            round: complete + 1,
+            round: settled + 1,
             sent,
-            lines: linesOf(this.mine, complete + 1),
+            lines: linesOf(this.mine, settled + 1),
             last: complete >= 1 && watched >= complete ? { round: complete, mine: linesOf(this.mine, complete), others } : null,
             waited: this.waitedNames,
         };
@@ -751,8 +781,8 @@ export class AsyncSession implements GuestSession {
         if (this.mine.some((m) => m.type === 'over' || m.type === 'quit')) setBadge(null);
         else if (this.hasUnsentMoves && this.failed) setBadge(t('menu:correspondence.offline'), 'bad');
         else if (this.hasUnsentMoves) setBadge(t('menu:correspondence.sending'));
-        else if (lastRound(this.mine, endsRound) > this.completeRound()) {
-            const isThinking = this.aiSeats.some((at) => lastRound(this.logs[at]!, endsRound) <= this.completeRound());
+        else if (lastRound(this.mine, endsRound) > this.settledRound()) {
+            const isThinking = this.aiSeats.some((at) => lastRound(this.logs[at]!, endsRound) <= this.settledRound());
             if (isThinking) setBadge(t('menu:correspondence.aiPlays'));
             else setBadge(t('menu:correspondence.sent', { name: this.waitedNames }), 'good');
         } else setBadge(null);
