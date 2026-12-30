@@ -8,7 +8,7 @@
  * encoder (WebCodecs H.264 through mediabunny). However long a frame takes to
  * draw, the video plays back smooth. The camera is wherever the viewer left
  * it. Only the 3D world is filmed: the HUD is HTML on top and not part of the
- * canvas; no sound. Saved to the downloads.
+ * canvas; the sound is the battle's own, without music. Saved to the downloads.
  *
  * Two kinds ({@link FILM_SPECS}): the film (4K, 60 fps, Ultra graphics) and a
  * quick preview (320p, 10 fps, Minimal graphics: it only picks the part and the
@@ -24,7 +24,6 @@ import {
     Mp4OutputFormat,
     Output,
     QUALITY_HIGH,
-    QUALITY_MEDIUM,
     VideoSample,
     VideoSampleSource,
 } from 'mediabunny';
@@ -60,8 +59,9 @@ export interface FilmGame {
 
 /** a film is downloaded (`file`); a preview is handed back to be played on the spot (`video`) */
 export type FilmResult =
-    | { ok: true; file: string | null; video: Blob | null; seconds: number; sound: FilmSoundParts | null; shots: FilmShot[]; grid: PreviewGrid | null; took: number }
-    | { ok: false; reason: string };
+    | { ok: true; file: string | null; video: Blob | null; seconds: number; shots: FilmShot[]; grid: PreviewGrid | null; took: number }
+    /** `why`: the viewer stopped it, or the round has no battle to film (given up in its deployment) */
+    | { ok: false; reason: string; why?: 'cancelled' | 'no-battle' };
 
 /** a camera a preview was taken with: standing still, or its move (Game.filmCameraSamples) */
 export type FilmShot = RigState | readonly number[];
@@ -77,16 +77,15 @@ export interface PreviewGrid {
 }
 
 /** the cameras of a multi preview, as on the replay's keys 1–9, and where the viewer had the camera */
-const CAMERA_NAMES = ['Own side', 'Flank right', 'Flank left', 'Field', 'Auto', 'Near left', 'Near right', 'Far left', 'Far right', 'As left'];
-/** a camera's key: 1–9, then 0 */
-const cameraKey = (cam: number) => String((cam + 1) % 10);
+const CAMERA_NAMES = ['Own side', 'Flank right', 'Flank left', 'Field', 'Auto', 'Near left', 'Near right', 'Far left', 'Far right', 'As left', 'Komtur 1', 'Komtur 2'];
+/** a camera's key: 1–9, then 0, then K and L */
+const cameraKey = (cam: number) => '1234567890KL'[cam]!;
+/** how many of them a preview has: the Komtur's two only when his army was there */
+const camerasOf = (grid: PreviewGrid | null): number => (!grid ? 1 : grid.sense && grid.sense.views.length > 10 ? CAMERA_NAMES.length : 10);
 /** the one a multi preview opens on */
 const AUTO_CAMERA = 4;
 /** each camera's picture in a multi preview, lines — the one knob for its speed against its sharpness */
 const MULTI_HEIGHT = 320;
-
-/** a preview's soundtrack apart: the player mixes it live, as the SFX / Music buttons say */
-export type FilmSoundParts = { sfx: AudioBuffer; music: AudioBuffer };
 
 /** what the preview player was set to — it opens like that again after a film */
 export interface PreviewState {
@@ -94,11 +93,7 @@ export interface PreviewState {
     format: FilmFormat;
     /** the cameras by time, each stretch with its frames */
     cuts: FilmCut[];
-    mix: FilmSound;
 }
-
-/** what the film's first sound track (the one players play) holds; the sounds and the music also come as tracks of their own */
-export type FilmSound = { sfx: boolean; music: boolean };
 
 /** wide: the window's shape; short: 9:16 upright (YouTube Shorts) */
 export type FilmKind = 'film' | 'short' | '2k' | 'preview';
@@ -116,18 +111,17 @@ export const TWO_K_ASPECT = 16 / 9;
  * Each kind's size, rate and graphics. `aspect` null: the window's shape.
  * `fallbackHeight`: tried when the browser can't encode the full size.
  * `preset` null: the player's own graphics, no rebuild before the take.
- * `maxBitrate`: a cap the upload site sets. `oneSoundTrack`: only the mix, no
- * sounds / music tracks apart (an upload site may refuse several).
+ * `maxBitrate`: a cap the upload site sets.
  */
 export const FILM_SPECS: Record<
     FilmKind,
-    { height: number; fallbackHeight?: number; aspect: number | null; fps: number; preset: GraphicsPreset | null; maxBitrate?: number; oneSoundTrack?: boolean }
+    { height: number; fallbackHeight?: number; aspect: number | null; fps: number; preset: GraphicsPreset | null; maxBitrate?: number }
 > = {
     film: { height: 2160, aspect: null, fps: 60, preset: 'ultra' },
     short: { height: 3840, fallbackHeight: 1920, aspect: SHORT_ASPECT, fps: 60, preset: 'ultra' },
-    '2k': { height: 1080, aspect: TWO_K_ASPECT, fps: 60, preset: 'ultra', maxBitrate: 12_000_000, oneSoundTrack: true },
+    '2k': { height: 1080, aspect: TWO_K_ASPECT, fps: 60, preset: 'ultra', maxBitrate: 12_000_000 },
     // the preview only picks the part to film: few frames, no sound — quick
-    preview: { height: 320, aspect: null, fps: 10, preset: 'minimal', oneSoundTrack: true },
+    preview: { height: 320, aspect: null, fps: 10, preset: 'minimal' },
 };
 
 /** about 0.1 bits per pixel per frame — crisp for a busy battlefield (4K60: ~50 Mbit/s) */
@@ -212,6 +206,13 @@ function areaRect(area: ShortArea, viewAspect: number, aspect: number | null): {
     const x = Math.max(0, Math.min(1 - w, area.cx - w / 2));
     const y = Math.max(0, Math.min(1 - h, area.cy - h / 2));
     return { x, y, w, h };
+}
+
+/** the frame kept inside the view, its middle where it really is */
+function areaInView(area: ShortArea, viewAspect: number, format: FilmFormat): ShortArea {
+    const h = Math.max(MIN_SHORT_H, Math.min(1, area.h));
+    const r = areaRect({ ...area, h }, viewAspect, frameAspectOf(format));
+    return { cx: r.x + r.w / 2, cy: r.y + r.h / 2, h };
 }
 
 const FULL_AREA: ShortArea = { cx: 0.5, cy: 0.5, h: 1 };
@@ -351,8 +352,6 @@ export function showPreviewPlayer(
     video: Blob,
     round: number,
     seconds: number,
-    /** its sound apart (null: the file's own track, if any) */
-    sound: FilmSoundParts | null,
     onFilm: (state: PreviewState) => void,
     /** opened again after a film: as it was set then (null: as the last preview was set, filmMemory.ts) */
     state: PreviewState | null = null,
@@ -363,8 +362,8 @@ export function showPreviewPlayer(
 ): void {
     const url = URL.createObjectURL(video);
     const memory: PreviewKind = grid ? 'multi' : 'single';
-    const initial = state ?? loadPreviewState(memory, Math.max(MIN_RANGE, seconds), seconds - KEY_STEP, grid ? CAMERA_NAMES.length : 1);
-    // the game behind holds its sounds and music while the preview plays (its own mix plays)
+    const initial = state ?? loadPreviewState(memory, Math.max(MIN_RANGE, seconds), seconds - KEY_STEP, camerasOf(grid));
+    // the game behind holds its sounds and music while the preview plays
     audio.setQuiet(true);
     const overlay = document.createElement('div');
     overlay.className = 'mechili-film-preview';
@@ -377,7 +376,7 @@ export function showPreviewPlayer(
         `<div class="fp-frame"><div class="fp-stage"><video class="fp-video" autoplay playsinline></video>` +
         `<div class="fp-area" hidden><div class="fp-area-size" title="Drag: bigger / smaller"></div></div></div></div>` +
         (grid
-            ? `<div class="fp-cams">${CAMERA_NAMES.map(
+            ? `<div class="fp-cams">${CAMERA_NAMES.slice(0, camerasOf(grid)).map(
                   (name, i) => `<button type="button" data-cam="${i}" title="Cut to this camera here (key ${cameraKey(i)})"><canvas width="160" height="${Math.round(160 / grid.aspect)}"></canvas>${cameraKey(i)} ${name}</button>`,
               ).join('')}</div>`
             : '') +
@@ -389,10 +388,8 @@ export function showPreviewPlayer(
         `<button type="button" data-act="all">Whole battle</button>` +
         `<button type="button" data-act="key"></button>` +
         `<button type="button" data-act="reset" title="Every cut and marker goes">Reset</button>` +
-        (grid?.sense ? `<button type="button" data-act="auto" title="Cuts, cameras and frames set by the fighting — again: another version">✂ Auto cut</button>` : '') +
+        (grid?.sense ? `<button type="button" data-act="auto" title="Cuts, cameras and frames set by the fighting, over the part between the handles — again: another version">✂ Auto cut</button>` : '') +
         `<button type="button" data-act="undo" title="Back to before the last Auto cut or Reset" hidden>Undo</button>` +
-        `<button type="button" data-act="mix" data-part="sfx" class="fp-mix is-on" title="The battle's sounds in the film's sound (a film also has them as a track of their own) — the preview is silent">🔊 SFX</button>` +
-        `<button type="button" data-act="mix" data-part="music" class="fp-mix" title="The match's music in the film's sound (a film also has it as a track of its own) — the preview is silent">♪ Music</button>` +
         `<span class="fp-gap"></span>` +
         `<button type="button" data-act="close">Close</button>` +
         `<button type="button" class="primary" data-act="film"></button>` +
@@ -433,57 +430,6 @@ export function showPreviewPlayer(
             objectFit: 'fill',
         });
     }
-    const mix: FilmSound = initial ? { ...initial.mix } : { sfx: true, music: false };
-    overlay.querySelectorAll<HTMLButtonElement>('.fp-mix').forEach((b) => b.classList.toggle('is-on', mix[b.dataset.part as keyof FilmSound]));
-
-    // the sound: both parts played along with the video in a context of the player's own — heard
-    // whatever the game's mute or volumes, and the SFX / Music buttons switch them live
-    const listen = sound ? new AudioContext() : null;
-    const partGain = listen
-        ? { sfx: listen.createGain(), music: listen.createGain() }
-        : null;
-    if (listen && partGain) {
-        partGain.sfx.connect(listen.destination);
-        partGain.music.connect(listen.destination);
-        videoEl.muted = true;
-    }
-    const applyMix = () => {
-        if (!partGain) return;
-        partGain.sfx.gain.value = mix.sfx ? 1 : 0;
-        partGain.music.gain.value = mix.music ? 1 : 0;
-    };
-    applyMix();
-    let playing: AudioBufferSourceNode[] = [];
-    /** where the sound was started (context time) and from which video time */
-    let soundAt = { ctx: 0, video: 0 };
-    const stopSound = () => {
-        for (const src of playing) {
-            try {
-                src.stop();
-            } catch {
-                /* not started */
-            }
-            src.disconnect();
-        }
-        playing = [];
-    };
-    const startSound = () => {
-        stopSound();
-        if (!listen || !partGain || !sound || videoEl.paused) return;
-        void listen.resume();
-        const from = videoEl.currentTime;
-        for (const part of ['sfx', 'music'] as const) {
-            const src = listen.createBufferSource();
-            src.buffer = sound[part];
-            src.connect(partGain[part]);
-            src.start(0, Math.min(from, sound[part].duration));
-            playing.push(src);
-        }
-        soundAt = { ctx: listen.currentTime, video: from };
-    };
-    videoEl.addEventListener('playing', startSound);
-    videoEl.addEventListener('seeked', startSound);
-    videoEl.addEventListener('pause', stopSound);
     const videoAspect = () => (grid ? grid.aspect : videoEl.videoWidth > 0 ? videoEl.videoWidth / videoEl.videoHeight : 16 / 9);
     const keyBtn = overlay.querySelector<HTMLButtonElement>('[data-act="key"]')!;
     const snap = (t: number) => Math.round(Math.round(t / KEY_STEP) * KEY_STEP * 1000) / 1000;
@@ -501,11 +447,7 @@ export function showPreviewPlayer(
     const trackAt = (t: number): AreaTrack => cuts[cutIndexAt(cuts, t)]!.areas[format];
     const keyIndexAt = (t: number) => trackAt(t).keys.findIndex((k) => Math.abs(k.t - t) < KEY_STEP / 2);
     /** the frame kept inside the view, its middle where it really is */
-    const inView = (area: ShortArea, of: FilmFormat = format): ShortArea => {
-        const h = Math.max(MIN_SHORT_H, Math.min(1, area.h));
-        const r = areaRect({ ...area, h }, videoAspect(), frameAspectOf(of));
-        return { cx: r.x + r.w / 2, cy: r.y + r.h / 2, h };
-    };
+    const inView = (area: ShortArea, of: FilmFormat = format): ShortArea => areaInView(area, videoAspect(), of);
     /** the frame moved or sized at `t`: the marker there (a new one if there are others), or the standing frame */
     const setArea = (t: number, area: ShortArea, forceKey = false) => {
         const track = trackAt(t);
@@ -631,7 +573,7 @@ export function showPreviewPlayer(
         }
     };
     const pickCamera = (cam: number) => {
-        if (!grid || cam < 0 || cam >= CAMERA_NAMES.length) return;
+        if (!grid || cam < 0 || cam >= camerasOf(grid)) return;
         const t = snap(Math.min(lastFrame(), Math.floor(videoEl.currentTime / KEY_STEP + 0.05) * KEY_STEP));
         const i = cutIndexAt(cuts, t);
         const cut = cuts[i]!;
@@ -788,11 +730,6 @@ export function showPreviewPlayer(
         if (!videoEl.paused && (videoEl.currentTime >= range.to || videoEl.currentTime < range.from - 0.05)) {
             videoEl.currentTime = range.from;
         }
-        // the sound kept with the picture (a stall, a dropped frame): restarted where the video is
-        if (playing.length && listen && !videoEl.paused && !videoEl.seeking) {
-            const heard = soundAt.video + (listen.currentTime - soundAt.ctx);
-            if (Math.abs(heard - videoEl.currentTime) > 0.12) startSound();
-        }
         paint();
         raf = requestAnimationFrame(watch);
     };
@@ -840,10 +777,8 @@ export function showPreviewPlayer(
     // before an Auto cut or a Reset: how it was, for Undo
     const undo: string[] = [];
     const undoBtn = overlay.querySelector<HTMLButtonElement>('[data-act="undo"]')!;
-    /** the part Auto cut picked itself: pressed again it may pick another */
-    let autoPart: FilmRange | null = null;
     const remember = () => {
-        undo.push(JSON.stringify({ cuts, range, autoPart }));
+        undo.push(JSON.stringify({ cuts, range }));
         undoBtn.hidden = false;
     };
 
@@ -852,7 +787,7 @@ export function showPreviewPlayer(
     const save = () => {
         // a part up to the battle's end stays that in a longer one
         const part = { from: range.from, to: range.to >= total - 0.01 ? Number.MAX_SAFE_INTEGER : range.to };
-        const json = JSON.stringify({ range: part, format, cuts, mix } satisfies PreviewState);
+        const json = JSON.stringify({ range: part, format, cuts } satisfies PreviewState);
         if (json !== saved) savePreviewState(memory, (saved = json));
     };
     const saving = window.setInterval(save, 500);
@@ -869,8 +804,6 @@ export function showPreviewPlayer(
         window.removeEventListener('pointermove', onTimeMove);
         window.removeEventListener('pointerup', onTimeUp);
         videoEl.pause();
-        stopSound();
-        void listen?.close().catch(() => undefined);
         overlay.remove();
         URL.revokeObjectURL(url);
         audio.setQuiet(false);
@@ -880,6 +813,7 @@ export function showPreviewPlayer(
         e.stopPropagation();
         if (e.key === 'Escape') close();
         if (grid && e.code.startsWith('Digit') && !e.repeat) pickCamera((Number(e.code.slice(5)) + 9) % 10);
+        if (grid && (e.code === 'KeyK' || e.code === 'KeyL') && !e.repeat) pickCamera(e.code === 'KeyK' ? 10 : 11);
         if ((e.key === 'Delete' || e.key === 'Backspace') && !e.repeat) {
             e.preventDefault();
             if (videoEl.paused) removePicked();
@@ -914,12 +848,6 @@ export function showPreviewPlayer(
             if (videoEl.paused) void videoEl.play();
             else videoEl.pause();
         }
-        if (act === 'mix') {
-            const part = button!.dataset.part as keyof FilmSound;
-            mix[part] = !mix[part];
-            button!.classList.toggle('is-on', mix[part]);
-            applyMix();
-        }
         if (act === 'key') {
             const paused = videoEl.paused;
             videoEl.pause();
@@ -927,15 +855,11 @@ export function showPreviewPlayer(
             if (paused ? !removePicked() : keyIndexAt(t) < 0) setArea(t, areaAt(trackAt(t), t), true);
         }
         if (act === 'auto' && grid?.sense) {
-            // a part the viewer set stays; the whole battle, or one picked here before: the best part
-            const own = range.to - range.from < total - 0.02 && !(autoPart && autoPart.from === range.from && autoPart.to === range.to);
-            const made = autoCut(grid.sense, KEY_STEP, total, own ? { ...range } : null, inView, Math.random);
+            const made = autoCut(grid.sense, KEY_STEP, { ...range }, inView, Math.random);
             if (made) {
                 remember();
                 pickedCut = null;
-                cuts.splice(0, cuts.length, ...made.cuts);
-                Object.assign(range, made.range);
-                autoPart = own ? null : { ...made.range };
+                cuts.splice(0, cuts.length, ...made);
                 videoEl.currentTime = range.from + 0.01;
                 void videoEl.play();
             }
@@ -945,10 +869,9 @@ export function showPreviewPlayer(
             undoBtn.hidden = undo.length === 0;
             if (back) {
                 pickedCut = null;
-                const was = JSON.parse(back) as { cuts: FilmCut[]; range: FilmRange; autoPart: FilmRange | null };
+                const was = JSON.parse(back) as { cuts: FilmCut[]; range: FilmRange };
                 cuts.splice(0, cuts.length, ...was.cuts);
                 Object.assign(range, was.range);
-                autoPart = was.autoPart;
             }
         }
         if (act === 'reset') {
@@ -965,11 +888,21 @@ export function showPreviewPlayer(
         if (act === 'film') {
             const chosen = { ...range };
             close();
-            onFilm({ range: chosen, format, cuts, mix: { ...mix } });
+            onFilm({ range: chosen, format, cuts });
         }
     });
     parent.appendChild(overlay);
     paint();
+}
+
+/**
+ * A film without the preview player: the whole battle of a multi
+ * preview, with "Auto cut"'s cameras and frames. Null: there was no fight in it.
+ */
+export function autoFilmState(grid: PreviewGrid, seconds: number, format: FilmFormat): PreviewState | null {
+    const range = { from: 0, to: seconds };
+    const cuts = grid.sense ? autoCut(grid.sense, KEY_STEP, range, (area, of) => areaInView(area, grid.aspect, of), Math.random) : null;
+    return cuts && { range, cuts, format };
 }
 
 /** the progress line while filming, with a Cancel */
@@ -987,19 +920,6 @@ function progressOverlay(parent: HTMLElement): { set(text: string): void; cancel
     };
 }
 
-/** the sounds and the music summed as `mix` asks (left out: silent) */
-function mixOf(parts: { sfx: AudioBuffer; music: AudioBuffer }, mix: FilmSound): AudioBuffer {
-    const { length, sampleRate } = parts.sfx;
-    const out = new AudioBuffer({ length, numberOfChannels: 2, sampleRate });
-    for (let ch = 0; ch < 2; ch++) {
-        const o = out.getChannelData(ch);
-        const a = parts.sfx.getChannelData(ch);
-        const b = parts.music.getChannelData(ch);
-        for (let i = 0; i < length; i++) o[i] = (mix.sfx ? a[i]! : 0) + (mix.music ? b[i]! : 0);
-    }
-    return out;
-}
-
 /**
  * Films the battle of the round the replay stands at: its deployment
  * skipped, then the battle and its soul drain, frame by frame — into the
@@ -1015,8 +935,6 @@ export async function filmBattle(
     range: FilmRange | null = null,
     /** a film: its cameras by time, and the part of each one's view it holds, moving with its markers */
     cuts: readonly FilmCut[] | null = null,
-    /** what the mix (the first sound track) holds */
-    mix: FilmSound = { sfx: true, music: true },
     /** a preview from every replay camera at once */
     multi = false,
 ): Promise<FilmResult> {
@@ -1068,25 +986,10 @@ export async function filmBattle(
     };
     output.addVideoTrack(source, { frameRate: fps });
     // the battle's sound, rendered along with the frames (audio.ts filmAudio*); none where nothing encodes it.
-    // Track 1 is the mix players play; a film also carries the sounds and the music apart, for a video editor.
-    const soundCodec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48_000 });
-    const quality = kind === 'preview' ? QUALITY_MEDIUM : QUALITY_HIGH;
-    const track = (name: string, primary: boolean) => {
-        const src = new AudioBufferSource({ codec: soundCodec!, quality });
-        output.addAudioTrack(src, { name, disposition: { default: primary, primary } });
-        return src;
-    };
-    // the preview has no sound at all (it only picks the part): rendering the soundtrack slowed it down
-    const sound =
-        kind === 'preview'
-            ? null
-            : soundCodec
-              ? {
-                    mix: track('Mix', true),
-                    apart: spec.oneSoundTrack ? null : { sfx: track('Sounds', false), music: track('Music', false) },
-                }
-              : null;
-    let previewSound: FilmSoundParts | null = null;
+    // Its sounds only, no music. A preview is silent (it only picks the part): rendering a soundtrack slowed it down.
+    const soundCodec = kind === 'preview' ? null : await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48_000 });
+    const sound = soundCodec ? new AudioBufferSource({ codec: soundCodec, quality: QUALITY_HIGH }) : null;
+    if (sound) output.addAudioTrack(sound);
 
     const progress = progressOverlay(parent);
     // a freshly built game draws nothing until its warm-up is done — a film started before
@@ -1098,7 +1001,7 @@ export async function filmBattle(
     while (!game.filmState.ready && performance.now() < readyBy && !progress.cancelled()) await new Promise((r) => window.setTimeout(r, 50));
     if (!game.filmState.ready || progress.cancelled() || !game.beginFilm()) {
         progress.remove();
-        return { ok: false, reason: progress.cancelled() ? 'Cancelled.' : 'The replay was not ready to film.' };
+        return progress.cancelled() ? { ok: false, reason: 'Cancelled.', why: 'cancelled' } : { ok: false, reason: 'The replay was not ready to film.' };
     }
     let finished = false;
     const startedAt = performance.now();
@@ -1152,7 +1055,10 @@ export async function filmBattle(
         for (let lead = 0; lead < MAX_LEAD_SECONDS * fps && game.filmState.phase !== 'battle' && !game.filmState.matchOver; lead++) {
             game.filmFrame(dt);
         }
-        if (game.filmState.phase !== 'battle') throw new Error(`the battle of round ${round} did not start`);
+        if (game.filmState.phase !== 'battle') {
+            await output.cancel();
+            return { ok: false, reason: `the battle of round ${round} did not start`, why: 'no-battle' };
+        }
         // the battle's own bed is asked for now (the deployment had another): decoded before it is needed
         if (sound) await audio.filmAudioPrepare().catch(() => undefined);
         const filming = () => {
@@ -1191,7 +1097,7 @@ export async function filmBattle(
         if (frames === 0 && !progress.cancelled()) throw new Error('the chosen part lies after the battle ended');
         if (progress.cancelled()) {
             await output.cancel();
-            return { ok: false, reason: 'Cancelled.' };
+            return { ok: false, reason: 'Cancelled.', why: 'cancelled' };
         }
         if (endCard) {
             // the picture to fade from: the battle going on under the card, or how it ended
@@ -1215,14 +1121,9 @@ export async function filmBattle(
         if (sound) {
             progress.set('Adding the sound…');
             const parts = await audio.filmAudioFinish(frames * dt);
-            if (parts && endCard) for (const part of [parts.sfx, parts.music]) fadeOutUnderCard(part);
-            if (parts && kind === 'preview') previewSound = parts;
-            if (parts && sound.mix) {
-                await sound.mix.add(mixOf(parts, mix));
-                if (sound.apart) {
-                    await sound.apart.sfx.add(parts.sfx);
-                    await sound.apart.music.add(parts.music);
-                }
+            if (parts) {
+                if (endCard) fadeOutUnderCard(parts.sfx);
+                await sound.add(parts.sfx);
             }
         }
         progress.set('Writing the file…');
@@ -1230,11 +1131,11 @@ export async function filmBattle(
         finished = true;
         if (grid) grid.sense = game.filmSense;
         if (kind === 'preview') {
-            return { ok: true, file: null, video: new Blob([target.buffer!], { type: 'video/mp4' }), seconds: frames * dt, sound: previewSound, shots: every ? game.replayCameraShots : [game.filmCameraSamples], grid, took: (performance.now() - startedAt) / 1000 };
+            return { ok: true, file: null, video: new Blob([target.buffer!], { type: 'video/mp4' }), seconds: frames * dt, shots: every ? game.replayCameraShots : [game.filmCameraSamples], grid, took: (performance.now() - startedAt) / 1000 };
         }
         const file = filenameFor(round, kind);
         download(target.buffer!, file);
-        return { ok: true, file, video: null, seconds: frames * dt, sound: null, shots: [], grid: null, took: 0 };
+        return { ok: true, file, video: null, seconds: frames * dt, shots: [], grid: null, took: 0 };
     } catch (err) {
         if (!finished) await output.cancel().catch(() => undefined);
         return { ok: false, reason: err instanceof Error ? err.message : String(err) };

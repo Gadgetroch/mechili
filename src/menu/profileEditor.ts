@@ -23,6 +23,7 @@ export interface ProfileEditorDeps {
     /** a match is running or a connection is pending — the dialog stays shut */
     isMenuBusy: () => boolean;
     watchReplay: (id: string, side: 'a' | 'b') => Promise<void> | void;
+    filmReplay: (id: string, side: 'a' | 'b', format: 'short' | 'film') => Promise<void> | void;
     /** the unit loadout screen (its only route: this dialog) */
     openLoadout: () => void;
     /** name / picture / profile changed (the menu's player plate redraws) */
@@ -217,6 +218,7 @@ export function showNameEditor(): void {
                 showReplayList(deps.wrapper, {
                     playerName: getPlayerName(),
                     onWatch: (id, side) => void deps.watchReplay(id, side),
+                    onFilm: (id, side, format) => void deps.filmReplay(id, side, format),
                 });
             });
             return;

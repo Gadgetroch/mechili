@@ -2433,7 +2433,6 @@ html.m-site-pointing { cursor: pointer; }
     cursor: pointer;
 }
 .mechili-film-preview .fp-actions button.primary { color: ${u.brassLight}; }
-.mechili-film-preview .fp-actions button.fp-mix:not(.is-on) { opacity: 0.5; text-decoration: line-through; }
 .mechili-film-note {
     position: absolute;
     left: 50%;
@@ -3474,7 +3473,10 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
 .mechili-replays .rp-result.quit { color: #c88a38; }
 .mechili-replays .rp-names { font-size: 13px; overflow-wrap: anywhere; }
 .mechili-replays .rp-ai, .mechili-replays .rp-vs, .mechili-replays .rp-meta { color: ${u.textMuted}; font-size: 12px; }
-.mechili-replays .rp-watch { flex: none; white-space: nowrap; }
+.mechili-replays .rp-actions { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.mechili-replays .rp-films { display: flex; gap: 4px; }
+.mechili-replays .rp-watch { white-space: nowrap; }
+.mechili-replays .rp-films button { flex: 1; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
 .mechili-replays .rp-watch:disabled { opacity: 0.45; cursor: default; }
 /* leaves the dialog rather than committing it — full width, above the
    Cancel/Save pair, so it never reads as a third commit action */

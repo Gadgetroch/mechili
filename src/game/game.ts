@@ -42,7 +42,7 @@ import { trackGpuMemory } from '../engine/gpuMemory';
 import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
-import { BattleCamera, CornerCameras } from './battleCamera';
+import { BattleCamera, CampCameras, CornerCameras } from './battleCamera';
 import { newSense, type FilmSense } from './autoCut';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
 import { focusablesIn, GamepadCursor } from '../engine/gamepadCursor';
@@ -9303,6 +9303,7 @@ export class Game {
         this.filmDt = 0;
         this.filmCameraSamples = [];
         this.filmCornerSamples = [];
+        this.filmCampSamples = [];
         this.filmSense = newSense();
         this.filmLeftView = this.rig.getPose();
         return true;
@@ -9384,7 +9385,27 @@ export class Game {
             x += h * (p.x + 1) * 0.5;
             y += h * (1 - p.y) * 0.5;
         }
-        const view = (this.filmSense.views[index] ??= { heat: [], x: [], y: [] });
+        // the biggest unit in the picture: its height, as a share of the picture's
+        let biggest = 0;
+        const perMetre = 1 / (2 * Math.tan((camera.fov * Math.PI) / 360));
+        for (const a of this.sim?.actors ?? []) {
+            if (!a.alive || a.unit.type.structure) continue;
+            const height = a.unit.type.height ?? a.radius * 2;
+            p.set(a.rx, groundHeightAt(a.rx, a.rz) + a.altitude + height / 2, a.rz);
+            const distance = p.distanceTo(camera.position);
+            const share = (height * perMetre) / Math.max(1, distance);
+            if (share <= biggest) continue;
+            p.project(camera);
+            if (p.z <= 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) biggest = share;
+        }
+        const view = (this.filmSense.views[index] ??= { heat: [], x: [], y: [], biggest: [], climb: [] });
+        // a camera that came later (the Komtur's, with his army): nothing to see before
+        while (view.heat.length < this.filmSense.gain.length - 1) {
+            for (const list of [view.heat, view.biggest, view.climb]) list.push(0);
+            for (const list of [view.x, view.y]) list.push(0.5);
+        }
+        view.biggest.push(biggest);
+        view.climb.push(index >= 10 ? this.campCams.climbing(index - 10) : 0);
         view.heat.push(heat);
         view.x.push(heat > 0 ? x / heat : 0.5);
         view.y.push(heat > 0 ? y / heat : 0.5);
@@ -9518,14 +9539,14 @@ export class Game {
     /** where the viewer had the camera when the film was started */
     private filmLeftView: RigState | null = null;
 
-    /** a multi preview's views right now: the cameras in the order of their keys (null: the automatic one, which holds the rig), then the viewer's own */
+    /** a multi preview's views right now: the cameras in the order of their keys (null: the automatic one, which holds the rig), then the viewer's own, then the Komtur's two while he has an army */
     get replayCameraViews(): (RigState | null)[] {
-        return [...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key))), this.filmLeftView];
+        return [...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key))), this.filmLeftView, ...(this.campCams.present ? [this.campCams.pose(0), this.campCams.pose(1)] : [])];
     }
 
     /** the cameras a multi preview was taken with: a view that stood, or its move */
     get replayCameraShots(): (RigState | readonly number[])[] {
-        return this.replayCameraViews.map((view, i) => (i < 4 || i === 9 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
+        return this.replayCameraViews.map((view, i) => (i > 9 ? (this.filmCampSamples[i - 10] ?? view!) : i < 4 || i === 9 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
     }
 
     private replayCameraPose(key: number): RigState {
@@ -9565,6 +9586,9 @@ export class Game {
     private cornerShown: RigState | null = null;
     /** a multi preview: each corner's move, as {@link filmCameraSamples} */
     private filmCornerSamples: number[][] = [];
+    /** the Komtur's cameras, one per camp of his: a multi preview's only */
+    private readonly campCams = new CampCameras();
+    private filmCampSamples: number[][] = [];
 
     private resetCornerCams(): void {
         this.cornerCams.reset(this.rig.homeHeading, this.map.halfW, this.map.halfH);
@@ -9585,9 +9609,15 @@ export class Game {
         if (this.cornerCamsSim !== sim) {
             this.cornerCamsSim = sim;
             this.resetCornerCams();
+            this.campCams.reset();
         }
         this.cornerCams.update(dtSeconds, gameDt, sim.actors);
         if (this.filmMulti && !live) {
+            this.campCams.update(dtSeconds, sim.actors, this.rig.homeHeading);
+            for (let i = 0; this.campCams.present && i < CampCameras.count; i++) {
+                const p = this.campCams.pose(i);
+                (this.filmCampSamples[i] ??= []).push(sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
             for (let i = 0; i < CornerCameras.count; i++) {
                 const p = this.cornerCams.pose(i);
                 (this.filmCornerSamples[i] ??= []).push(sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);

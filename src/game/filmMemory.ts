@@ -1,6 +1,6 @@
 /**
  * What a replay's film tools remember in this browser, over reloads and for every replay alike:
- * how the preview was set (cuts, markers, part, format, mix), and the views kept on camera keys.
+ * how the preview was set (cuts, markers, part, format), and the views kept on camera keys.
  */
 import type { RigState } from '../engine/cameraRig';
 import type { PreviewState } from './replayFilm';
@@ -53,7 +53,7 @@ export function loadPreviewState(kind: PreviewKind, seconds: number, last: numbe
         const to = Math.min(state.range.to, seconds);
         const range = state.range.from >= 0 && to - state.range.from >= 0.5 ? { from: state.range.from, to } : { from: 0, to: seconds };
         const format = state.format === 'short' || state.format === '2k' ? state.format : 'film';
-        return { range, format, cuts, mix: { sfx: !!state.mix.sfx, music: !!state.mix.music } };
+        return { range, format, cuts };
     } catch {
         return null; // stored by another version
     }

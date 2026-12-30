@@ -49,9 +49,9 @@ const DEG = Math.PI / 180;
 /** the shots: how long (seconds, min…max), pitch (degrees), heading off the viewer's (± degrees) */
 const WIDE = { seconds: [3.5, 5], pitch: 68, heading: 0 } as const;
 const MEDIUM = { seconds: [6, 9], minSeconds: 3, pitch: [42, 58], heading: [8, 35] } as const;
-const CLOSE = { seconds: [4, 6], pitch: [28, 38], heading: [10, 45], zoom: [28, 38], orbitDegPerSec: 6 } as const;
+const CLOSE = { seconds: [4, 6], pitch: [34, 44], heading: [10, 45], zoom: [48, 62], orbitDegPerSec: 6 } as const;
 /** after a medium shot, the chance the next is a close one (when a unit is worth it) */
-const CLOSE_CHANCE = 0.5;
+const CLOSE_CHANCE = 0.2;
 /** seconds without a fight before the camera goes wide */
 const LULL_SECONDS = 2.5;
 /** the end: a side down to this share of its units (or MIN_UNITS_LEFT) — the camera stays wide */
@@ -83,16 +83,31 @@ const MANUAL_HOLD = 4;
 const MAX_HOT = 64;
 
 /**
- * The corner cameras: close and slanted, one from each corner of the board. The angle stands, the aim
+ * The corner cameras: slanted, near enough to see the fight and far enough to see how the armies stand, one from each corner of the board. The angle stands, the aim
  * follows the fight nearest to the corner. `headings`: off the viewer's — near left, near right, far left, far right.
  */
-const CORNER = { headings: [-45, 45, -135, 135], pitch: 22, zoom: [36, 64] } as const;
+const CORNER = { headings: [-45, 45, -135, 135], pitch: 30, zoom: [62, 105], room: 1.6 } as const;
 /** a corner takes the nearest fight with at least this share of the hottest one's heat (a skirmish does not count) */
 const CORNER_HEAT_SHARE = 0.2;
 /** a corner stays with its fight at least this long, unless it dies down (seconds) */
 const CORNER_HOLD = 6;
 /** …and leaves it for one this much nearer to the corner (metres) */
 const CORNER_NEARER = GROUP_RADIUS * 1.5;
+
+/**
+ * The Komtur's cameras: one per camp his army comes from, behind it and a little to the side (`side`,
+ * degrees), so the walls and towers it climbs are seen from the face it climbs. `march`: following the
+ * army; `climb`: nearer and lower, on the spiders going up.
+ */
+const CAMP = { side: 35, march: { pitch: 38, zoom: [75, 130] }, climb: { pitch: 24, zoom: 58 } } as const;
+/** round the spot it follows, metres: the army's units it frames, and the climbers that belong to one climb */
+const CAMP_REACH = 30;
+const CLIMB_REACH = 13;
+/** a climb worth turning to: this many spiders on their way up (one that stands on top counts CLIMB_TOP) */
+const CLIMB_MIN = 1.5;
+const CLIMB_TOP = 0.4;
+/** a climb is left when nobody has been on it for this long (seconds) */
+const CLIMB_HOLD = 1.5;
 
 interface Spring {
     value: number;
@@ -607,7 +622,7 @@ export class CornerCameras extends BattleHeat {
                 c.fight.z = group.z;
             } else group = this.unitsNear(actors, c.rest);
             if (!group) continue; // nobody left: it stays where it is
-            const zoom = clamp((group.radius + FRAME_MARGIN) * ZOOM_PER_METRE, CORNER.zoom[0], CORNER.zoom[1]) + this.airOver(actors, group.x, group.z, group.radius);
+            const zoom = clamp((group.radius + FRAME_MARGIN) * ZOOM_PER_METRE * CORNER.room, CORNER.zoom[0], CORNER.zoom[1]) + this.airOver(actors, group.x, group.z, group.radius);
             smoothDamp(c.x, group.x, PAN_SMOOTH, dt, PAN_MAX_SPEED);
             smoothDamp(c.z, group.z, PAN_SMOOTH, dt, PAN_MAX_SPEED);
             smoothDamp(c.zoom, zoom, ZOOM_SMOOTH, dt);
@@ -630,5 +645,140 @@ export class CornerCameras extends BattleHeat {
         const pack = units.filter((a) => (a.rx - rx) ** 2 + (a.rz - rz) ** 2 < (GROUP_RADIUS / 2) ** 2);
         const mean = (of: (a: Actor) => number) => pack.reduce((sum, a) => sum + of(a), 0) / pack.length;
         return { x: mean((a) => a.rx), z: mean((a) => a.rz), heat: 0, radius: GROUP_RADIUS / 2 };
+    }
+}
+
+interface Camp {
+    heading: number;
+    x: Spring;
+    z: Spring;
+    zoom: Spring;
+    pitch: Spring;
+    /** the spot it follows on the march */
+    at: { x: number; z: number };
+    /** the climb it is on, and for how long nobody has been climbing there */
+    climb: { x: number; z: number; empty: number } | null;
+    /** how much climbing is in its picture */
+    climbing: number;
+}
+
+const isHorde = (a: Actor) => a.alive && !a.unit.type.structure && (actorTeam(a) === 'horde' || !!a.unit.type.horde);
+const mean = (list: readonly Actor[]) => ({ x: list.reduce((s, a) => s + a.rx, 0) / list.length, z: list.reduce((s, a) => s + a.rz, 0) / list.length });
+const near = (a: Actor, p: { x: number; z: number }) => Math.hypot(a.rx - p.x, a.rz - p.z);
+
+/** the Komtur's two cameras (see {@link CAMP}); there are none until his army is on the field */
+export class CampCameras {
+    private camps: Camp[] = [];
+    /** which camp each of his units came from */
+    private readonly campOf = new Map<Actor, number>();
+
+    static readonly count = 2;
+
+    reset(): void {
+        this.camps = [];
+        this.campOf.clear();
+    }
+
+    get present(): boolean {
+        return this.camps.length > 0;
+    }
+
+    /** one frame; `dt`: real seconds (the glide) */
+    update(dt: number, actors: readonly Actor[], homeHeading: number): void {
+        if (dt <= 0) return;
+        const army = actors.filter(isHorde);
+        if (army.length > 0 && !this.present) this.muster(army, homeHeading);
+        if (!this.present) return;
+        for (const a of army) {
+            // hatched or raised on the way: with the army it stands next to
+            if (!this.campOf.has(a)) this.campOf.set(a, near(a, this.camps[0]!.at) <= near(a, this.camps[1]!.at) ? 0 : 1);
+        }
+        this.camps.forEach((c, i) => {
+            const own = army.filter((a) => this.campOf.get(a) === i);
+            // one army dead (or there was only one camp): it goes with the other
+            this.follow(c, own.length > 0 ? own : army, dt);
+        });
+    }
+
+    pose(camp: number): RigState {
+        const c = this.camps[camp]!;
+        return { x: c.x.value, z: c.z.value, zoom: c.zoom.value, heading: c.heading, pitch: c.pitch.value };
+    }
+
+    /** how much climbing the camera has in its picture (0: it is on the march, or still on its way there) */
+    climbing(camp: number): number {
+        return this.camps[camp]?.climbing ?? 0;
+    }
+
+    /** the army as it comes out of the woods, told apart by its two camps */
+    private muster(army: readonly Actor[], homeHeading: number): void {
+        const far = (from: { x: number; z: number }) => army.reduce((best, a) => (near(a, from) > near(best, from) ? a : best));
+        const a = far({ x: army[0]!.rx, z: army[0]!.rz });
+        const b = far({ x: a.rx, z: a.rz });
+        let spots = [{ x: a.rx, z: a.rz }, { x: b.rx, z: b.rz }];
+        for (let round = 0; round < 4; round++) {
+            for (const u of army) this.campOf.set(u, near(u, spots[0]!) <= near(u, spots[1]!) ? 0 : 1);
+            spots = spots.map((spot, i) => {
+                const own = army.filter((u) => this.campOf.get(u) === i);
+                return own.length > 0 ? mean(own) : spot;
+            });
+        }
+        this.camps = spots.map((at) => {
+            // it stands behind the army, on the viewer's side of its way
+            const behind = Math.hypot(at.x, at.z) > 15 ? Math.atan2(at.x, at.z) : homeHeading;
+            const toHome = Math.sin(homeHeading - behind) >= 0 ? 1 : -1;
+            const spring = (value: number): Spring => ({ value, velocity: 0 });
+            return {
+                heading: behind + toHome * CAMP.side * DEG,
+                x: spring(at.x),
+                z: spring(at.z),
+                zoom: spring(CAMP.march.zoom[1]),
+                pitch: spring(CAMP.march.pitch * DEG),
+                at: { ...at },
+                climb: null,
+                climbing: 0,
+            };
+        });
+    }
+
+    private follow(c: Camp, army: readonly Actor[], dt: number): void {
+        c.climbing = 0;
+        if (army.length === 0) return; // all dead: it stays where it is
+        // the march: the units round the spot it follows, which moves along with them
+        let pack = army.filter((a) => near(a, c.at) < CAMP_REACH);
+        if (pack.length === 0) {
+            const next = army.reduce((best, a) => (near(a, c.at) < near(best, c.at) ? a : best));
+            pack = army.filter((a) => near(a, { x: next.rx, z: next.rz }) < CAMP_REACH);
+        }
+        c.at = mean(pack);
+
+        // the climb: stay on it while someone is on the stone there, else the biggest one
+        const climbers = army.filter((a) => a.crawlY !== undefined);
+        const round = (p: { x: number; z: number }) => climbers.filter((a) => near(a, p) < CLIMB_REACH);
+        const weight = (list: readonly Actor[]) => list.reduce((s, a) => s + (a.crawlDir ? 1 : CLIMB_TOP), 0);
+        if (c.climb) {
+            const on = round(c.climb);
+            if (on.length > 0) Object.assign(c.climb, mean(on), { empty: 0 });
+            else if ((c.climb.empty += dt) > CLIMB_HOLD) c.climb = null;
+        }
+        if (!c.climb) {
+            let best = CLIMB_MIN;
+            for (const a of climbers) {
+                const on = round({ x: a.rx, z: a.rz });
+                const w = weight(on);
+                if (w < best) continue;
+                best = w;
+                c.climb = { ...mean(on), empty: 0 };
+            }
+        }
+
+        const aim = c.climb ?? c.at;
+        const spread = Math.sqrt(pack.reduce((s, a) => s + near(a, c.at) ** 2, 0) / pack.length) * 1.4;
+        const zoom = c.climb ? CAMP.climb.zoom : clamp((spread + FRAME_MARGIN) * ZOOM_PER_METRE * AUTO_ROOM, CAMP.march.zoom[0], CAMP.march.zoom[1]);
+        smoothDamp(c.x, aim.x, PAN_SMOOTH, dt, PAN_MAX_SPEED);
+        smoothDamp(c.z, aim.z, PAN_SMOOTH, dt, PAN_MAX_SPEED);
+        smoothDamp(c.zoom, zoom, ZOOM_SMOOTH, dt);
+        smoothDamp(c.pitch, (c.climb ? CAMP.climb.pitch : CAMP.march.pitch) * DEG, ANGLE_SMOOTH, dt);
+        if (c.climb && Math.hypot(c.x.value - c.climb.x, c.z.value - c.climb.z) < CLIMB_REACH) c.climbing = weight(round(c.climb));
     }
 }

@@ -15,6 +15,8 @@ export interface ReplayListOptions {
     /** the local player's name — "mine" shows the matches they reported */
     playerName: string;
     onWatch: (id: string, side: 'a' | 'b') => void;
+    /** filmed on its own into a video: an upright Short, or wide in 4K */
+    onFilm: (id: string, side: 'a' | 'b', format: 'short' | 'film') => void;
 }
 
 const PAGE = 30;
@@ -68,6 +70,10 @@ function rowHtml(r: ReplayListRecord): string {
     const watch = r.hasReplay
         ? `<button type="button" class="rp-watch" data-id="${escapeHtml(r.id)}" data-side="${r.side}" title="${escapeHtml(watchTitle)}">▶ ${t('menu:replaysWatch', { defaultValue: 'Watch' })}</button>`
         : `<button type="button" class="rp-watch" disabled title="${escapeHtml(t('menu:replaysNoLog', { defaultValue: 'Recorded without its moves' }))}">▶ ${t('menu:replaysWatch', { defaultValue: 'Watch' })}</button>`;
+    const film = (format: 'short' | 'film', label: string) =>
+        `<button type="button" class="rp-film" data-id="${escapeHtml(r.id)}" data-side="${r.side}" data-film="${format}">🎬 ${label}</button>`;
+    // where the browser can't encode video there is nothing to press
+    const films = r.hasReplay && typeof VideoEncoder !== 'undefined' ? `<div class="rp-films">${film('short', 'Short')}${film('film', '4K')}</div>` : '';
     const theirs = r.side === 'a' ? 'b' : 'a';
     return (
         `<div class="rp-row">` +
@@ -76,7 +82,7 @@ function rowHtml(r: ReplayListRecord): string {
         `<div class="rp-names">${sideNames(r, r.side)} <span class="rp-vs">vs</span> ${sideNames(r, theirs)}</div>` +
         `<div class="rp-meta">${escapeHtml(when)} · <span${other ? ` title="${escapeHtml(watchTitle)}"` : ''}>${escapeHtml(version)}</span></div>` +
         `</div>` +
-        watch +
+        `<div class="rp-actions">${watch}${films}</div>` +
         `</div>`
     );
 }
@@ -155,6 +161,9 @@ export function showReplayList(parent: HTMLElement, opts: ReplayListOptions): vo
         } else if (button.classList.contains('rp-watch') && button.dataset.id) {
             close();
             opts.onWatch(button.dataset.id, button.dataset.side === 'b' ? 'b' : 'a');
+        } else if (button.dataset.film && button.dataset.id) {
+            close();
+            opts.onFilm(button.dataset.id, button.dataset.side === 'b' ? 'b' : 'a', button.dataset.film === 'short' ? 'short' : 'film');
         } else if (button.dataset.scope) {
             scope = button.dataset.scope === 'all' ? 'all' : 'mine';
             overlay.querySelectorAll('.rp-scope').forEach((b) => b.classList.toggle('is-on', b === button));
