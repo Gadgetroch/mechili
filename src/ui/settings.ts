@@ -316,6 +316,11 @@ export function openSettings(parent: HTMLElement): void {
         `</section>` +
         `</div>` +
         `<div class="s-panel" data-panel="graphics" role="tabpanel" hidden>` +
+        // the resolution stands apart from the presets, above them: how many pixels a machine manages
+        // depends on its screen and window, not on how pretty the picture is
+        `<label class="s-row s-resolution"><span class="s-dpr-label"></span> <select class="s-dpr">` +
+        MAX_RESOLUTIONS.map((step) => `<option value="${step}"></option>`).join('') +
+        `</select></label>` +
         `<label class="s-row s-preset"><span class="s-preset-label"></span><span class="s-busy" role="status"></span> <select class="s-preset-select">` +
         GRAPHICS_PRESET_IDS.map((id) => `<option value="${id}"></option>`).join('') +
         // not a choice: it only reports that the options below match no preset
@@ -330,11 +335,6 @@ export function openSettings(parent: HTMLElement): void {
         `</div>` +
         `<section class="s-section s-group active" data-group="picture">` +
         `<div class="s-section-head"></div>` +
-        // the resolution stands apart from the presets: how many pixels a machine manages
-        // depends on its screen and window, not on how pretty the picture is
-        `<label class="s-row"><span class="s-dpr-label"></span> <select class="s-dpr">` +
-        MAX_RESOLUTIONS.map((step) => `<option value="${step}"></option>`).join('') +
-        `</select></label>` +
         `<label class="s-row"><input type="checkbox" class="s-aa" /> <span class="s-aa-text"></span> <span class="s-hint s-aa-hint"></span></label>` +
         `<label class="s-row"><span class="s-bloom-label"></span> <select class="s-bloom">` +
         `<option value="ultra"></option>` +

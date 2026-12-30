@@ -3656,7 +3656,10 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     color: ${u.cream};
     padding: 4px 6px;
 }
-/* the preset leads the graphics tab: a framed band over the groups it sets */
+/* not one of the preset's settings: a row of its own above it, its select in line with the preset's */
+.mechili-settings .s-resolution { flex-wrap: nowrap; padding: 0 11px; }
+.mechili-settings .s-resolution .s-dpr { min-width: 150px; }
+/* the preset: a framed band over the groups it sets */
 .mechili-settings .s-preset {
     flex-wrap: nowrap;
     padding: 8px 10px;
@@ -4093,7 +4096,7 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
         gap: 18px 32px;
         align-items: start;
     }
-    .mechili-settings :is(.s-preset, .s-group-tabs) { grid-column: 1 / -1; }
+    .mechili-settings :is(.s-resolution, .s-preset, .s-group-tabs) { grid-column: 1 / -1; }
 }
 /* Graphics: every group at once where they fit without scrolling, else the picked one. */
 @media (min-width: 720px) and (min-height: 620px) {
