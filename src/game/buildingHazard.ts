@@ -128,6 +128,11 @@ export function updateBuildingSplats(dt: number): readonly BuildingSplat[] {
     return splats;
 }
 
+/** the spots there are now (flagHarm.ts: what they do to a cloth beside them) */
+export function buildingSplats(): readonly BuildingSplat[] {
+    return splats;
+}
+
 export function clearBuildingSplats(): void {
     splats.length = 0;
     uCount.value = 0;
