@@ -59,10 +59,12 @@ export async function makeEndCard(width: number, height: number): Promise<EndCar
     const card = layer();
     card.g.font = `100px ${FONT}, serif`;
     const size = (100 * textW) / card.g.measureText(TEXT).width;
-    // the logo at the top, Steam at the bottom; upright a little further in: a Short's app covers its edges
+    // the logo at the top, Steam at the bottom; upright further in: YouTube's app lays its bar over a
+    // Short's top (to 0.12) and the channel, title and buttons over its bottom (from 0.75, a long title from 0.7);
+    // wide, a player's controls come up over the lowest part
     const upright = height > width;
-    const logoY = height * (upright ? 0.13 : 0.08);
-    const steamY = height * (upright ? 0.8 : 0.92) - steamH;
+    const logoY = height * (upright ? 0.15 : 0.08);
+    const steamY = height * (upright ? 0.64 : 0.8) - steamH;
     const textY = (logoY + logoH + steamY) / 2;
     {
         const { g } = card;
