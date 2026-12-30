@@ -77,11 +77,11 @@ export interface PreviewGrid {
 }
 
 /** the cameras of a multi preview, as on the replay's keys 1–9, and where the viewer had the camera */
-const CAMERA_NAMES = ['Own side', 'Flank right', 'Flank left', 'Field', 'Auto', 'Near left', 'Near right', 'Far left', 'Far right', 'As left', 'Komtur 1', 'Komtur 2'];
-/** a camera's key: 1–9, then 0, then K and L */
-const cameraKey = (cam: number) => '1234567890KL'[cam]!;
+const CAMERA_NAMES = ['Own side', 'Flank right', 'Flank left', 'Field', 'Auto', 'Near left', 'Near right', 'Far left', 'Far right', 'As left', 'Corner left', 'Corner right', 'Komtur 1', 'Komtur 2'];
+/** a camera's key: 1–9, then 0, then H, J, K and L */
+const cameraKey = (cam: number) => '1234567890HJKL'[cam]!;
 /** how many of them a preview has: the Komtur's two only when his army was there */
-const camerasOf = (grid: PreviewGrid | null): number => (!grid ? 1 : grid.sense && grid.sense.views.length > 10 ? CAMERA_NAMES.length : 10);
+const camerasOf = (grid: PreviewGrid | null): number => (!grid ? 1 : grid.sense && grid.sense.views.length > 12 ? CAMERA_NAMES.length : 12);
 /** the one a multi preview opens on */
 const AUTO_CAMERA = 4;
 /** each camera's picture in a multi preview, lines — the one knob for its speed against its sharpness */
@@ -813,7 +813,7 @@ export function showPreviewPlayer(
         e.stopPropagation();
         if (e.key === 'Escape') close();
         if (grid && e.code.startsWith('Digit') && !e.repeat) pickCamera((Number(e.code.slice(5)) + 9) % 10);
-        if (grid && (e.code === 'KeyK' || e.code === 'KeyL') && !e.repeat) pickCamera(e.code === 'KeyK' ? 10 : 11);
+        if (grid && ['KeyH', 'KeyJ', 'KeyK', 'KeyL'].includes(e.code) && !e.repeat) pickCamera(10 + ['KeyH', 'KeyJ', 'KeyK', 'KeyL'].indexOf(e.code));
         if ((e.key === 'Delete' || e.key === 'Backspace') && !e.repeat) {
             e.preventDefault();
             if (videoEl.paused) removePicked();
@@ -955,7 +955,7 @@ export async function filmBattle(
     };
     // every camera's picture in one video: always in step, and one file to encode
     const every = multi && kind === 'preview';
-    const grid: PreviewGrid | null = every ? { cols: 4, rows: Math.ceil(CAMERA_NAMES.length / 4), aspect: viewAspect } : null;
+    const grid: PreviewGrid | null = every ? { cols: 5, rows: Math.ceil(CAMERA_NAMES.length / 5), aspect: viewAspect } : null;
     const tile = sizeAt(every ? MULTI_HEIGHT : spec.height);
     const sheet = grid ? document.createElement('canvas') : null;
     const sheetCtx = sheet?.getContext('2d', { alpha: false }) ?? null;

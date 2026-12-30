@@ -8,7 +8,7 @@ import type { PreviewState } from './replayFilm';
 /** a preview from every camera and one from a single camera: a cut's camera means something else in each */
 export type PreviewKind = 'multi' | 'single';
 
-const PREVIEW = (kind: PreviewKind) => `mechili-film-preview-v1-${kind}`;
+const PREVIEW = (kind: PreviewKind) => `mechili-film-preview-v2-${kind}`;
 const VIEWS = 'mechili-film-views-v1';
 
 function read(key: string): unknown {

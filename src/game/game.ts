@@ -9405,7 +9405,7 @@ export class Game {
             for (const list of [view.x, view.y]) list.push(0.5);
         }
         view.biggest.push(biggest);
-        view.climb.push(index >= 10 ? this.campCams.climbing(index - 10) : 0);
+        view.climb.push(index > 11 ? this.campCams.climbing(index - 12) : 0);
         view.heat.push(heat);
         view.x.push(heat > 0 ? x / heat : 0.5);
         view.y.push(heat > 0 ? y / heat : 0.5);
@@ -9539,24 +9539,35 @@ export class Game {
     /** where the viewer had the camera when the film was started */
     private filmLeftView: RigState | null = null;
 
-    /** a multi preview's views right now: the cameras in the order of their keys (null: the automatic one, which holds the rig), then the viewer's own, then the Komtur's two while he has an army */
+    /** a multi preview's views right now: the cameras in the order of their keys (null: the automatic one, which holds the rig), then the viewer's own, the field from the own side's two corners, then the Komtur's two while he has an army */
     get replayCameraViews(): (RigState | null)[] {
-        return [...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key))), this.filmLeftView, ...(this.campCams.present ? [this.campCams.pose(0), this.campCams.pose(1)] : [])];
+        return [...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key))), this.filmLeftView, this.cornerView(-1), this.cornerView(1), ...(this.campCams.present ? [this.campCams.pose(0), this.campCams.pose(1)] : [])];
     }
 
     /** the cameras a multi preview was taken with: a view that stood, or its move */
     get replayCameraShots(): (RigState | readonly number[])[] {
-        return this.replayCameraViews.map((view, i) => (i > 9 ? (this.filmCampSamples[i - 10] ?? view!) : i < 4 || i === 9 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
+        return this.replayCameraViews.map((view, i) => (i > 11 ? (this.filmCampSamples[i - 12] ?? view!) : i < 4 || i > 8 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
+    }
+
+    /** the whole field from the own side's left corner (-1), or its right one (1) */
+    private cornerView(side: -1 | 1): RigState {
+        const { halfW, halfH } = this.map;
+        return { x: 0, z: 0, heading: this.rig.homeHeading + (side * Math.PI) / 4, pitch: (35 * Math.PI) / 180, zoom: Math.hypot(halfW, halfH) * 1.2 };
     }
 
     private replayCameraPose(key: number): RigState {
         const kept = this.replayCameras.kept.get(key);
         if (kept) return turnedView(kept, this.rig.homeHeading);
-        const { halfW, halfH } = this.map;
         if (key > 5) {
             if (!this.cornerCamsSet) this.resetCornerCams();
             return this.cornerCams.pose(key - 6);
         }
+        return this.fixedView(key);
+    }
+
+    /** the cameras 1–4 as they are, whatever was kept on their keys */
+    private fixedView(key: number): RigState {
+        const { halfW, halfH } = this.map;
         const deg = Math.PI / 180;
         // all stand outside the board, aimed at its middle
         const view = [
@@ -9566,7 +9577,7 @@ export class Game {
             { heading: Math.PI / 2, pitch: 12 * deg, zoom: halfW * 1.43 },
             { heading: -Math.PI / 2, pitch: 8 * deg, zoom: halfW * 1.35 },
             // 4: the whole board from above
-            { heading: 0, pitch: 75 * deg, zoom: Math.max(halfH, halfW * 0.6) * 3.2 },
+            { heading: 0, pitch: 75 * deg, zoom: Math.max(halfH, halfW * 0.6) * 2.25 },
         ][key - 1]!;
         return { ...view, heading: this.rig.homeHeading + view.heading, x: 0, z: 0 };
     }
