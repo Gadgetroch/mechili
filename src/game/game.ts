@@ -143,7 +143,7 @@ import { FireFx, fireGroundPatchesFine, fireUsesTongues } from './fireFx';
 import { clearWardDomes, createWardDomeMesh, updateWardDomes, wardDomeSpawnFromEvents } from './wardDomeFx';
 import { ForgeFx, forgeGlowMode } from './forgeFx';
 import { GarrisonFx } from './garrisonFx';
-import { hasFlagNode, StrongholdFlags } from './strongholdFlags';
+import { StrongholdFlags } from './strongholdFlags';
 import { StrongholdCommanders } from './strongholdCommander';
 import { HordeMarkers, type HordeMarkerSpot } from './hordeMarkers';
 import { compileFor, takePrewarmedRenderer } from './gpuWarmup';
@@ -11409,25 +11409,12 @@ export class Game {
         this.garrisonFx.update(dt, forging, this.scene);
     }
 
-    /** Player/enemy avatar flags on each living Stronghold rooftop. */
+    /** The players' flags on their buildings. */
     private updateStrongholdFlags(): void {
-        const keeps: Unit[] = [];
-        if (!this.hud.isUiHidden) {
-            for (const unit of this.placement.allUnits()) {
-                if (hasFlagNode(unit) && !unit.destroyed) keeps.push(unit);
-            }
-        }
         // Rooftop commander decoration is off for now — all five pads are
         // archer slots. Re-enable later when the commander returns as a unit.
         this.strongholdCommanders.sync([], () => null, false);
-        this.strongholdFlags.update(
-            this.time,
-            keeps,
-            this.seats,
-            this.scene,
-            !this.hud.isUiHidden,
-            this.weather?.wind,
-        );
+        this.strongholdFlags.update(this.time, this.placement.allUnits(), this.seats, this.scene);
     }
 
     /**
