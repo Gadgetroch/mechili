@@ -124,6 +124,8 @@
     "levelCost": "升級費用",
     "levelCostValue": "編隊費用的 {{pct}}",
     "levelCostNote": "升級是購買，絕不自動",
+    "unitLevel": "單位等級 {{level}}",
+    "unitLevelNote": "本場對局剩餘時間內，購買的單位以 {{level}} 級到場，價格提高 {{pct}}",
     "recruitAtLevel2": "以 2 級徵召",
     "recruitAtLevel2Note": "每回合一次開關 — 新兵帶著等級抵達",
     "sellTitle": "出售",

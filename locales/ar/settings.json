@@ -124,6 +124,8 @@
     "levelCost": "تكلفة المستوى",
     "levelCostValue": "{{pct}} من تكلفة الـ Pack",
     "levelCostNote": "الترقية شراء، وليست تلقائية أبدًا",
+    "unitLevel": "وحدات بالمستوى {{level}}",
+    "unitLevelNote": "حتى نهاية المباراة، تصل الوحدات التي تشتريها بالمستوى {{level}} وتكلف {{pct}} أكثر",
     "recruitAtLevel2": "تجنيد عند المستوى 2",
     "recruitAtLevel2Note": "مفتاح مرة واحدة لكل جولة — المجندون الجدد يصلون بمستوى مسبق",
     "sellTitle": "بيع",

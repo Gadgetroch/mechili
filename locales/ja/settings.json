@@ -124,6 +124,8 @@
     "levelCost": "レベルコスト",
     "levelCostValue": "パックコストの {{pct}}",
     "levelCostNote": "レベリングは購入であり、自動ではない",
+    "unitLevel": "ユニットレベル {{level}}",
+    "unitLevelNote": "この試合の残りの間、購入したユニットはレベル {{level}} で登場し、価格が {{pct}} 上がります",
     "recruitAtLevel2": "レベル 2 で募集",
     "recruitAtLevel2Note": "ラウンドに 1 回の切替 — 新規募集が事前レベリング済みで到着",
     "sellTitle": "売却",

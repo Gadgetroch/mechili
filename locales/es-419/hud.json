@@ -78,6 +78,8 @@
   "maxLevel": "Nivel máximo ({{n}})",
   "plusDeploy": "+1 Despliegue",
   "plusDeployDesc": "Solo se permite la compra de una unidad adicional en esta ronda.",
+  "unitLevel": "Unidades de nivel {{level}}",
+  "unitLevelDesc": "Durante el resto de la partida, las unidades que compres llegan al nivel {{level}} y cuestan un {{pct}} más.",
   "recruitL2": "Reclutar en el Nivel 2",
   "recruitL2Desc": "Las unidades que compres en esta ronda llegarán al nivel 2.",
   "rangeBoost": "Aumento de autonomía",

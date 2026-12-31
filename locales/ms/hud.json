@@ -78,6 +78,8 @@
   "maxLevel": "Tahap maksimum ({{n}})",
   "plusDeploy": "+1 Pelaksanaan",
   "plusDeployDesc": "Satu pembelian unit tambahan untuk pusingan ini sahaja.",
+  "unitLevel": "Unit tahap {{level}}",
+  "unitLevelDesc": "Sepanjang baki perlawanan, unit yang dibeli tiba pada tahap {{level}} dan harganya {{pct}} lebih mahal.",
   "recruitL2": "Rekrut di Tahap 2",
   "recruitL2Desc": "Unit yang anda beli pusingan ini akan tiba di tahap 2.",
   "rangeBoost": "Peningkatan Julat",

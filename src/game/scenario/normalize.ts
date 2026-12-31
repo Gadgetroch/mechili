@@ -228,6 +228,9 @@ export function normalizeScenario(raw: unknown, types: TypeRegistry): Normalized
             const n = bought[boost];
             if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > tiers)) error(`scene.upgrades.${side}.${boost}: ${n} is not a tier from 0 to ${tiers}`);
         }
+        const top = DEFAULT_SETTINGS.leveling.unitLevelCosts.length + 1;
+        const lv = bought.unitLevel;
+        if (lv !== undefined && (!Number.isInteger(lv) || lv < 1 || lv > top)) error(`scene.upgrades.${side}.unitLevel: ${lv} is not a level from 1 to ${top}`);
         const slots = DEFAULT_SETTINGS.runeWorks.slotCosts.length;
         if (bought.forge && bought.forge.length > slots) error(`scene.upgrades.${side}.forge: ${bought.forge.length} runes but the forge has ${slots} slots`);
         for (const id of bought.forge ?? []) {

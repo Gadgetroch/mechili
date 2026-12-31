@@ -78,6 +78,8 @@
   "maxLevel": "Maximaal niveau ({{n}})",
   "plusDeploy": "+1 Opstelling",
   "plusDeployDesc": "Slechts één extra exemplaar per ronde te koop.",
+  "unitLevel": "Eenheden niveau {{level}}",
+  "unitLevelDesc": "De rest van de wedstrijd komen gekochte eenheden aan op niveau {{level}} en kosten ze {{pct}} meer.",
   "recruitL2": "Werven op niveau 2",
   "recruitL2Desc": "De eenheden die je deze ronde koopt, komen aan op niveau 2.",
   "rangeBoost": "Actieradiusvergroting",

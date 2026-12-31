@@ -11,6 +11,10 @@
     "name": "攻擊強化",
     "description": "永久全軍傷害提升。第一層 +{{attackPct}}%；按順序購買層級（費用 {{costs}}）。"
   },
+  "unit_level": {
+    "name": "單位等級 2",
+    "description": "本場對局剩餘時間內，購買的單位以 {{level}} 級到場，價格提高 {{pct}}。"
+  },
   "hp_boost": {
     "name": "生命強化",
     "description": "永久全軍生命提升。第一層 +{{hpPct}}%；按順序購買層級（費用 {{costs}}）。"

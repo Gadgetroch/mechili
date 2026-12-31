@@ -124,6 +124,8 @@
     "levelCost": "Koszt poziomu",
     "levelCostValue": "{{pct}} kosztu Packu",
     "levelCostNote": "Ulepszanie to zakup, nigdy automatyczne.",
+    "unitLevel": "Jednostki poziomu {{level}}",
+    "unitLevelNote": "Do końca meczu kupowane jednostki przybywają na poziomie {{level}} i kosztują {{pct}} więcej",
     "recruitAtLevel2": "Rekrutuj na poziomie 2",
     "recruitAtLevel2Note": "zmiana raz na rundę — nowi rekruci przybywają z wcześniejszym poziomem",
     "sellTitle": "Sprzedać",

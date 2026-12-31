@@ -11,6 +11,10 @@
     "name": "Aanvalsboost",
     "description": "Permanente schadeboost voor het hele leger. Eerste niveau +{{attackPct}}%; koop niveaus in volgorde (kosten {{costs}})."
   },
+  "unit_level": {
+    "name": "Eenheden niveau 2",
+    "description": "De rest van de wedstrijd komen gekochte eenheden aan op niveau {{level}} en kosten ze {{pct}} meer."
+  },
   "hp_boost": {
     "name": "HP Boost",
     "description": "Permanente HP-boost voor het hele leger. Eerste niveau +{{hpPct}}%; koop niveaus in volgorde (kosten {{costs}})."

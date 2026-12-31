@@ -1008,6 +1008,8 @@ export class Game {
     private readonly watcherName: string | null;
     /** per-team recruit level for the running round (the once-per-round level-2 switch) */
     private readonly recruitLevel: number[]; // per seat
+    /** per seat: the level bought units arrive at for the rest of the match (1 = none bought; the Church's unit level) */
+    private readonly unitLevel: number[];
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
     /** per-SEAT: how many Rally Route charges bought this match (see rallyRouteBuyMax) */
@@ -2229,6 +2231,7 @@ export class Game {
             settings.startMoney,
         );
         this.recruitLevel = this.seats.map(() => 1);
+        this.unitLevel = this.seats.map(() => 1);
         this.creditUsed = this.seats.map(() => false);
         this.creditDebt = this.seats.map(() => false);
         this.starterPicked = this.seats.map(() => false);
@@ -3006,6 +3009,7 @@ export class Game {
             deploySettings: settings.deploy,
             boostSettings: settings.boosts,
             recruitLevel: this.recruitLevel,
+            unitLevel: this.unitLevel,
             sellState: this.sellState,
             rallyRouteBought: this.rallyRouteBought,
             forgeSpellOwned: this.forgeSpellOwned,
@@ -3133,6 +3137,7 @@ export class Game {
         this.hud.onTouchRotate = () => this.placement.rotateSelected();
         this.hud.onTouchPickUp = () => this.placement.pickUpSelected();
         this.hud.onUnlockPick = (typeId) => this.unlockUnit(typeId);
+        this.hud.baseCostOf = (type) => this.economy.costOf(type);
         this.hud.unlockCostOf = (typeId) =>
             unlockCostFor(typeId, this.starterCardOfSeat(this.humanSeat), this.types);
         this.hud.onBuyRune = (itemId) => this.buyRune(itemId);
@@ -3400,6 +3405,13 @@ export class Game {
             if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'armyBoosts') || unit.team !== 'player') return;
             if (this.tutorial?.blocksBuyBoost(boost)) return;
             this.dispatchPlayer({ kind: 'buyBoost', team: 'player', boost });
+        };
+        this.hud.onBuyUnitLevel = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'unitLevel') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyUnitLevel', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the higher level's price
+            }
         };
         this.hud.onBuySellAbility = () => {
             const unit = this.placement.selectedUnit;
@@ -4814,6 +4826,8 @@ export class Game {
                 this.runeWorks.levels[seat] = 1;
                 this.boostState.attack[seat] = bought.attackBoost ?? 0;
                 this.boostState.hp[seat] = bought.hpBoost ?? 0;
+                this.unitLevel[seat] = bought.unitLevel ?? 1;
+                this.recruitLevel[seat] = this.lastingUnitLevel(seat);
             },
             place: (seat, p) => this.placeFromScenario(seat, p),
         };
@@ -4837,6 +4851,7 @@ export class Game {
             ...(forge.join() !== fresh.picks.slice(0, fresh.slots).join() ? { forge } : {}),
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
+            ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
         };
     }
 
@@ -5292,9 +5307,9 @@ export class Game {
         // the horde stands on the board from deployment start — both players
         // see the wave and place against it (not while editing the board)
         if (this.editorMode !== 'author') this.spawnHordeWave();
-        // a commander's recruit level (Elite Prince: 2) is permanent and free of premium
+        // back to what lasts: the commander's recruit level (Elite Prince: 2), the Church's unit level
         for (let seat = 0; seat < this.seats.length; seat++) {
-            this.recruitLevel[seat] = this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1;
+            this.recruitLevel[seat] = this.lastingUnitLevel(seat);
         }
         this.sellState.used.fill(0);
         this.deployState.extra.fill(0);
@@ -5911,6 +5926,7 @@ export class Game {
         }
         if (
             stamped.kind === 'buyBoost' ||
+            stamped.kind === 'buyUnitLevel' ||
             stamped.kind === 'buyRune' ||
             stamped.kind === 'applyItem' ||
             stamped.kind === 'removeItem' ||
@@ -11711,6 +11727,11 @@ export class Game {
         if (!this.hydrating && !this.watching) this.broadcast({ type: 'speed', multiplier: 1 });
     }
 
+    /** the level a seat's buys arrive at every round: its commander's, or what it bought in the Church */
+    private lastingUnitLevel(seat: SeatId): number {
+        return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
+    }
+
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
@@ -15461,6 +15482,7 @@ export class Game {
                 creditUsed: s.creditUsed[seat] ?? false,
                 boostAttack: s.boostAttack[seat] ?? 0,
                 boostHp: s.boostHp[seat] ?? 0,
+                unitLevel: s.unitLevel[seat] ?? 1,
                 sellOwned: s.sellOwned[seat] ?? false,
                 rallyBought: s.rallyBought[seat] ?? 0,
                 movePackOwned: s.movePackOwned[seat] ?? false,
@@ -15474,6 +15496,7 @@ export class Game {
             creditUsed: this.creditUsed[seat]!,
             boostAttack: this.boostState.attack[seat]!,
             boostHp: this.boostState.hp[seat]!,
+            unitLevel: this.lastingUnitLevel(seat),
             sellOwned: this.sellState.owned[seat]!,
             rallyBought: this.rallyRouteBought[seat]!,
             movePackOwned: this.movePackOwned[seat]!,
@@ -15489,6 +15512,7 @@ export class Game {
             creditUsed: this.creditUsed.slice(),
             boostAttack: this.boostState.attack.slice(),
             boostHp: this.boostState.hp.slice(),
+            unitLevel: this.seats.map((_, seat) => this.lastingUnitLevel(seat)),
             sellOwned: this.sellState.owned.slice(),
             rallyBought: this.rallyRouteBought.slice(),
             movePackOwned: this.movePackOwned.slice(),

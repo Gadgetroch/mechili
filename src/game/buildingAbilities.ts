@@ -96,6 +96,19 @@ export function buildingAbilities(type: UnitType): BuildingAbility[] {
         );
     }
 
+    if (hasAbility(type, 'unitLevel')) {
+        out.push({
+            icon: 'ability-unit-level',
+            name: buildingAbilityName('unit_level', 'Unit level 2'),
+            cost: s.leveling.unitLevelCosts[0],
+            description: buildingAbilityDescription(
+                'unit_level',
+                'For the rest of the match, units you buy arrive at level 2 and cost 50% more.',
+                { level: 2, pct: `${Math.round(s.leveling.levelCostFactor * 100)}%` },
+            ),
+        });
+    }
+
     if (hasAbility(type, 'rallyRoute')) {
         out.push({
             icon: 'tactic-rally',

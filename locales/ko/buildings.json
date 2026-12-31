@@ -11,6 +11,10 @@
     "name": "공격 강화",
     "description": "영구적인 전군 공격력 강화. 첫 단계는 +{{attackPct}}%; 순서대로 구매합니다 (비용 {{costs}})."
   },
+  "unit_level": {
+    "name": "유닛 레벨 2",
+    "description": "남은 매치 동안 구매한 유닛이 레벨 {{level}}(으)로 도착하며 비용이 {{pct}} 더 듭니다."
+  },
   "hp_boost": {
     "name": "체력 강화",
     "description": "영구적인 전군 체력 강화. 첫 단계는 +{{hpPct}}%; 순서대로 구매합니다 (비용 {{costs}})."

@@ -78,6 +78,8 @@
   "maxLevel": "Maxnivå ({{n}})",
   "plusDeploy": "+1 Uppställning",
   "plusDeployDesc": "Köp endast en extra enhet denna omgång.",
+  "unitLevel": "Enheter på nivå {{level}}",
+  "unitLevelDesc": "Resten av matchen anländer köpta enheter på nivå {{level}} och kostar {{pct}} mer.",
   "recruitL2": "Rekrytera på nivå 2",
   "recruitL2Desc": "Enheter du köper den här rundan anländer till nivå 2.",
   "rangeBoost": "Räckviddsökning",

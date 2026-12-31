@@ -725,6 +725,10 @@
         },
         "hpBoost": {
           "type": "number"
+        },
+        "unitLevel": {
+          "type": "number",
+          "description": "the level its units are bought at (2 and up; omitted = 1)"
         }
       },
       "additionalProperties": false,

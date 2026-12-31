@@ -375,6 +375,8 @@ export interface LevelingSettings {
     levelCostFactor: number;
     /** price of the once-per-round "recruits arrive at level 2" switch */
     recruitLevel2Cost: number;
+    /** the Church's unit level, for the rest of the match: price of buying at level 2, 3, ... (also how far it goes) */
+    unitLevelCosts: number[];
 }
 
 export interface TowerSettings {
@@ -953,6 +955,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         maxLevel: 9,
         levelCostFactor: 0.5,
         recruitLevel2Cost: 100,
+        unitLevelCosts: [200, 400, 600],
     },
     hordePreset: DEFAULT_HORDE_PRESET_ID,
     roundCardPreset: DEFAULT_ROUND_CARD_PRESET_ID,
@@ -1539,6 +1542,15 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                         defaultValue: 'once-per-round switch — new recruits arrive pre-leveled',
                     }),
                 },
+                ...settings.leveling.unitLevelCosts.map((cost, i) => ({
+                    label: t('settings:sheet.unitLevel', { level: i + 2, defaultValue: `Unit level ${i + 2}` }),
+                    value: supply(cost),
+                    note: t('settings:sheet.unitLevelNote', {
+                        level: i + 2,
+                        pct: pct(settings.leveling.levelCostFactor * (i + 1)),
+                        defaultValue: `Church — for the rest of the match, units you buy arrive at level ${i + 2} and cost ${pct(settings.leveling.levelCostFactor * (i + 1))} more`,
+                    }),
+                })),
             ],
         },
         {

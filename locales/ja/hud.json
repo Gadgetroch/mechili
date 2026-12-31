@@ -78,6 +78,8 @@
   "maxLevel": "最大レベル（{{n}}）",
   "plusDeploy": "+1 配備",
   "plusDeployDesc": "このラウンドのみユニット購入が 1 回増える。",
+  "unitLevel": "ユニットレベル {{level}}",
+  "unitLevelDesc": "この試合の残りの間、購入したユニットはレベル {{level}} で登場し、価格が {{pct}} 上がります。",
   "recruitL2": "レベル 2 で募集",
   "recruitL2Desc": "このラウンド購入するユニットはレベル 2 で到着。",
   "rangeBoost": "射程ブースト",

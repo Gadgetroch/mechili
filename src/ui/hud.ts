@@ -363,6 +363,8 @@ export interface SelectionInfo {
     movePackAbility?: { cost: number; owned: boolean; affordable: boolean };
     /** permanent army-wide boost tracks (Research Center only); label shows the NEXT tier */
     boosts?: { id: 'attack' | 'hp'; label: string; cost: number; affordable: boolean; maxed: boolean }[];
+    /** the level units are bought at for the rest of the match (Church): the NEXT one to buy, `pct` dearer than level 1 */
+    unitLevel?: { level: number; pct: number; cost: number; affordable: boolean; maxed: boolean };
     /** gift supply to your ally (Stronghold only, team modes) */
     /** ally supply gift (Stronghold, duo+); shown whenever the building is selected */
     sendSupply?: { amount: number; affordable: boolean };
@@ -480,10 +482,13 @@ export class Hud {
      * so the picker never shows a price the dispatcher would reject.
      */
     unlockCostOf: (typeId: string) => number = (typeId) => this.types.unlockCost(typeId);
+    /** a unit's plain level 1 price, whatever level this seat buys at — what the unlock picker shows (set by Game) */
+    baseCostOf: (type: UnitType) => number = (type) => type.cost;
     onBuyDeploySlot: (() => void) | null = null;
     onBuyRoundRangeBoost: (() => void) | null = null;
     onBuyRoundSpeedBoost: (() => void) | null = null;
     onBuyCredit: (() => void) | null = null;
+    onBuyUnitLevel: (() => void) | null = null;
     onBuyBoost: ((boost: 'attack' | 'hp') => void) | null = null;
     /** team modes only: gift supply to your ally, delivered at the start of next round */
     onSendSupply: ((amount: number) => void) | null = null;
@@ -1347,6 +1352,7 @@ export class Hud {
             else if (button.dataset.runeslot) {
                 this.onSetRuneSlot?.(Number(button.dataset.runeslot), button.dataset.runenext ?? '');
             }
+            else if (button.dataset.unitlevel) this.onBuyUnitLevel?.();
             else if (button.dataset.boost) this.onBuyBoost?.(button.dataset.boost as 'attack' | 'hp');
             else if (button.dataset.tech) this.onBuyTech?.(button.dataset.tech);
         });
@@ -3624,7 +3630,7 @@ export class Hud {
                 name: unitName(type.id, type.name),
                 unlockCost,
                 baseUnlockCost: this.types.unlockCost(id),
-                deployCost: this.costOf(type),
+                deployCost: this.baseCostOf(type),
                 affordable: unlockCost <= this.shopBalance,
             };
         });
@@ -4073,6 +4079,17 @@ export class Hud {
                         : t('hud:boostHpDesc'),
                 cost: b.cost,
                 state: b.maxed ? 'owned' : b.affordable ? 'buy' : 'locked',
+            });
+        }
+        if (info.unitLevel) {
+            const ul = info.unitLevel;
+            tiles.push({
+                data: 'data-unitlevel="1"',
+                icon: 'ability-unit-level',
+                title: t('hud:unitLevel', { level: ul.level }),
+                desc: t('hud:unitLevelDesc', { level: ul.level, pct: `${ul.pct}%` }),
+                cost: ul.maxed ? undefined : ul.cost,
+                state: ul.maxed ? 'owned' : ul.affordable ? 'buy' : 'locked',
             });
         }
         if (info.deploySlot) {
@@ -6360,7 +6377,7 @@ export class Hud {
         if (d.forgespell) {
             uiFx.arcaneBurst(r);
             this.stopSpellHoverFx();
-        } else if (d.levelup || d.levelall || d.levelposted || d.towerupgrade || d.runeworksup || d.recruit) {
+        } else if (d.levelup || d.levelall || d.levelposted || d.towerupgrade || d.runeworksup || d.recruit || d.unitlevel) {
             // the runes rise out of the level box the moment it shows the new level (the game
             // answers a few frames later); a level that doesn't come (refused) has none
             const levelNow = () => this.panel.querySelector('.lvl-big .lvl-num')?.textContent ?? '';

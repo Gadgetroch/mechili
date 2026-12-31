@@ -78,6 +78,8 @@
   "maxLevel": "Maksymalny poziom ({{n}})",
   "plusDeploy": "+1 Rozmieszczenie",
   "plusDeployDesc": "Tylko w tej rundzie możesz kupić jedną dodatkową jednostkę.",
+  "unitLevel": "Jednostki poziomu {{level}}",
+  "unitLevelDesc": "Do końca meczu kupowane jednostki przybywają na poziomie {{level}} i kosztują {{pct}} więcej.",
   "recruitL2": "Rekrutuj na poziomie 2",
   "recruitL2Desc": "Jednostki zakupione w tej rundzie mają poziom 2.",
   "rangeBoost": "Zwiększenie zasięgu",

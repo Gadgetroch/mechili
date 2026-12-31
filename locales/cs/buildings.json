@@ -11,6 +11,10 @@
     "name": "Zvýšení útoku",
     "description": "Trvalé zvýšení poškození pro celou armádu. První úroveň +{{attackPct}}%; kupujte úrovně v pořadí (cena {{costs}})."
   },
+  "unit_level": {
+    "name": "Jednotky úrovně 2",
+    "description": "Po zbytek zápasu přicházejí koupené jednotky na úrovni {{level}} a stojí o {{pct}} více."
+  },
   "hp_boost": {
     "name": "Zvýšení HP",
     "description": "Trvalé zvýšení HP celé armády. První úroveň +{{hpPct}}%; kupujte úrovně v pořadí (cena {{costs}})."

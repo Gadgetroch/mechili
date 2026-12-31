@@ -89,6 +89,8 @@
   "maxLevel": "Max level ({{n}})",
   "plusDeploy": "+1 Deployment",
   "plusDeployDesc": "One extra unit purchase this round only.",
+  "unitLevel": "Unit level {{level}}",
+  "unitLevelDesc": "For the rest of the match, units you buy arrive at level {{level}} and cost {{pct}} more.",
   "recruitL2": "Recruit at Level 2",
   "recruitL2Desc": "Units you buy this round arrive at level 2.",
   "rangeBoost": "Range Boost",

@@ -154,7 +154,7 @@ export function tidyDraft(def: ScenarioDef): ScenarioDef {
     const inv = next.scene.inventory;
     if (inv && [inv.player, inv.enemy].every((s) => s.spells.length === 0 && s.runes.length === 0)) delete next.scene.inventory;
     const bought = next.scene.upgrades;
-    if (bought && [bought.player, bought.enemy].every((s) => !s.forge && !s.attackBoost && !s.hpBoost)) delete next.scene.upgrades;
+    if (bought && [bought.player, bought.enemy].every((s) => !s.forge && !s.attackBoost && !s.hpBoost && !s.unitLevel)) delete next.scene.upgrades;
     if (next.scene.placements) {
         next.scene.placements = next.scene.placements
             .map((p, i) => ({ p, i }))

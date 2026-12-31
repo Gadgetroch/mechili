@@ -11,6 +11,10 @@
     "name": "Hyökkäystehostus",
     "description": "Pysyvä armeijanlaajuinen vaurionlisäys. Ensimmäinen taso +{{attackPct}}%; osta tasot järjestyksessä (hinta {{costs}})."
   },
+  "unit_level": {
+    "name": "Yksiköiden taso 2",
+    "description": "Loppuottelun ajan ostetut yksiköt saapuvat tasolla {{level}} ja maksavat {{pct}} enemmän."
+  },
   "hp_boost": {
     "name": "HP-tehostus",
     "description": "Pysyvä armeijanlaajuinen HP:n lisäys. Ensimmäinen taso +{{hpPct}}%; osta tasot järjestyksessä (hinta {{costs}})."

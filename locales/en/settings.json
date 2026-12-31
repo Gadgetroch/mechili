@@ -131,6 +131,8 @@
     "levelCost": "Level cost",
     "levelCostValue": "{{pct}} of pack cost",
     "levelCostNote": "leveling is a purchase, never automatic",
+    "unitLevel": "Unit level {{level}}",
+    "unitLevelNote": "For the rest of the match, units you buy arrive at level {{level}} and cost {{pct}} more",
     "recruitAtLevel2": "Recruit at level 2",
     "recruitAtLevel2Note": "once-per-round switch — new recruits arrive pre-leveled",
     "sellTitle": "Sell",

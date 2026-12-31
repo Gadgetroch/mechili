@@ -371,6 +371,11 @@ export interface BuyBoostAction {
     team: Team;
     boost: 'attack' | 'hp';
 }
+/** Church: every unit bought from now on arrives one level higher (and pays for it), for the rest of the match */
+export interface BuyUnitLevelAction {
+    kind: 'buyUnitLevel';
+    team: Team;
+}
 /**
  * Gift supply to an ally seat (team modes only). Deducted from the sender
  * immediately (like any purchase); credited to the recipient at the START
@@ -541,6 +546,7 @@ type ActionVariant =
     | BuyRoundSpeedBoostAction
     | BuyCreditAction
     | BuyBoostAction
+    | BuyUnitLevelAction
     | BuyRuneSlotAction
     | SetRuneSlotAction
     | UpgradeRuneWorksAction
@@ -644,6 +650,8 @@ interface LogEntry extends LoggedAction {
     deployedRoundBefore?: number;
     /** applyItem / removeItem / forgeInsert: slot index on the pack or oven */
     itemSlot?: number;
+    /** buyUnitLevel: the levels before (for undo) */
+    levelsBefore?: { unit: number; recruit: number };
     /** setRuneSlot: what the slot made before */
     runeBefore?: string;
     /** forgeFill: oven slots written (for undo) */
@@ -707,6 +715,8 @@ export interface ActionContext {
     seats: SeatDef[];
     /** per-SEAT recruit level for the running round (reset to 1 each round) */
     recruitLevel: number[];
+    /** per-SEAT level bought units arrive at for the rest of the match (1 = none bought; see buyUnitLevel) */
+    unitLevel: number[];
     /** per-SEAT sell state (own Command Tower): `owned` is permanent, `used` resets each round */
     sellState: { owned: boolean[]; used: number[] };
     /** per-SEAT: rally-route charges bought this match (see rallyRouteBuyMax) */
@@ -1746,6 +1756,19 @@ export class ActionDispatcher {
                 state[seat]!++;
                 return true;
             }
+            case 'buyUnitLevel': {
+                // a commander's own level counts: the next one is bought, at that level's price
+                const own = this.ctx.types.commander(this.ctx.commander[seat] ?? '')?.effects?.recruitLevel ?? 1;
+                const next = Math.max(own, this.ctx.unitLevel[seat]!) + 1;
+                const cost = leveling.unitLevelCosts[next - 2];
+                if (cost === undefined) return false; // the last one is bought
+                if (!economy.spend(seat, cost)) return false;
+                entry.paid = cost;
+                entry.levelsBefore = { unit: this.ctx.unitLevel[seat]!, recruit: recruitLevel[seat]! };
+                this.ctx.unitLevel[seat] = next;
+                recruitLevel[seat] = Math.max(recruitLevel[seat]!, next);
+                return true;
+            }
             case 'sendSupply': {
                 // only to an ally seat, never yourself; the recipient is
                 // credited later (see game.ts startBuildPhase, which reads
@@ -2489,6 +2512,11 @@ export class ActionDispatcher {
             }
             case 'buyBoost':
                 this.ctx.boostState[action.boost][seat]!--;
+                economy.credit(seat, e.paid!);
+                break;
+            case 'buyUnitLevel':
+                this.ctx.unitLevel[seat] = e.levelsBefore!.unit;
+                this.ctx.recruitLevel[seat] = e.levelsBefore!.recruit;
                 economy.credit(seat, e.paid!);
                 break;
             case 'sendSupply':

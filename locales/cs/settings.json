@@ -124,6 +124,8 @@
     "levelCost": "Cena úrovně",
     "levelCostValue": "{{pct}} ceny balení",
     "levelCostNote": "Vylepšení je nákup, nikdy automatické.",
+    "unitLevel": "Jednotky úrovně {{level}}",
+    "unitLevelNote": "Po zbytek zápasu přicházejí koupené jednotky na úrovni {{level}} a stojí o {{pct}} více",
     "recruitAtLevel2": "Rekrut na 2. úrovni",
     "recruitAtLevel2Note": "přepínání jednou za kolo – noví rekruti přicházejí s předem nastavenou úrovní",
     "sellTitle": "Prodat",

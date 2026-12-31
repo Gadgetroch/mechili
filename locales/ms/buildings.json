@@ -11,6 +11,10 @@
     "name": "Penggalak Serangan",
     "description": "Peningkatan kerosakan kekal seluruh tentera. Peringkat pertama +{{attackPct}}%; beli peringkat mengikut susunan (kos {{costs}})."
   },
+  "unit_level": {
+    "name": "Unit tahap 2",
+    "description": "Sepanjang baki perlawanan, unit yang dibeli tiba pada tahap {{level}} dan harganya {{pct}} lebih mahal."
+  },
   "hp_boost": {
     "name": "Penggalak HP",
     "description": "Peningkatan HP kekal seluruh tentera. Peringkat pertama +{{hpPct}}%; beli peringkat mengikut susunan (kos {{costs}})."

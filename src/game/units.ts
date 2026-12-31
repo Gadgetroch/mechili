@@ -493,6 +493,7 @@ export type BuildingAbilityId =
     | 'credit'
     // permanent tracks (normally the Command Tower)
     | 'armyBoosts'
+    | 'unitLevel'
     | 'selling'
     | 'rallyRoute'
     | 'movePack'

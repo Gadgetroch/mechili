@@ -78,6 +78,8 @@
   "maxLevel": "Maksimum seviye ({{n}})",
   "plusDeploy": "+1 Dağıtım",
   "plusDeployDesc": "Bu turda yalnızca bir adet ek satın alma hakkı bulunmaktadır.",
+  "unitLevel": "Birlik seviyesi {{level}}",
+  "unitLevelDesc": "Maçın geri kalanında satın aldığın birlikler {{level}}. seviyede gelir; fiyat artışı: {{pct}}.",
   "recruitL2": "2. Seviyede Personel Alımı",
   "recruitL2Desc": "Bu turda satın aldığınız birimler 2. seviyeye ulaşır.",
   "rangeBoost": "Menzil Artışı",

@@ -11,6 +11,10 @@
     "name": "Peningkatan Serangan",
     "description": "Peningkatan kerusakan permanen untuk seluruh pasukan. Tingkat pertama +{{attackPct}}%; beli tingkatan secara berurutan (biayanya {{costs}})."
   },
+  "unit_level": {
+    "name": "Unit level 2",
+    "description": "Selama sisa pertandingan, unit yang dibeli tiba di level {{level}} dan harganya {{pct}} lebih mahal."
+  },
   "hp_boost": {
     "name": "Peningkatan HP",
     "description": "Peningkatan HP permanen untuk seluruh pasukan. Tingkat pertama +{{hpPct}}%; beli tingkatan secara berurutan (biayanya {{costs}})."

@@ -124,6 +124,8 @@
     "levelCost": "Biaya level",
     "levelCostValue": "{{pct}} dari biaya Pack",
     "levelCostNote": "Naik level adalah pembelian, tidak pernah otomatis.",
+    "unitLevel": "Unit level {{level}}",
+    "unitLevelNote": "Selama sisa pertandingan, unit yang dibeli tiba di level {{level}} dan harganya {{pct}} lebih mahal",
     "recruitAtLevel2": "Rekrut di level 2",
     "recruitAtLevel2Note": "pergantian sekali per putaran — rekrutan baru tiba dengan level yang sudah ditentukan",
     "sellTitle": "Menjual",

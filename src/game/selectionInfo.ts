@@ -36,6 +36,7 @@ export interface BuildingIntelSnapshot {
     creditUsed: boolean[];
     boostAttack: number[];
     boostHp: number[];
+    unitLevel: number[];
     sellOwned: boolean[];
     rallyBought: number[];
     movePackOwned: boolean[];
@@ -60,6 +61,8 @@ export interface BuildingIntelSeat {
     creditUsed: boolean;
     boostAttack: number;
     boostHp: number;
+    /** the level its buys arrive at for the rest of the match (the commander's included) */
+    unitLevel: number;
     sellOwned: boolean;
     rallyBought: number;
     movePackOwned: boolean;
@@ -492,10 +495,10 @@ export class SelectionInfoBuilder {
         u: Unit,
     ): Pick<
         SelectionInfo,
-        'boosts' | 'sellAbility' | 'rallyRouteAbility' | 'movePackAbility' | 'forgeSpells'
+        'boosts' | 'unitLevel' | 'sellAbility' | 'rallyRouteAbility' | 'movePackAbility' | 'forgeSpells'
     > {
         const has = (a: BuildingAbilityId) => hasAbility(u.type, a);
-        if (!(['armyBoosts', 'selling', 'rallyRoute', 'movePack', 'vanguardSpells'] as const).some(has)) return {};
+        if (!(['armyBoosts', 'unitLevel', 'selling', 'rallyRoute', 'movePack', 'vanguardSpells'] as const).some(has)) return {};
         const seat = this.panelSeatOf(u);
         const canBuy = seat === this.host.humanSeat && this.host.playerCanAct;
         const bal = this.host.economy.balance(seat);
@@ -532,7 +535,17 @@ export class SelectionInfoBuilder {
         if (this.host.tutorial?.allowedGarrisonOffers()) {
             return {};
         }
+        const { unitLevelCosts, levelCostFactor } = this.host.settings.leveling;
+        const levelCost = unitLevelCosts[intel.unitLevel - 1];
+        const level = levelCost === undefined ? intel.unitLevel : intel.unitLevel + 1;
         const all = {
+            unitLevel: {
+                level,
+                pct: Math.round(levelCostFactor * (level - 1) * 100),
+                cost: levelCost ?? 0,
+                affordable: canBuy && levelCost !== undefined && bal >= levelCost,
+                maxed: levelCost === undefined,
+            },
             sellAbility: {
                 cost: this.host.settings.sell.abilityCost,
                 owned: intel.sellOwned,
@@ -578,6 +591,7 @@ export class SelectionInfoBuilder {
             : undefined;
         return {
             boosts: has('armyBoosts') ? boosts : undefined,
+            unitLevel: has('unitLevel') ? all.unitLevel : undefined,
             sellAbility: has('selling') ? all.sellAbility : undefined,
             rallyRouteAbility: has('rallyRoute') ? all.rallyRouteAbility : undefined,
             movePackAbility: has('movePack') ? all.movePackAbility : undefined,

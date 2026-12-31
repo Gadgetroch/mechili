@@ -11,6 +11,10 @@
     "name": "攻击强化",
     "description": "永久全军伤害提升。第一层 +{{attackPct}}%；按顺序购买层级（费用 {{costs}}）。"
   },
+  "unit_level": {
+    "name": "单位等级 2",
+    "description": "本场对局剩余时间内，购买的单位以 {{level}} 级到场，价格提高 {{pct}}。"
+  },
   "hp_boost": {
     "name": "生命强化",
     "description": "永久全军生命提升。第一层 +{{hpPct}}%；按顺序购买层级（费用 {{costs}}）。"

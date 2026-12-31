@@ -124,6 +124,8 @@
     "levelCost": "Niveauomkostning",
     "levelCostValue": "{{pct}} af pakkeprisen",
     "levelCostNote": "Opgradering er et køb, aldrig automatisk.",
+    "unitLevel": "Enheder på niveau {{level}}",
+    "unitLevelNote": "Resten af kampen ankommer købte enheder på niveau {{level}} og koster {{pct}} mere",
     "recruitAtLevel2": "Rekrutter på niveau 2",
     "recruitAtLevel2Note": "Skift én gang pr. runde — nye rekrutter ankommer på forhåndsniveau",
     "sellTitle": "Sælge",

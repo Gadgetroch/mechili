@@ -11,6 +11,10 @@
     "name": "Tăng sức tấn công",
     "description": "Tăng sát thương vĩnh viễn cho toàn bộ quân đội. Cấp độ đầu tiên +{{attackPct}}%; mua các cấp độ tiếp theo theo thứ tự (giá {{costs}})."
   },
+  "unit_level": {
+    "name": "Đơn vị cấp 2",
+    "description": "Trong phần còn lại của trận đấu, đơn vị bạn mua sẽ đến ở cấp {{level}} và đắt hơn {{pct}}."
+  },
   "hp_boost": {
     "name": "Tăng công suất HP",
     "description": "Tăng HP vĩnh viễn cho toàn quân. Cấp độ đầu tiên +{{hpPct}}%; mua các cấp độ tiếp theo theo thứ tự (giá {{costs}})."

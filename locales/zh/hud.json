@@ -78,6 +78,8 @@
   "maxLevel": "已满级（{{n}}）",
   "plusDeploy": "+1 部署",
   "plusDeployDesc": "本回合额外购买一个单位。",
+  "unitLevel": "单位等级 {{level}}",
+  "unitLevelDesc": "本场对局剩余时间内，购买的单位以 {{level}} 级到场，价格提高 {{pct}}。",
   "recruitL2": "以 2 级招募",
   "recruitL2Desc": "本回合购买的单位以 2 级入场。",
   "rangeBoost": "射程强化",

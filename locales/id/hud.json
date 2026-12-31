@@ -78,6 +78,8 @@
   "maxLevel": "Level maksimum ({{n}})",
   "plusDeploy": "+1 Penyebaran",
   "plusDeployDesc": "Hanya satu pembelian unit tambahan pada putaran ini saja.",
+  "unitLevel": "Unit level {{level}}",
+  "unitLevelDesc": "Selama sisa pertandingan, unit yang dibeli tiba di level {{level}} dan harganya {{pct}} lebih mahal.",
   "recruitL2": "Rekrut di Level 2",
   "recruitL2Desc": "Unit yang Anda beli di ronde ini tiba di level 2.",
   "rangeBoost": "Peningkatan Jangkauan",

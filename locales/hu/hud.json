@@ -78,6 +78,8 @@
   "maxLevel": "Max. szint ({{n}})",
   "plusDeploy": "+1 Bevetés",
   "plusDeployDesc": "Csak egy plusz egység vásárlása lehetséges ebben a körben.",
+  "unitLevel": "{{level}}. szintű egységek",
+  "unitLevelDesc": "A meccs hátralévő részében a vásárolt egységek {{level}}. szinten érkeznek, és {{pct}}-kal többe kerülnek.",
   "recruitL2": "2. szintű toborzás",
   "recruitL2Desc": "Az ebben a körben vásárolt egységek a 2. szintre érkeznek.",
   "rangeBoost": "Hatótávolság-növelés",

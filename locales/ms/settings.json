@@ -124,6 +124,8 @@
     "levelCost": "Kos tahap",
     "levelCostValue": "{{pct}} daripada kos Pack",
     "levelCostNote": "Naik tahap ialah pembelian, tidak pernah automatik.",
+    "unitLevel": "Unit tahap {{level}}",
+    "unitLevelNote": "Sepanjang baki perlawanan, unit yang dibeli tiba pada tahap {{level}} dan harganya {{pct}} lebih mahal",
     "recruitAtLevel2": "Rekrut di tahap 2",
     "recruitAtLevel2Note": "pertukaran sekali setiap pusingan — rekrut baharu tiba pra-level",
     "sellTitle": "Jual",

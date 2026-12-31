@@ -11,6 +11,10 @@
     "name": "Angriffsverstärkung",
     "description": "Permanenter Schadensbonus für die gesamte Armee. Erste Stufe +{{attackPct}}%; Stufen der Reihe nach kaufen (kostet {{costs}})."
   },
+  "unit_level": {
+    "name": "Einheiten-Stufe 2",
+    "description": "Für den Rest des Spiels kommen gekaufte Einheiten auf Stufe {{level}} und kosten {{pct}} mehr."
+  },
   "hp_boost": {
     "name": "HP-Boost",
     "description": "Permanenter HP-Bonus für die gesamte Armee. Erste Stufe +{{hpPct}}%; Stufen der Reihe nach kaufen (kostet {{costs}})."

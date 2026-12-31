@@ -11,6 +11,10 @@
     "name": "Aumento de ataque",
     "description": "Aumento permanente de dano para todo o exército. Primeiro nível +{{attackPct}}%; compre os níveis em ordem (custa {{costs}})."
   },
+  "unit_level": {
+    "name": "Unidades de nível 2",
+    "description": "Pelo resto da partida, as unidades compradas chegam no nível {{level}} e custam {{pct}} a mais."
+  },
   "hp_boost": {
     "name": "Aumento de HP",
     "description": "Aumento permanente de HP para todo o exército. Primeiro nível +{{hpPct}}%; compre os níveis em ordem (custa {{costs}})."

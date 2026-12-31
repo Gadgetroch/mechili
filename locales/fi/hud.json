@@ -78,6 +78,8 @@
   "maxLevel": "Maksimitaso ({{n}})",
   "plusDeploy": "+1 käyttöönotto",
   "plusDeployDesc": "Vain yksi lisäyksikkö ostettavissa tällä kierroksella.",
+  "unitLevel": "Yksiköiden taso {{level}}",
+  "unitLevelDesc": "Loppuottelun ajan ostetut yksiköt saapuvat tasolla {{level}} ja maksavat {{pct}} enemmän.",
   "recruitL2": "Rekrytoi tasolla 2",
   "recruitL2Desc": "Tällä kierroksella ostamasi yksiköt saapuvat tasolle 2.",
   "rangeBoost": "Kantamateho",

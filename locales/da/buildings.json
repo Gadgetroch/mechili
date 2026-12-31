@@ -11,6 +11,10 @@
     "name": "Angrebsboost",
     "description": "Permanent hærdækkende skadeforøgelse. Første niveau +{{attackPct}}%; køb niveauer i rækkefølge (koster {{costs}})."
   },
+  "unit_level": {
+    "name": "Enheder på niveau 2",
+    "description": "Resten af kampen ankommer købte enheder på niveau {{level}} og koster {{pct}} mere."
+  },
   "hp_boost": {
     "name": "HP-boost",
     "description": "Permanent HP-boost for hele hæren. Første niveau +{{hpPct}}%; køb niveauer i rækkefølge (koster {{costs}})."

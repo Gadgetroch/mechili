@@ -124,6 +124,8 @@
     "levelCost": "Chi phí cấp",
     "levelCostValue": "{{pct}} của giá gói",
     "levelCostNote": "Nâng cấp là mua, không bao giờ tự động.",
+    "unitLevel": "Đơn vị cấp {{level}}",
+    "unitLevelNote": "Trong phần còn lại của trận đấu, đơn vị bạn mua sẽ đến ở cấp {{level}} và đắt hơn {{pct}}",
     "recruitAtLevel2": "Tuyển dụng ở cấp độ 2",
     "recruitAtLevel2Note": "Thay đổi một lần mỗi vòng — tân binh được trang bị sẵn cấp độ",
     "sellTitle": "Bán",

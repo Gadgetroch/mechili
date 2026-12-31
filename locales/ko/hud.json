@@ -78,6 +78,8 @@
   "maxLevel": "최대 레벨 ({{n}})",
   "plusDeploy": "+1 배치",
   "plusDeployDesc": "이번 라운드만 유닛을 하나 더 구매합니다.",
+  "unitLevel": "유닛 레벨 {{level}}",
+  "unitLevelDesc": "남은 매치 동안 구매한 유닛이 레벨 {{level}}(으)로 도착하며 비용이 {{pct}} 더 듭니다.",
   "recruitL2": "2레벨로 모집",
   "recruitL2Desc": "이번 라운드에 구매한 유닛이 2레벨로 도착합니다.",
   "rangeBoost": "사거리 강화",

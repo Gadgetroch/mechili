@@ -32,5 +32,5 @@
     "onDestroyed": { "seatDebuff": true },
     // the Church (was the Vanguard): everything it did but the archers — those stand on the
     // towers bought at the walls now (units/tower.jsonc). Its model: the chapel (models/command-tower.jsonc).
-    "abilities": ["armyBoosts", "selling", "rallyRoute", "vanguardSpells"],
+    "abilities": ["armyBoosts", "unitLevel", "selling", "rallyRoute", "vanguardSpells"],
 }

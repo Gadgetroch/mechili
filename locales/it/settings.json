@@ -124,6 +124,8 @@
     "levelCost": "Costo di livello",
     "levelCostValue": "{{pct}} del costo del Pack",
     "levelCostNote": "Potenziare è un acquisto, mai automatico.",
+    "unitLevel": "Unità di livello {{level}}",
+    "unitLevelNote": "Per il resto della partita, le unità acquistate arrivano al livello {{level}} e costano il {{pct}} in più",
     "recruitAtLevel2": "Recluta al livello 2",
     "recruitAtLevel2Note": "cambio una volta per round: le nuove reclute arrivano pre-livellate",
     "sellTitle": "Vendere",

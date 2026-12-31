@@ -124,6 +124,8 @@
     "levelCost": "Levelkosten",
     "levelCostValue": "{{pct}} van de verpakkingskosten",
     "levelCostNote": "Opwaarderen is een aankoop, nooit automatisch.",
+    "unitLevel": "Eenheden niveau {{level}}",
+    "unitLevelNote": "De rest van de wedstrijd komen gekochte eenheden aan op niveau {{level}} en kosten ze {{pct}} meer",
     "recruitAtLevel2": "Werven op niveau 2",
     "recruitAtLevel2Note": "Eenmalige wisseling per ronde — nieuwe rekruten arriveren op een vooraf bepaald niveau.",
     "sellTitle": "Verkopen",

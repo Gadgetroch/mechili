@@ -1635,6 +1635,7 @@
         "speedBoost",
         "credit",
         "armyBoosts",
+        "unitLevel",
         "selling",
         "rallyRoute",
         "movePack",

@@ -124,6 +124,8 @@
     "levelCost": "Nivåkostnad",
     "levelCostValue": "{{pct}} av paketkostnaden",
     "levelCostNote": "Uppgradering är ett köp, aldrig automatiskt.",
+    "unitLevel": "Enheter på nivå {{level}}",
+    "unitLevelNote": "Resten av matchen anländer köpta enheter på nivå {{level}} och kostar {{pct}} mer",
     "recruitAtLevel2": "Rekrytera på nivå 2",
     "recruitAtLevel2Note": "en gång per runda-växling — nya rekryter anländer förnivåerade",
     "sellTitle": "Sälja",

@@ -124,6 +124,8 @@
     "levelCost": "레벨 비용",
     "levelCostValue": "편대 비용의 {{pct}}",
     "levelCostNote": "레벨업은 구매이며, 자동이 아님",
+    "unitLevel": "유닛 레벨 {{level}}",
+    "unitLevelNote": "남은 매치 동안 구매한 유닛이 레벨 {{level}}(으)로 도착하며 비용이 {{pct}} 더 듭니다",
     "recruitAtLevel2": "2레벨로 모집",
     "recruitAtLevel2Note": "라운드당 1회 전환 — 새 모집이 미리 레벨업된 상태로 도착",
     "sellTitle": "판매",
