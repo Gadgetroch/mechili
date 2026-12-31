@@ -47,7 +47,6 @@ import { BOAT_KEEL_Y } from './water';
 import {
     attackNodeWorld,
     cloneUnitModel,
-    getUnitSlotLocal,
     getUnitVisualHeight,
     hasUnitModel,
     loadUnitModels,
@@ -64,6 +63,7 @@ import {
     setCrowWingRestOnProxy,
 } from './crowWingFlap';
 import { cloneAnimatedModel, hasAnimatedModel, loadAnimatedModels, resetAnimatedUnit } from './unitAnimated';
+import { simModelHeight, simSlot } from './simGeometry';
 import { getUnitInstanceRenderer, UnitInstanceRenderer } from './unitInstances';
 import { beginBuildingCollapse, beginHammerCrush, clearHammerCrush, groundTipAt, hammerCrushSpin, HAMMER_CRUSH_SEAT_Y } from './buildingCollapse';
 import { clearCorpsePose, clearDeathClip, clearDeathFall, clearDeathTip } from './deathFall';
@@ -457,7 +457,7 @@ export function bloodColorOf(
 export function projectileAimY(type: UnitType): number {
     if (type.aimY !== undefined) return type.aimY;
     // Mid-body of the rendered mesh — collider centers are often near the feet.
-    const visualH = getUnitVisualHeight(type.modelId ?? type.id);
+    const visualH = simModelHeight(type.modelId ?? type.id);
     if (visualH > 0.15) return visualH * 0.5;
     const c = type.colliders[0]?.y ?? 0.5;
     if (!type.flying && type.colliders.length > 0 && c < 0.55) return 0.65;
@@ -1927,7 +1927,7 @@ export function strongholdArcherSlotWorld(
     const ring = keep.type.garrison?.ring;
     // a bought tower wears another type's model (modelId): its pads are that model's
     const model = keep.type.modelId ?? keep.type.id;
-    const pad = getUnitSlotLocal(model, ring ? ring.pad : slot);
+    const pad = simSlot(model, ring ? ring.pad : slot);
     if (!pad) return null;
     let local = pad;
     // a big post (postAs) nudged on its pad where the model wants it (garrison.bigPostNudge)
@@ -1937,7 +1937,7 @@ export function strongholdArcherSlotWorld(
         const posts = keep.type.garrison!.slots;
         const i = posts.indexOf(slot);
         const a = ((ring.startDeg ?? 45) * Math.PI) / 180 + ((i < 0 ? 0 : i) * 2 * Math.PI) / Math.max(1, posts.length);
-        const r = ring.radius * getUnitVisualHeight(model);
+        const r = ring.radius * simModelHeight(model);
         local = { x: pad.x + r * detCos(a), y: pad.y, z: pad.z + r * detSin(a) };
     }
     const footY = worldHeightAt(keep.world.x, keep.world.z) + GROUND_UNIT_Y;

@@ -34,6 +34,7 @@
     "lab": "node scripts/battle-lab.mjs",
     "content:schema": "node scripts/gen-content-schema.mjs",
     "assets:manifest": "node scripts/gen-asset-manifest.mjs",
+    "models:measure": "node scripts/measure-models.mjs",
     "models:draco": "bash scripts/compress-glb-draco.sh",
     "models:textures-1k": "bash scripts/resize-glb-textures.sh 1024",
     "models:webp": "uv run --with pillow python scripts/glb-textures-webp.py",

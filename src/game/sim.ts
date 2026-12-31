@@ -83,11 +83,12 @@ import {
     type TechProduce,
 } from './units';
 import { getUnitInstanceRenderer } from './unitInstances';
+import { simAttackNode, simModelHalfWidth, simModelHeight, simRootPerModel } from './simGeometry';
 import type { TypeRegistry } from './content/typeRegistry';
 import { computeCrowWingRate, crowWingDeathSplay, setCrowWingDeathSplay, setCrowWingRateOnProxy, setCrowWingRestOnProxy } from './crowWingFlap';
 import { MAX_GAIT_RATIO } from './gait';
 import { hasUnitDeathAnim, playUnitDeathAnim, playUnitFireAnim, unitDeathFallLocal } from './unitAnimated';
-import { altLoadTechOf, turretPitchOf, attackNodeWorld, getUnitAttackNodeLocal, getUnitVisualHalfWidth, getUnitVisualHeight, groundConformOf, instancedSkinOf, usesWingFlapModel } from './unitModels';
+import { altLoadTechOf, turretPitchOf, attackNodeWorld, groundConformOf, instancedSkinOf, usesWingFlapModel } from './unitModels';
 import { driveFlyerSkin, driveGroundSkin, holdInstancedSkinBeam, iceInstancedSkin, instancedSkinAttackWorld, instancedSkinGoreWorld, instancedSkinClutchWorld, setInstancedSkinEmber, playInstancedSkinFire, playInstancedSkinOnce, setInstancedSkinAlt, setInstancedSkinTurret, setInstancedSkinTurretPitch, skinWalkRate } from './instancedSkin';
 import {
     beginDeathClip,
@@ -2548,7 +2549,7 @@ export class BattleSim {
         if (target.unit.type.structure) {
             const roof =
                 target.footY +
-                Math.max(2, getUnitVisualHeight(target.unit.type.modelId ?? target.unit.type.id) *
+                Math.max(2, simModelHeight(target.unit.type.modelId ?? target.unit.type.id) *
                     target.unit.visualMeshScale());
             const attackY = a.footY + a.unit.type.meshScale * 0.75;
             hitY = Math.min(roof - 0.35, Math.max(target.footY + 0.45, attackY));
@@ -3221,12 +3222,12 @@ export class BattleSim {
      */
     private bodyY(a: Actor, k: number): number {
         const t = a.unit.type;
-        const drawn = getUnitVisualHeight(t.modelId ?? t.id) * a.unit.visualMeshScale();
+        const drawn = simModelHeight(t.modelId ?? t.id) * a.unit.visualMeshScale();
         return a.footY + Math.min(t.meshScale * k, Math.max(3, drawn * 0.6));
     }
 
     private aimHeightOf(t: Actor): number {
-        const h = getUnitVisualHeight(t.unit.type.modelId ?? t.unit.type.id) * t.unit.visualHeightScale();
+        const h = simModelHeight(t.unit.type.modelId ?? t.unit.type.id) * t.unit.visualHeightScale();
         return (t.altitude > 0 ? t.altitude : t.footY) + h * 0.4;
     }
 
@@ -3312,7 +3313,7 @@ export class BattleSim {
                 if (dx * dx + dz * dz > r2) continue;
                 if (b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + pulse.hp);
                 // every ally it reached flickers, wounded or not (render only)
-                const h = getUnitVisualHeight(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualHeightScale();
+                const h = simModelHeight(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualHeightScale();
                 this.events.push({ kind: 'heal', x: b.x, y: b.footY + b.altitude + h * 0.5, z: b.z, size: Math.max(1.5, h * 1.3) });
             }
         }
@@ -5489,7 +5490,7 @@ export class BattleSim {
     /** {@link UnitType.corpseSink}: how deep (world units) its corpse lies in the ground */
     private corpseSinkOf(a: Actor): number {
         const share = a.unit.type.corpseSink;
-        const sink = share ? share * getUnitVisualHeight(a.unit.type.modelId ?? a.unit.type.id) * a.unit.visualHeightScale() : 0;
+        const sink = share ? share * simModelHeight(a.unit.type.modelId ?? a.unit.type.id) * a.unit.visualHeightScale() : 0;
         // on the mesh too: the game's own dead ticker (game.ts, also after the battle) lays it the same
         if (sink > 0) a.mesh.userData.corpseSink = sink;
         else delete a.mesh.userData.corpseSink;
@@ -5705,7 +5706,7 @@ export class BattleSim {
         // normalize the killing-blow direction so death gore jets along it
         const klen = knockDir ? hypot(knockDir.x, knockDir.z) : 0;
         const structureHeight = t.structure
-            ? Math.max(2.5, getUnitVisualHeight(target.unit.shownModelId) * target.unit.visualMeshScale())
+            ? Math.max(2.5, simModelHeight(target.unit.shownModelId) * target.unit.visualMeshScale())
             : undefined;
         this.events.push({
             kind: 'death',
@@ -5920,7 +5921,7 @@ export class BattleSim {
                 if (airDur !== undefined) fall.dur = airDur;
                 if (impaler) {
                     const im = impaler.unit.type.impaleKills!;
-                    const h = getUnitVisualHeight(t.modelId ?? t.id) * target.unit.visualHeightScale();
+                    const h = simModelHeight(t.modelId ?? t.id) * target.unit.visualHeightScale();
                     const it = impaler.unit.type;
                     const skin = impaler.mesh.userData.instancedSkin ? instancedSkinOf(it.modelId ?? it.id) : null;
                     const tip = new Vector3();
@@ -5948,7 +5949,7 @@ export class BattleSim {
                     };
                 } else if (carrier) {
                     const ck = carrier.unit.type.carryKills!;
-                    const h = getUnitVisualHeight(t.modelId ?? t.id) * target.unit.visualHeightScale();
+                    const h = simModelHeight(t.modelId ?? t.id) * target.unit.visualHeightScale();
                     const ct = carrier.unit.type;
                     const skin = carrier.mesh.userData.instancedSkin ? instancedSkinOf(ct.modelId ?? ct.id) : null;
                     const claw = new Vector3();
@@ -7434,11 +7435,11 @@ export class BattleSim {
     private conformedMuzzle(a: Actor, local: { x: number; y: number; z: number }, modelKey: string): { x: number; y: number; z: number } | null {
         if (a.altitude > 0 || a.crawlY !== undefined) return null;
         const spec = groundConformOf(modelKey);
-        const skin = spec ? instancedSkinOf(modelKey) : null;
-        if (!spec || !skin) return null;
+        const perModel = spec ? simRootPerModel(modelKey) : null;
+        if (!spec || perModel === null) return null;
         const sc = a.unit.visualMeshScale();
-        const halfL = (spec.length * sc * (skin.rootPerModel ?? 1)) / 2;
-        const halfW = (spec.width * sc * (skin.rootPerModel ?? 1)) / 2;
+        const halfL = (spec.length * sc * perModel) / 2;
+        const halfW = (spec.width * sc * perModel) / 2;
         const c = detCos(a.facing);
         const s = detSin(a.facing);
         // rest forward −Z, right +X (as conformToGround)
@@ -7925,7 +7926,7 @@ export class BattleSim {
         const fromCenter = at.projectileStyle === 'arrow' || at.projectileStyle === 'largeArrow';
         const shooterFeet = this.feetY(a);
         const modelKey = at.modelId ?? at.id;
-        const attackLocal = getUnitAttackNodeLocal(modelKey);
+        const attackLocal = simAttackNode(modelKey);
         let mx: number;
         let mz: number;
         let muzzleY: number;
@@ -7954,7 +7955,7 @@ export class BattleSim {
             } else if (at.projectileLaunchHeightFrac != null) {
                 muzzleY =
                     shooterFeet +
-                    getUnitVisualHeight(modelKey) * a.unit.visualMeshScale() * at.projectileLaunchHeightFrac;
+                    simModelHeight(modelKey) * a.unit.visualMeshScale() * at.projectileLaunchHeightFrac;
             } else {
                 muzzleY =
                     shooterFeet + (at.colliders[0]?.y ?? 0.5) * at.meshScale + (fromCenter ? 0 : 0.4);
@@ -8167,8 +8168,8 @@ export class BattleSim {
         const tt = target.unit.type;
         const modelKey = tt.modelId ?? tt.id;
         const visualHalf =
-            getUnitVisualHalfWidth(modelKey) * target.unit.visualMeshScale();
-        const visualH = getUnitVisualHeight(modelKey) * target.unit.visualMeshScale();
+            simModelHalfWidth(modelKey) * target.unit.visualMeshScale();
+        const visualH = simModelHeight(modelKey) * target.unit.visualMeshScale();
         let colliderR = target.radius;
         for (const c of tt.colliders) {
             colliderR = Math.max(colliderR, c.r * tt.meshScale);
@@ -10808,7 +10809,7 @@ export class BattleSim {
     private crownOf(b: Actor): { r: number; top: number } | null {
         const crown = b.unit.type.garrison?.crown;
         if (!crown || !b.alive) return null;
-        const h = getUnitVisualHeight(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualMeshScale();
+        const h = simModelHeight(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualMeshScale();
         return { r: crown.radius * h, top: b.footY + crown.top * h };
     }
 
@@ -11569,7 +11570,7 @@ export class BattleSim {
     /** how far out from its centre a flamethrower's flame starts: its AttackNode (the mouth) */
     private flameSnout(caster: Actor): number {
         const t = caster.unit.type;
-        const local = getUnitAttackNodeLocal(t.modelId ?? t.id);
+        const local = simAttackNode(t.modelId ?? t.id);
         // a strafing flyer on a static model: where the render puts its mouth
         return local ? hypot(local.x, local.z) * t.meshScale : t.meshScale * (t.strafe ? STATIC_MOUTH_AHEAD : 1);
     }
@@ -11626,7 +11627,7 @@ export class BattleSim {
             return attackNodeWorld(authored, caster.x, caster.footY, caster.z, caster.facing, t.meshScale);
         }
         const modelKey = t.modelId ?? t.id;
-        const local = getUnitAttackNodeLocal(modelKey);
+        const local = simAttackNode(modelKey);
         if (local) {
             return attackNodeWorld(local, caster.x, caster.footY, caster.z, caster.facing, t.meshScale);
         }
@@ -12183,7 +12184,7 @@ export class BattleSim {
 
     /** a building's faces for a wall crawler: how far out of its middle (the model's width, not its collision circle) */
     private crawlFaceOf(b: Actor): number {
-        const w = getUnitVisualHalfWidth(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualMeshScale();
+        const w = simModelHalfWidth(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualMeshScale();
         return w > 0 ? w * CRAWL_BUILDING_FIT : b.radius * 0.6;
     }
 
@@ -12290,7 +12291,7 @@ export class BattleSim {
             if (spot) top = spot.y - GROUND_UNIT_Y;
         }
         if (top === null) {
-            const h = getUnitVisualHeight(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualMeshScale();
+            const h = simModelHeight(b.unit.type.modelId ?? b.unit.type.id) * b.unit.visualMeshScale();
             top = b.footY + CRAWL_ROOF * h;
         }
         this.crawlRoofs.set(b, top);

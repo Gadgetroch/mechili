@@ -226,7 +226,7 @@ import { reachToward } from './terrainCombat';
 import { BattleOverlays, type BattleOverlaysHost } from './battleOverlays';
 import { HudViews, type EnemyIntelSnapshot, type HudViewsHost } from './hudViews';
 import { SelectionInfoBuilder, type BuildingIntelSeat, type BuildingIntelSnapshot, type SelectionInfoHost } from './selectionInfo';
-import { getUnitAttackNodeLocal, getUnitVisualHeight, hoofprintsOf, instancedSkinOf, modelGeometryFingerprint, modelGeometrySnapshot, usesWingFlapModel } from './unitModels';
+import { getUnitAttackNodeLocal, getUnitVisualHeight, hoofprintsOf, instancedSkinOf, usesWingFlapModel } from './unitModels';
 import { holdInstancedSkinBeam, instancedSkinAttackWorld, instancedSkinBoneAt, instancedSkinFoot, playInstancedSkinLoop, updateInstancedSkins } from './instancedSkin';
 import { BirdFlocks } from './birdFlocks';
 import { setWallBatches, WallBatches } from './wallBatch';
@@ -373,6 +373,7 @@ import type { ScenarioDef, ScenePlacement, SceneUpgrades } from './scenario/scen
 import { applyScenario, type AppliedScene, type ScenarioHost } from './scenario/applyScenario';
 import { testedSide, type TestBattleSummary } from '../ui/scenarioEditor';
 import { getUnitInstanceRenderer } from './unitInstances';
+import { simGeometryFingerprint, simGeometrySnapshot } from './simGeometry';
 import { nextEscortStep } from './escort';
 import { AIM_MODES, spawnLevel } from './units';
 
@@ -8922,7 +8923,7 @@ export class Game {
                 phase: this.phase,
                 hashParts: parts,
                 // the model geometry the sim reads (the hash's `models` section), raw
-                modelGeometry: modelGeometrySnapshot(),
+                modelGeometry: simGeometrySnapshot(),
                 // seed + settings + every action so far: the match can be replayed exactly
                 replay: this.exportReplay(),
                 events: this.debugLog.history(),
@@ -9057,11 +9058,10 @@ export class Game {
             h = Math.imul(h ^ buffer.getUint32(4), 0x9e3779b1);
         };
         mix(this.round);
-        // model-derived geometry the sim reads (muzzle / aim heights): a peer
-        // whose GLB failed to load flies projectiles differently from the same
-        // log, so catch it here instead of a round later — see
-        // modelGeometryFingerprint
-        mix(modelGeometryFingerprint());
+        // the models' measures the sim reads (muzzle / aim heights): a level's own are
+        // measured on each client, and one whose GLB failed to load would fly
+        // projectiles differently from the same log — see simGeometryFingerprint
+        mix(simGeometryFingerprint());
         // `hp`/`side` are canonical now (0 = 'a'/host, on every client) — no
         // per-client reordering needed (that's what the old hostFirst/
         // teamOrder tricks existed for), and this iterates however many
