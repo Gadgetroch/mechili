@@ -11739,7 +11739,17 @@ export class BattleSim {
         return this.beamRayOrigin(caster);
     }
 
+    /** `target` goes over to `caster`'s side — and a carrier's riders (Actor.ride) with it */
     private convertActor(caster: Actor, target: Actor): void {
+        this.changeSide(caster, target);
+        if (target.unit.type.mount) {
+            for (const r of this.actors) if (r.alive && r.ride?.host === target) this.changeSide(caster, r);
+        }
+        // brief pause before the next channel
+        caster.convertCooldown = caster.unit.type.convertRay?.recover ?? 1.25;
+    }
+
+    private changeSide(caster: Actor, target: Actor): void {
         const team = actorTeam(caster);
         const seat = actorSeat(caster);
         target.allegiance = team;
@@ -11758,9 +11768,6 @@ export class BattleSim {
             target.hp = target.maxHp;
             if (target.shieldMaxHp > 0) target.shieldHp = target.shieldMaxHp;
         }
-        // brief pause before the next channel
-        const recover = caster.unit.type.convertRay?.recover ?? 1.25;
-        caster.convertCooldown = recover;
         // drop anyone channeling this victim / this caster's lock
         const dropRef = (a: Actor): void => {
             const idx = a.convertTargets.indexOf(target);
