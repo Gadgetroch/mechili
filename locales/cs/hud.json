@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Zvyšte úroveň této budovy: získá základní HP. Nejsou potřeba XP, cena se zvyšuje s každou úrovní.",
   "boostAttackDesc": "Trvalé zvýšení poškození pro celou armádu. Kupujte jednu úroveň za druhou.",
   "boostHpDesc": "Trvalé zvýšení HP pro celou armádu. Kupujte jednu úroveň za druhou.",
-  "buyRallyDesc": "Přidejte si jeden poplatek za sraz k vašemu {{tactics}}. Jednou za zápas.",
+  "buyRallyDesc": "Přidejte si jeden poplatek za sraz k vašemu {{tactics}}.",
   "buyMovePackDesc": "Přidejte si k {{tactics}} jeden náboj Packu pohybu: znovu otevřete jeden Pack z předchozího kola pro změnu pozice. Jednou za zápas.",
   "strongholdArchersFull": "Každé cimbuří je obsazeno.",
   "strongholdArchersDesc": "Postavte na hradby lučištníka. Střílí jako každý jiný lučištník a nikdy neopustí své místo – nic se na něj nemůže vystřelit zpět, ale padá s věží.",

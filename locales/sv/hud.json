@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Höj byggnaden en nivå: den får sina grundläggande HP. Ingen XP behövs, priset stiger för varje nivå.",
   "boostAttackDesc": "Permanent arméomfattande skadeökning. Köp en nivå efter den andra.",
   "boostHpDesc": "Permanent HP-ökning för hela armén. Köp en nivå efter den andra.",
-  "buyRallyDesc": "Lägg till en avgift för rallyrutt till din {{tactics}}. En gång per match.",
+  "buyRallyDesc": "Lägg till en avgift för rallyrutt till din {{tactics}}.",
   "buyMovePackDesc": "Lägg till en laddning för ett flyttpaket till din {{tactics}}: öppna en pack från en tidigare runda igen för ompositionering. En gång per match.",
   "strongholdArchersFull": "Varje bröstvärn är bemannat.",
   "strongholdArchersDesc": "Placera en bågskytt på fästningsmurarna. Han skjuter som vilken annan bågskytt som helst och lämnar aldrig sin plats – ingenting kan skjuta tillbaka på honom, men han faller med fästningen.",

@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Samlingsrute",
-    "description": "Tilføj én rallyrute-ladning til din trylleformularstribe. Én gang pr. kamp."
+    "description": "Tilføj én rallyrute-ladning til din trylleformularstribe."
   },
   "move_pack": {
     "name": "Flyt Pack",

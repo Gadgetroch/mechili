@@ -147,13 +147,13 @@ export function yearBoardExtraAllowed(
 
 /**
  * How many times a seat may buy Rally Route from its building this match.
- * The Year attacker (Tent): 2; everyone else (Vanguard): 1.
+ * The Year attacker (Tent): 2, on top of two free charges; everyone else (Church): 3.
  */
 export function rallyRouteBuyMax(
     climbAttacker: 'player' | 'enemy' | null,
     team: 'player' | 'enemy',
 ): number {
-    return climbAttacker !== null && climbAttacker === team ? 2 : 1;
+    return climbAttacker !== null && climbAttacker === team ? 2 : 3;
 }
 
 /**
@@ -472,7 +472,7 @@ export interface SellSettings {
     refundFactor: number;
 }
 
-/** Research Center: one-time purchase of a single rally-route charge */
+/** Church / Tent: buys one rally-route charge, up to {@link rallyRouteBuyMax} times a match */
 export interface RallyRouteSettings {
     abilityCost: number;
 }
@@ -1563,7 +1563,7 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
             rows: [
                 {
                     label: t('settings:sheet.abilityCost', { defaultValue: 'Ability cost' }),
-                    value: abilityOneTime(settings.rallyRoute.abilityCost),
+                    value: supply(settings.rallyRoute.abilityCost),
                     note: t('settings:sheet.rallyRouteNote', {
                         tactic: DISPLAY.tactic.toLowerCase(),
                         defaultValue: `Vanguard — grants one rally-route ${DISPLAY.tactic.toLowerCase()} charge`,

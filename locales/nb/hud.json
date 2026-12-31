@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Hev denne bygningen ett nivå: den får sin grunnleggende HP. Ingen XP nødvendig, prisen øker for hvert nivå.",
   "boostAttackDesc": "Permanent skadeøkning for hele hæren. Kjøp ett nivå etter det andre.",
   "boostHpDesc": "Permanent HP-økning for hele hæren. Kjøp ett nivå etter det andre.",
-  "buyRallyDesc": "Legg til én rallyruteavgift til din {{tactics}}. Én gang per kamp.",
+  "buyRallyDesc": "Legg til én rallyruteavgift til din {{tactics}}.",
   "buyMovePackDesc": "Legg til én trekkpakke-ladning til din {{tactics}}: åpne én pakke fra en tidligere runde på nytt for omplassering. Én gang per kamp.",
   "strongholdArchersFull": "Hver festningsvollen er bemannet.",
   "strongholdArchersDesc": "Plasser en bueskytter på festningsvollene. Han skyter som enhver annen bueskytter og forlater aldri plassen sin – ingenting kan skyte tilbake på ham, men han faller med festningsmuren.",

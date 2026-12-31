@@ -55,7 +55,7 @@ Default values from `src/game/settings.ts` (`DEFAULT_SETTINGS` / `DEFAULT_HORDE`
 
 **Sell** — one-time 100-supply Research Center purchase; once owned, sell up to 1 deployed pack per round for a 100% base-cost refund.
 
-**Rally Route** — one-time 100-supply Research Center purchase granting one rally-route spell charge (route new deploys to a rally point automatically).
+**Rally Route** — 100-supply Church purchase granting one rally-route spell charge, up to 3 times a match (route new deploys to a rally point automatically).
 
 **Boosts** — Research Center army-wide stat tiers, one bought after the other: Tier 1 100 supply → +10% damage/+15% hp; Tier 2 300 supply → +20% damage/+30% hp (totals, not stacked on top of the previous tier).
 

@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Route de ralliement",
-    "description": "Ajoutez une charge de ralliement à votre réserve de sorts. Une fois par match."
+    "description": "Ajoutez une charge de ralliement à votre réserve de sorts."
   },
   "move_pack": {
     "name": "Déplacer un Pack",

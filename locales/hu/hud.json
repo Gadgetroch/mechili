@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Emeld az épületet egy szinttel: megkapod az alap HP-ját. Nincs szükség XP-re, az ára minden szinten emelkedik.",
   "boostAttackDesc": "Állandó, seregszerte érvényes sebzésnövelés. Vásárold meg egymás után a szinteket.",
   "boostHpDesc": "Állandó, seregszintű HP-növelés. Vásárold meg egymás után a szinteket.",
-  "buyRallyDesc": "Adj hozzá egy gyűlési útvonal díjat a {{tactics}}-hoz. Meccsenként egyszer.",
+  "buyRallyDesc": "Adj hozzá egy gyűlési útvonal díjat a {{tactics}}-hoz.",
   "buyMovePackDesc": "Adj hozzá egy mozgatóPack-töltetet a {{tactics}}-hoz: nyiss ki újra egy Packot egy korábbi körből az áthelyezéshez. Meccsenként egyszer.",
   "strongholdArchersFull": "Minden bástyán emberrel van őrség.",
   "strongholdArchersDesc": "Állíts egy íjászt a mellvédre. Úgy lő, mint bármelyik másik íjász, és soha nem hagyja el a helyét – semmi sem lőhet vissza rá, de a várral együtt elesik.",

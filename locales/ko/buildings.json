@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "집결 경로",
-    "description": "주문 바에 집결 경로 충전을 하나 추가합니다. 매치당 1회."
+    "description": "주문 바에 집결 경로 충전을 하나 추가합니다."
   },
   "move_pack": {
     "name": "편대 이동",

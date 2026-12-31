@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Rota de reunião",
-    "description": "Adicione uma carga de rota de reunião à sua faixa de feitiços. Uma vez por partida."
+    "description": "Adicione uma carga de rota de reunião à sua faixa de feitiços."
   },
   "move_pack": {
     "name": "Mover Pack",

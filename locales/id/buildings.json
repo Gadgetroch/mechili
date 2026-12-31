@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Rute kumpul",
-    "description": "Tambahkan satu muatan rute reli ke strip mantra Anda. Sekali per pertandingan."
+    "description": "Tambahkan satu muatan rute reli ke strip mantra Anda."
   },
   "move_pack": {
     "name": "Pindahkan Pack",

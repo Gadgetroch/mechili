@@ -249,7 +249,7 @@
   "towerUpgradeDesc": "Werte dieses Gebäude um eine Stufe auf: es erhält seine Basis-HP dazu.",
   "boostAttackDesc": "Permanenter Schadensbonus für die gesamte Armee. Kaufe eine Stufe nach der anderen.",
   "boostHpDesc": "Permanenter HP-Bonus für die gesamte Armee. Kaufe eine Stufe nach der anderen.",
-  "buyRallyDesc": "Füge deinen {{tactics}} eine Rally-Route-Aufladung hinzu. Einmal pro Spiel.",
+  "buyRallyDesc": "Füge deinen {{tactics}} eine Rally-Route-Aufladung hinzu.",
   "buyMovePackDesc": "Füge deinen {{tactics}} eine Bewegungs-Pack-Aufladung hinzu: ein Pack aus einer früheren Runde zum Neupositionieren. Einmal pro Spiel.",
   "strongholdArchersFull": "Jede Zinne ist bemannt.",
   "towerArcher": "Turmschütze {{n}}/{{m}}",

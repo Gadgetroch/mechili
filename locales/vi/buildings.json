@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Đường tập hợp",
-    "description": "Thêm một lượt tấn công theo tuyến đường tập hợp vào bộ phép của bạn. Chỉ một lần mỗi trận đấu."
+    "description": "Thêm một lượt tấn công theo tuyến đường tập hợp vào bộ phép của bạn."
   },
   "move_pack": {
     "name": "Di chuyển Pack",

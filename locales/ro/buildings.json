@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Traseu de adunare",
-    "description": "Adaugă o taxă pentru ruta de raliu la banda ta de vrăji. O dată pe meci."
+    "description": "Adaugă o taxă pentru ruta de raliu la banda ta de vrăji."
   },
   "move_pack": {
     "name": "Mută Pack",

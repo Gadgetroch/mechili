@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Rally Route",
-    "description": "Add one rally-route charge to your spells strip. Once per match."
+    "description": "Add one rally-route charge to your spells strip."
   },
   "move_pack": {
     "name": "Move Pack",

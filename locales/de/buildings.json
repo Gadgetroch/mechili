@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Rally-Route",
-    "description": "Füge deiner Zauberleiste eine Rallye-Routen-Aufladung hinzu. Einmal pro Spiel."
+    "description": "Füge deiner Zauberleiste eine Rallye-Routen-Aufladung hinzu."
   },
   "move_pack": {
     "name": "Bewegungs-Pack",

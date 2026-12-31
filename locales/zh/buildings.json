@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "集结路线",
-    "description": "向法术栏添加一次集结路线充能。每场对局一次。"
+    "description": "向法术栏添加一次集结路线充能。"
   },
   "move_pack": {
     "name": "移动编队",

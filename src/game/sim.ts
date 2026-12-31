@@ -43,7 +43,7 @@ import { DEFAULT_SETTINGS } from './settings';
 import {
     METEOR_GREAT_FALL_SEC,
     METEOR_SHARD_FALL_SEC,
-    RALLY_ROUTE_RADIUS,
+    rallyStartTakes,
     RALLY_ROUTE_REACH,
     RALLY_ROUTE_STUCK_SEC,
     type RallyRoute,
@@ -1653,8 +1653,7 @@ export class BattleSim {
                 if (a.spawnUntil > BATTLE_START_FREEZE + 1e-9) continue;
                 const dx = a.x - route.startX;
                 const dz = a.z - route.startZ;
-                const reach = RALLY_ROUTE_RADIUS + a.radius;
-                if (dx * dx + dz * dz > reach * reach) continue;
+                if (!rallyStartTakes(a.x, a.z, a.radius, route.startX, route.startZ)) continue;
                 a.pathDestX = route.midX + dx;
                 a.pathDestZ = route.midZ + dz;
                 a.pathNextX = route.endX + dx;

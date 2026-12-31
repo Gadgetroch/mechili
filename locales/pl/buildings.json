@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Trasa zbiórki",
-    "description": "Dodaj jedno naładowanie trasy zbiórki do paska zaklęć. Raz na mecz."
+    "description": "Dodaj jedno naładowanie trasy zbiórki do paska zaklęć."
   },
   "move_pack": {
     "name": "Przeniesienie Packa",

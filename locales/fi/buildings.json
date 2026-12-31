@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Kokoontumisreitti",
-    "description": "Lisää yksi kokoontumisreitin lataus loitsunauhaasi. Kerran ottelua kohden."
+    "description": "Lisää yksi kokoontumisreitin lataus loitsunauhaasi."
   },
   "move_pack": {
     "name": "Siirrä Pack",

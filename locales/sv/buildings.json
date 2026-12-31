@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Samlingsrutt",
-    "description": "Lägg till en laddning för rallyvägen till din trollformelremsa. En gång per match."
+    "description": "Lägg till en laddning för rallyvägen till din trollformelremsa."
   },
   "move_pack": {
     "name": "Flytta Pack",

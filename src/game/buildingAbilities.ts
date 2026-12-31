@@ -103,7 +103,7 @@ export function buildingAbilities(type: UnitType): BuildingAbility[] {
             cost: s.rallyRoute.abilityCost,
             description: buildingAbilityDescription(
                 'rally_route',
-                'Add one rally-route charge to your spells strip. Once per match.',
+                'Add one rally-route charge to your spells strip.',
             ),
         });
     }

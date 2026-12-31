@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Trasa shromáždění",
-    "description": "Přidejte si jeden náboj shromažďovací trasy na svůj seznam kouzel. Jednou za zápas."
+    "description": "Přidejte si jeden náboj shromažďovací trasy na svůj seznam kouzel."
   },
   "move_pack": {
     "name": "Přesun Packu",

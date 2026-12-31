@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Samlingsrute",
-    "description": "Legg til én rallyrute-ladning på trollformelstripen din. Én gang per kamp."
+    "description": "Legg til én rallyrute-ladning på trollformelstripen din."
   },
   "move_pack": {
     "name": "Flytt Pack",

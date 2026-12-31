@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Ridică această clădire cu un nivel: își câștigă HP-ul de bază. Nu este nevoie de XP, prețul crește la fiecare nivel.",
   "boostAttackDesc": "Creștere permanentă a daunelor la nivelul întregii armate. Cumpără nivel după nivel.",
   "boostHpDesc": "Creștere permanentă a HP-ului la nivelul întregii armate. Cumpără nivel după nivel.",
-  "buyRallyDesc": "Adaugă o taxă pentru traseul de raliu la {{tactics}}. O dată pe meci.",
+  "buyRallyDesc": "Adaugă o taxă pentru traseul de raliu la {{tactics}}.",
   "buyMovePackDesc": "Adaugă o încărcătură de Pack de mișcări la {{tactics}}: redeschide un Pack dintr-o rundă anterioară pentru repoziționare. O dată pe meci.",
   "strongholdArchersFull": "Fiecare meterez este păzită de oameni.",
   "strongholdArchersDesc": "Puneți un arcaș pe metereze. Trage ca orice alt arcaș și nu-și părăsește niciodată locul — nimic nu-l poate ataca, dar cade odată cu fortăreața.",

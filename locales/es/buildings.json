@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Ruta de reunión",
-    "description": "Añade una carga de ruta de reunión a tu barra de hechizos. Una vez por partida."
+    "description": "Añade una carga de ruta de reunión a tu barra de hechizos."
   },
   "move_pack": {
     "name": "Mover Pack",

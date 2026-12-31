@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Nosta tätä rakennusta yhdellä tasolla: se saa peruselämänpisteensä. Kokemuspisteitä ei tarvita, hinta nousee jokaisella tasolla.",
   "boostAttackDesc": "Pysyvä armeijanlaajuinen vahinkobonus. Osta taso kerrallaan.",
   "boostHpDesc": "Pysyvä armeijanlaajuinen HP-bonus. Osta taso kerrallaan.",
-  "buyRallyDesc": "Lisää yksi rallireitin maksu {{tactics}}-tilillesi. Kerran ottelua kohden.",
+  "buyRallyDesc": "Lisää yksi rallireitin maksu {{tactics}}-tilillesi.",
   "buyMovePackDesc": "Lisää yksi siirtopakkauksen lataus {{tactics}}-pakkaukseesi: avaa uudelleen yksi pakka aiemmalta kierrokselta uudelleensijoittumista varten. Kerran ottelua kohden.",
   "strongholdArchersFull": "Jokainen taistelukenttä on miehitetty.",
   "strongholdArchersDesc": "Aseta jousimies taisteluvalleille. Hän ampuu kuten kuka tahansa muu jousimies eikä poistu paikaltaan – mikään ei voi ampua takaisin, mutta hän kaatuu linnoituksen mukana.",

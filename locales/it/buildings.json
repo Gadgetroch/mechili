@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Percorso di raduno",
-    "description": "Aggiungi una carica di percorso di raduno alla tua striscia di magie. Una volta per partita."
+    "description": "Aggiungi una carica di percorso di raduno alla tua striscia di magie."
   },
   "move_pack": {
     "name": "Muovi Pack",

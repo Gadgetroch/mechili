@@ -4160,19 +4160,16 @@ export class Hud {
         }
         if (info.rallyRouteAbility) {
             const rally = info.rallyRouteAbility;
-            for (let i = 0; i < rally.max; i++) {
-                const slotOwned = i < rally.owned;
-                // only the next slot is for sale; the ones after it wait their turn
-                const next = i === rally.owned;
-                tiles.push({
-                    data: 'data-rallyroute="1"',
-                    icon: 'tactic-rally',
-                    title: t('hud:buyRally'),
-                    desc: t('hud:buyRallyDesc', { tactics: DISPLAY.tactics }),
-                    cost: rally.cost,
-                    state: slotOwned ? 'owned' : next && rally.affordable ? 'buy' : 'locked',
-                });
-            }
+            // one tile for all of them, as the army boosts: how many are bought stands in its title
+            const all = rally.owned >= rally.max;
+            tiles.push({
+                data: 'data-rallyroute="1"',
+                icon: 'tactic-rally',
+                title: `${t('hud:buyRally')} (${rally.owned}/${rally.max})`,
+                desc: t('hud:buyRallyDesc', { tactics: DISPLAY.tactics }),
+                cost: all ? undefined : rally.cost,
+                state: all ? 'owned' : rally.affordable ? 'buy' : 'locked',
+            });
         }
         if (info.movePackAbility) {
             tiles.push({
@@ -6309,6 +6306,12 @@ export class Hud {
             this.showSupplyNumber(from + delta * e);
             if (k >= 1) window.clearInterval(this.supplyTween);
         }, 16);
+    }
+
+    /** the placed rally route whose tile in the spell strip is under the pointer (asked, not tracked: the strip is redrawn under it) */
+    hoveredRallyRoute(): number | null {
+        const tile = this.inventoryEl.querySelector<HTMLElement>(`.inv-item[data-tactic="${RALLY_ROUTE_ID}"][data-route-id]:hover`);
+        return tile ? Number(tile.dataset.routeId) : null;
     }
 
     private fxHoverSpell: HTMLElement | null = null;

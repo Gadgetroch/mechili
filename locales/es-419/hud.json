@@ -223,7 +223,7 @@
   "towerUpgradeDesc": "Mejora este edificio un nivel: recupera sus puntos de vida base. No se necesita experiencia; el precio aumenta con cada nivel.",
   "boostAttackDesc": "Mejora permanente del daño a todo el ejército. Compra un nivel tras otro.",
   "boostHpDesc": "Aumento permanente de puntos de vida para todo el ejército. Compra un nivel tras otro.",
-  "buyRallyDesc": "Añade una carga de ruta de Rally a tus {{tactics}}. Una vez por partida.",
+  "buyRallyDesc": "Añade una carga de ruta de Rally a tus {{tactics}}.",
   "buyMovePackDesc": "Añade una carga de Pack de movimiento a tu {{tactics}}: vuelve a abrir un Pack de una ronda anterior para reposicionarte. Una vez por partida.",
   "strongholdArchersFull": "Todas las murallas están custodiadas.",
   "strongholdArchersDesc": "Coloca un arquero en las almenas. Dispara como cualquier otro arquero y nunca se mueve de su sitio; nadie puede dispararle, pero cae con la torre del homenaje.",

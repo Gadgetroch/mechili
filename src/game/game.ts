@@ -309,6 +309,7 @@ import {
     clampTacticEnd,
     clampTacticPoint,
     pointInSafeZone,
+    rallyStartTakes,
     safeZoneDisks,
     usesSpellPlacement,
     type OilStamp,
@@ -1009,7 +1010,7 @@ export class Game {
     private readonly recruitLevel: number[]; // per seat
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
-    /** per-SEAT: how many Rally Route unlocks bought this match (Tent: up to 2) */
+    /** per-SEAT: how many Rally Route charges bought this match (see rallyRouteBuyMax) */
     private readonly rallyRouteBought: number[];
     /** per seat: which of its commander's spells it has bought at the Stronghold */
     private readonly forgeSpellOwned: string[][];
@@ -2454,6 +2455,7 @@ export class Game {
         installScreenShake(this.rig.camera, () => this.rig.target);
         this.hpDrawFx = new HpDrawFx(this.scene);
         this.placement = new PlacementController(this.rig, this.map, this.economy, this.scene, surface, this.types);
+        this.placement.rallyMarks = () => this.rallyMarks();
         this.wallJoins = new WallJoins(this.map);
         this.placement.hasTech = (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId);
         // spectator watching a LIVE match (not a replay, which has no
@@ -10543,6 +10545,11 @@ export class Game {
     }
 
     private syncRallyVisuals(): void {
+        this.rallyVisuals.sync(this.visibleRallyRoutes(), this.rallyDraft());
+    }
+
+    /** the rally route being laid, as far as it is set (the rest at the pointer) */
+    private rallyDraft(): RallyDraft | null {
         const pointer = this.placement.lastPointer;
         let draft: RallyDraft | null = null;
         if (this.armedTactic === RALLY_ROUTE_ID && pointer) {
@@ -10594,7 +10601,48 @@ export class Game {
                 }
             }
         }
-        this.rallyVisuals.sync(this.visibleRallyRoutes(), draft);
+        return draft;
+    }
+
+    /**
+     * Whom a rally route takes along, for the deployment to blink: the one being laid, else the
+     * one whose tile in the spell strip is pointed at. By the battle's own rules
+     * (BattleSim.assignRallyRoutes): every walking body of the side touching the start circle —
+     * none still arriving from a flank, none a later route starting there takes.
+     */
+    private rallyMarks(): { x: number; z: number; radius: number; bodies: Group[] } | null {
+        if (this.phase !== 'build' || this.hud.isUiHidden || !this.playerCanAct) return null;
+        const draft = this.rallyDraft();
+        const hovered = draft ? null : this.hud.hoveredRallyRoute();
+        const route = hovered === null ? null : this.rallyRoutes.find((r) => r.id === hovered);
+        const start = draft ?? route;
+        if (!start) return null;
+        const later = route ? this.rallyRoutes.filter((r) => r.team === 'player' && r.id > route.id) : [];
+        const bodies: Group[] = [];
+        for (const u of this.placement.allUnits()) {
+            if (u.team !== 'player' || u.type.structure || u.type.extra || u.consumed || u.destroyed || u.pinnedY != null) continue;
+            if (this.flankSpawnDue(u)) continue;
+            const radius = u.type.collisionRadius;
+            for (const m of u.members) {
+                const x = u.world.x + m.home.x;
+                const z = u.world.z + m.home.z;
+                if (!rallyStartTakes(x, z, radius, start.startX, start.startZ)) continue;
+                if (later.some((r) => rallyStartTakes(x, z, radius, r.startX, r.startZ))) continue;
+                bodies.push(m.mesh);
+            }
+        }
+        return { x: start.startX, z: start.startZ, radius: RALLY_ROUTE_RADIUS, bodies };
+    }
+
+    /** a pack standing on a flank, not yet arrived: it spawns slowly in the coming battle (once ever) */
+    private flankSpawnDue(unit: Unit): boolean {
+        return (
+            !unit.flankSpawnDone &&
+            !unit.summoned &&
+            !unit.type.structure &&
+            !unit.type.extra &&
+            this.placement.isOnFlank(unit)
+        );
     }
 
     /** the aim preview while a spell is armed + this round's placed markers */
@@ -12640,14 +12688,13 @@ export class Game {
             hasTech: (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId),
             flankSpawnSeconds: this.settings.deploy.flankSpawnSeconds ?? 5,
             flankSpawnMult: (seat) => (seat < 0 ? 1 : this.flankSpawnMult[seat]!),
-            needsFlankSpawn: (unit) =>
-                // mechs on flank at battle start — not tied to a specific round, only to flank tiles
-                !unit.flankSpawnDone &&
-                !unit.summoned &&
-                !unit.type.structure &&
-                !unit.type.extra &&
-                this.placement.isOnFlank(unit),
-            rallyRoutes: this.rallyRoutes.filter((r) => r.team === 'player' || r.team === 'enemy'),
+            // mechs on flank at battle start — not tied to a specific round, only to flank tiles
+            needsFlankSpawn: (unit) => this.flankSpawnDue(unit),
+            // by id, as the spells: the last one wins where start circles overlap, and
+            // the list itself is in the order the actions arrived, which differs per client
+            rallyRoutes: this.rallyRoutes
+                .filter((r) => r.team === 'player' || r.team === 'enemy')
+                .sort((a, b) => a.id - b.id),
             oilField: this.oilField,
             oilExpiresRound: this.round + OIL_SPILL_DURATION_ROUNDS - 1,
             spellStrikes,

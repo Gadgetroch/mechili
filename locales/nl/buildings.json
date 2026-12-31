@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Verzamelroute",
-    "description": "Voeg één verzamelroute-lading toe aan je spreukenstrook. Eén keer per wedstrijd."
+    "description": "Voeg één verzamelroute-lading toe aan je spreukenstrook."
   },
   "move_pack": {
     "name": "Pack verplaatsen",

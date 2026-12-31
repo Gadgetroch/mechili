@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Toplanma rotası",
-    "description": "Büyü şeridinize bir adet toplanma rotası yükü ekleyin. Maç başına bir kez."
+    "description": "Büyü şeridinize bir adet toplanma rotası yükü ekleyin."
   },
   "move_pack": {
     "name": "Pack hareketi",

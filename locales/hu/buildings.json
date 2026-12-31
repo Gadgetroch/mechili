@@ -37,7 +37,7 @@
   },
   "rally_route": {
     "name": "Gyülekezési útvonal",
-    "description": "Adj hozzá egy gyülekezési útvonal töltetet a varázslatcsíkodhoz. Meccsenként egyszer."
+    "description": "Adj hozzá egy gyülekezési útvonal töltetet a varázslatcsíkodhoz."
   },
   "move_pack": {
     "name": "Pack mozgatása",
