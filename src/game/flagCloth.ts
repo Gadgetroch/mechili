@@ -14,6 +14,8 @@ const UNIT = W / 1024;
 const NOTCH = 0.13;
 /** the picture sewn on: its left edge and size, as shares of the height */
 const PATCH = { left: 0.24, size: 0.62 };
+/** a banner hangs down from its rod: the same cloth on end, × this wider for its length than a flag; the picture turned upright */
+export const BANNER_WIDER = 1.45;
 
 /** smooth noise 0..1, the same on every machine */
 function noise(x: number, y: number, seed: number): number {
@@ -91,10 +93,18 @@ function wornCloth(): Wear {
     return wear;
 }
 
-function paintPicture(g: CanvasRenderingContext2D, picture: HTMLImageElement | null): void {
+function paintPicture(g: CanvasRenderingContext2D, picture: HTMLImageElement | null, banner: boolean): void {
     const size = PATCH.size * H;
-    const x = PATCH.left * H;
-    const y = (H - size) / 2;
+    let x = PATCH.left * H;
+    let y = (H - size) / 2;
+    g.save();
+    if (banner) {
+        // its up is toward the rod, and it stays square on the wider cloth
+        g.translate(x + (size * BANNER_WIDER) / 2, H / 2);
+        g.scale(BANNER_WIDER, 1);
+        g.rotate(-Math.PI / 2);
+        x = y = -size / 2;
+    }
     g.save();
     g.shadowColor = 'rgba(0, 0, 0, 0.6)';
     g.shadowBlur = 14 * UNIT;
@@ -134,9 +144,10 @@ function paintPicture(g: CanvasRenderingContext2D, picture: HTMLImageElement | n
     g.setLineDash([5 * UNIT, 2.5 * UNIT]);
     g.strokeRect(x, y, size, size);
     g.setLineDash([]);
+    g.restore();
 }
 
-function paint(data: Uint8Array, hex: number, picture: HTMLImageElement | null): void {
+function paint(data: Uint8Array, hex: number, picture: HTMLImageElement | null, banner: boolean): void {
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -174,11 +185,11 @@ function paint(data: Uint8Array, hex: number, picture: HTMLImageElement | null):
     g.setLineDash([9, 7]);
     g.strokeRect(-41, -33, 82, 66);
     g.restore();
-    paintPicture(g, picture);
+    paintPicture(g, picture, banner);
 
     const from = g.getImageData(0, 0, W, H).data;
     const { there, sun, earth, dark } = wornCloth();
-    const patch = { x0: PATCH.left * H - 8 * UNIT, x1: (PATCH.left + PATCH.size) * H + 8 * UNIT, y0: ((1 - PATCH.size) / 2) * H - 8 * UNIT, y1: ((1 + PATCH.size) / 2) * H + 8 * UNIT };
+    const patch = { x0: PATCH.left * H - 8 * UNIT, x1: (PATCH.left + PATCH.size * (banner ? BANNER_WIDER : 1)) * H + 8 * UNIT, y0: ((1 - PATCH.size) / 2) * H - 8 * UNIT, y1: ((1 + PATCH.size) / 2) * H + 8 * UNIT };
     for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
             const at = y * W + x, i = at * 4;
@@ -202,7 +213,7 @@ function paint(data: Uint8Array, hex: number, picture: HTMLImageElement | null):
 }
 
 /** `picture`: a data URL, or '' for none; it is drawn in as soon as it is decoded */
-export function makeFlagTexture(hex: number, picture: string): DataTexture {
+export function makeFlagTexture(hex: number, picture: string, banner = false): DataTexture {
     const data = new Uint8Array(W * H * 4);
     const texture = new DataTexture(data, W, H, RGBAFormat);
     texture.colorSpace = SRGBColorSpace;
@@ -210,12 +221,12 @@ export function makeFlagTexture(hex: number, picture: string): DataTexture {
     texture.minFilter = LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
     texture.anisotropy = 8;
-    paint(data, hex, null);
+    paint(data, hex, null, banner);
     texture.needsUpdate = true;
     if (picture) {
         const image = new Image();
         image.onload = () => {
-            paint(data, hex, image);
+            paint(data, hex, image, banner);
             texture.needsUpdate = true;
         };
         image.src = picture;

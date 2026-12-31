@@ -689,7 +689,7 @@ export class Game {
     private readonly acidFx: AcidFx;
     private readonly forgeFx = new ForgeFx();
     private readonly garrisonFx = new GarrisonFx();
-    private readonly strongholdFlags = new StrongholdFlags();
+    private readonly strongholdFlags = new StrongholdFlags((...at) => this.fireFx.wallFlame(...at));
     private readonly strongholdCommanders: StrongholdCommanders;
     private readonly hordeMarkers: HordeMarkers;
     private readonly towerDebuffFx: TowerDebuffFx;
@@ -11437,7 +11437,7 @@ export class Game {
         // Rooftop commander decoration is off for now — all five pads are
         // archer slots. Re-enable later when the commander returns as a unit.
         this.strongholdCommanders.sync([], () => null, false);
-        this.strongholdFlags.update(this.time, this.placement.allUnits(), this.seats, this.scene);
+        this.strongholdFlags.update(this.time, this.placement.allUnits(), this.seats, this.scene, this.sim?.actors);
     }
 
     /**
@@ -12236,6 +12236,7 @@ export class Game {
         this.towerDebuffFx.clear();
         this.collapseFx.clear();
         this.buildingHazardFx.mend();
+        this.strongholdFlags.mend();
         if (!this.hydrating) {
             // (their colours too: read off the models once)
             for (const u of this.placement.allUnits()) if (u.type.structure && u.members[0]) buildingColorsOf(u.shownModelId, u.members[0].mesh);
@@ -13422,6 +13423,7 @@ export class Game {
             else unit.resetFormation();
         }
         this.buildingHazardFx.mend();
+        this.strongholdFlags.mend();
         this.placement.refaceAll();
         if (this.star && !this.hydrating) {
             // Rooms don't wait on splash / celebrate: overlay them and start
@@ -14201,6 +14203,7 @@ export class Game {
                 this.syncTerrainMeshes();
                 const sceneryShields = livingShieldDisks(this.placement.allUnits());
                 this.buildingHazardFx.spawnFromEvents(battleEvents, this.sim.actors, sceneryShields);
+                this.strongholdFlags.struck(battleEvents);
                 for (const ev of battleEvents) {
                     if (ev.kind === 'spellMeteor') {
                         this.meteorFx.spawnShardImpact(ev.x, ev.z, ev.at);
