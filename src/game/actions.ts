@@ -264,7 +264,7 @@ export interface BuySellAbilityAction {
     kind: 'buySellAbility';
     team: Team;
 }
-/** grants one rally-route charge (Church / Tent, up to rallyRouteBuyMax times a match) */
+/** grants one rally-route charge (Stronghold / Tent, up to rallyRouteBuyMax times a match) */
 export interface BuyRallyRouteAbilityAction {
     kind: 'buyRallyRouteAbility';
     team: Team;
@@ -717,7 +717,7 @@ export interface ActionContext {
     recruitLevel: number[];
     /** per-SEAT level bought units arrive at for the rest of the match (1 = none bought; see buyUnitLevel) */
     unitLevel: number[];
-    /** per-SEAT sell state (own Command Tower): `owned` is permanent, `used` resets each round */
+    /** per-SEAT sell state (own Stronghold): `owned` is permanent, `used` resets each round */
     sellState: { owned: boolean[]; used: number[] };
     /** per-SEAT: rally-route charges bought this match (see rallyRouteBuyMax) */
     rallyRouteBought: number[];

@@ -494,8 +494,6 @@ export type BuildingAbilityId =
     // permanent tracks (normally the Command Tower)
     | 'armyBoosts'
     | 'unitLevel'
-    | 'selling'
-    | 'rallyRoute'
     | 'movePack'
     // spells that carry a `vanguardCost` (normally the Command Tower / Vanguard)
     | 'vanguardSpells'
@@ -503,7 +501,9 @@ export type BuildingAbilityId =
     | 'runeWorks'
     | 'forge'
     | 'forgeSpells'
-    | 'sendSupply';
+    | 'sendSupply'
+    | 'selling'
+    | 'rallyRoute';
 
 /**
  * Per-talent fine-tune on a unit ({@link UnitType.talentMod}), keyed by talent id.

@@ -1636,14 +1636,14 @@
         "credit",
         "armyBoosts",
         "unitLevel",
-        "selling",
-        "rallyRoute",
         "movePack",
         "vanguardSpells",
         "runeWorks",
         "forge",
         "forgeSpells",
-        "sendSupply"
+        "sendSupply",
+        "selling",
+        "rallyRoute"
       ],
       "description": "Panel actions a building can offer. Each is implemented once (HUD + action dispatcher); a building lists the ones it offers in UnitType.abilities ."
     },
