@@ -1472,8 +1472,6 @@ export interface UnitType {
      * cues; `externalIds` + `prompt` are for Voice Design / TTS tools.
      */
     voice?: EntityVoice;
-    /** immune to poison-cloud spells (default: affected) */
-    poisonImmune?: boolean;
     /** combat stats, per individual mech */
     hp: number;
     damage: number;

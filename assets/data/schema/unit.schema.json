@@ -1495,10 +1495,6 @@
           "$ref": "#/definitions/EntityVoice",
           "description": "Spoken VO casting (authoring / future gen). Runtime still plays shipped cues; `externalIds` + `prompt` are for Voice Design / TTS tools."
         },
-        "poisonImmune": {
-          "type": "boolean",
-          "description": "immune to poison-cloud spells (default: affected)"
-        },
         "hp": {
           "type": "number",
           "description": "combat stats, per individual mech"

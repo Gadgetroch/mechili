@@ -1228,8 +1228,6 @@ export class BattleSim {
     private freezeStep = 0;
     /** the walled-in check ran (once, on the battle's first step) */
     private autoMarked = false;
-    /** this battle's auto-marks (autoMarkWalledIn): which seat goes for which wall — for the overlay */
-    readonly autoMarks: { wall: Actor; seat: number }[] = [];
     /** scratch for aimAt (see there) */
     private readonly aimOut = { x: 0, z: 0 };
     private readonly aimBox: WallBox = { owner: null as unknown as Actor, x0: 0, x1: 0, z0: 0, z1: 0, top: 0 };
@@ -1625,6 +1623,10 @@ export class BattleSim {
         const lanes = [...this.productionLanes].sort(([a], [b]) => config.seatRank(a.seat) - config.seatRank(b.seat) || a.id - b.id);
         this.productionLanes.clear();
         for (const [parent, list] of lanes) this.productionLanes.set(parent, list);
+
+        // on their ground from the start: the opening's first targets and a probe sim's sight lines
+        // (prepareProbe) ask before the first full step has seated them
+        for (const a of this.actors) a.footY = this.feetY(a);
 
         this.assignRallyRoutes(config.rallyRoutes ?? []);
 
@@ -9219,7 +9221,6 @@ export class BattleSim {
                     w.targetBy ??= [...w.unit.targetBy];
                     if (w.targetBy[seat] === true) continue;
                     w.targetBy[seat] = true;
-                    this.autoMarks.push({ wall: w, seat });
                 }
             }
         }
