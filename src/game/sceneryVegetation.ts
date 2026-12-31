@@ -23,7 +23,7 @@ import { applyTextureBudget, modelTextureBudget } from './textureBudget';
 import { prefs, type SceneryQuality } from './prefs';
 import { TRANSITION_TAU, type Season } from './weather';
 import { forestLightUniform, forestSnowUniform, forestReach, FOREST_HEIGHTS, loadForestSheet, makeForestTree, setForestSeason, updateForestSeason, WIDEST, type ForestTree } from './forestTrees';
-import { forestCard, loadForestCard, setCardSeason, updateCardSeason, SUMMER_LIGHT_GLSL } from './forestCards';
+import { forestCard, loadForestCard, setCardsBesideSolid, setCardSeason, updateCardSeason, SUMMER_LIGHT_GLSL } from './forestCards';
 import { assetUrl, onAssetOverlaySwitch } from './assets';
 import { summerDryUniform } from './map';
 
@@ -413,6 +413,7 @@ export function createVegetationInstances(kind: VegetationKind, capacity: number
 
 /** `far`: the crossed pictures on every level */
 export function createBillboardInstances(kind: VegetationKind, capacity: number, far = false): InstancedMesh | null {
+    setCardsBesideSolid(solidForest());
     // (an oak set by hand on a map stands as a pine there, a bush is left out)
     const asset = pinesOnly()
         ? (kind === 'pine' || kind === 'oak' ? forestCard('pine', true) : undefined)

@@ -2,7 +2,7 @@
  * The forest's trees and bushes as two crossed pictures: far cheaper than the solid ones
  * (see forestTrees): all of it on medium, the far part on high and ultra. Unlit, with one picture per season and one under snow.
  */
-import { DoubleSide, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, TextureLoader, type BufferGeometry, type Texture } from 'three';
+import { DoubleSide, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, TextureLoader, Vector3, type BufferGeometry, type Texture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assetUrl, onAssetOverlaySwitch } from './assets';
 import { forestLightUniform, forestSnowUniform, type ForestKind, type ForestTree } from './forestTrees';
@@ -52,6 +52,19 @@ const PICTURES: Record<ForestKind, () => Pictures> = {
     }),
 };
 
+/**
+ * The pictures are kept darker than the solid trees (LIMITS in scripts/bake_tree_billboard.py).
+ * Where both stand side by side they get the solid ones' brightness: spring, summer, autumn, snow,
+ * measured in the game against the solid tree. Measure again after a new bake.
+ */
+const BESIDE_SOLID: Record<ForestKind, readonly [number, number, number, number]> = {
+    oak: [1.85, 2.05, 3.85, 1],
+    pine: [1.95, 1.47, 1.64, 1.4],
+    bushRound: [1, 1, 1.5, 0.87],
+    bushTall: [1, 1.12, 2.1, 1.1],
+};
+let besideSolid = false;
+
 interface Card {
     kind: ForestKind;
     small: boolean;
@@ -60,6 +73,8 @@ interface Card {
     snow: Texture;
     /** the picture being faded to */
     mapB: { value: Texture };
+    /** brightness of the picture shown, the one being faded to and the snow's */
+    gain: { value: Vector3 };
     /** file URLs the pictures were loaded from */
     from: string;
     height: number;
@@ -84,6 +99,16 @@ const seasonFade = { value: 0 };
 function bindSeason(card: Card): void {
     card.tree.material.map = card.maps[shownSeason];
     card.mapB.value = card.maps[nextSeason];
+    const [spring, summer, autumn, snow] = besideSolid ? BESIDE_SOLID[card.kind] : [1, 1, 1, 1];
+    const of: Record<Season, number> = { spring, summer, autumn, winter: autumn };
+    card.gain.value.set(of[shownSeason], of[nextSeason], snow);
+}
+
+/** do solid trees stand beside the pictures on this level? */
+export function setCardsBesideSolid(on: boolean): void {
+    if (on === besideSolid) return;
+    besideSolid = on;
+    cards.forEach(bindSeason);
 }
 
 export function setCardSeason(season: Season, immediate: boolean): void {
@@ -166,6 +191,7 @@ function makeCard(kind: ForestKind, small: boolean, height: number, [spring, sum
     // winter keeps the autumn foliage, snow lies on top
     const maps = { spring: spring!, summer: summer!, autumn: autumn!, winter: autumn! };
     const mapB = { value: maps[nextSeason] };
+    const gain = { value: new Vector3(1, 1, 1) };
     const material = new MeshBasicMaterial({
         map: maps[shownSeason],
         // a hard cut-out, no blending: drawn front to back, a hidden tree costs next to nothing
@@ -173,22 +199,23 @@ function makeCard(kind: ForestKind, small: boolean, height: number, [spring, sum
         side: DoubleSide,
     });
     material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, { uSeasonFade: seasonFade, uSeasonMapB: mapB, uSnowMap: { value: snow }, uSnowCover: forestSnowUniform, uSceneLight: forestLightUniform, uDryGrass: summerDryUniform });
+        Object.assign(shader.uniforms, { uGain: gain, uSeasonFade: seasonFade, uSeasonMapB: mapB, uSnowMap: { value: snow }, uSnowCover: forestSnowUniform, uSceneLight: forestLightUniform, uDryGrass: summerDryUniform });
         shader.fragmentShader =
-            'uniform float uSeasonFade;\nuniform sampler2D uSeasonMapB;\nuniform sampler2D uSnowMap;\nuniform float uSnowCover;\nuniform vec3 uSceneLight;\nuniform float uDryGrass;\nvarying float vTreeBase;\n' +
+            'uniform vec3 uGain;\nuniform float uSeasonFade;\nuniform sampler2D uSeasonMapB;\nuniform sampler2D uSnowMap;\nuniform float uSnowCover;\nuniform vec3 uSceneLight;\nuniform float uDryGrass;\nvarying float vTreeBase;\n' +
             shader.fragmentShader
                 .replace('#include <map_fragment>', `#include <map_fragment>
   if (uSeasonFade > 0.001) {
     vec4 seasonTexA = texture2D(map, vMapUv);
     diffuseColor *= mix(seasonTexA, texture2D(uSeasonMapB, vMapUv), uSeasonFade) / max(seasonTexA, vec4(1e-4));
   }
+  diffuseColor.rgb *= mix(uGain.x, uGain.y, uSeasonFade);
 ${SUMMER_LIGHT_GLSL}
   diffuseColor.rgb *= uSceneLight;`)
                 // same snow line as the meadow and the board
                 .replace('#include <color_fragment>', `#include <color_fragment>
   float snowLine = mix(220.0, -15.0, uSnowCover);
   float snowF = max(smoothstep(170.0, 235.0, vTreeBase), smoothstep(snowLine - 40.0, snowLine + 15.0, vTreeBase));
-  diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSnowMap, vMapUv).rgb, snowF);`);
+  diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uSnowMap, vMapUv).rgb * uGain.z, snowF);`);
         shader.vertexShader = 'varying float vTreeBase;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
   vTreeBase = instanceMatrix[3].y;
@@ -199,7 +226,7 @@ ${SUMMER_LIGHT_GLSL}
     attachWindSway(material, height);
     material.customProgramCacheKey = () => 'forest-card';
     const geometry = crossGeometry(height, [spring!, summer!, autumn!, snow!]);
-    return { kind, small, tree: { geometry, material }, maps, snow: snow!, mapB, from, height };
+    return { kind, small, tree: { geometry, material }, maps, snow: snow!, mapB, gain, from, height };
 }
 
 /** the card of this kind, once loaded */
@@ -218,7 +245,11 @@ export async function loadForestCard(kind: ForestKind, height: number, small = f
     try {
         const pictures = await Promise.all(urls.map((url) => loader.loadAsync(url)));
         for (const picture of pictures) picture.colorSpace = SRGBColorSpace;
-        if (!cards.has(id)) cards.set(id, makeCard(kind, small, height, pictures, urls.join('|')));
+        if (!cards.has(id)) {
+            const card = makeCard(kind, small, height, pictures, urls.join('|'));
+            bindSeason(card);
+            cards.set(id, card);
+        }
     } catch (e) {
         console.error(`[forestCards] '${kind}' failed`, e);
     }
