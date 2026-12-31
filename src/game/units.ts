@@ -147,7 +147,7 @@ export interface TechDef {
         /** extra projectiles per attack (summed across owned talents) */
         projectileCountAdd: number;
         splashRadius: number;
-        /** × the type's damage against buildings and walls (UnitType.buildingDamageMult) */
+        /** × the type's damage against walls and towers (UnitType.buildingDamageMult) */
         buildingDamage: number;
         /** × aim scatter (UnitType.aimSpread; a type without one counts as 1) */
         aimSpread: number;
@@ -668,6 +668,12 @@ export interface UnitType {
     /** structures don't bob and never rotate to face anything (but are valid facing targets) */
     structure?: boolean;
     /**
+     * A structure that takes no extra damage from siege weapons ({@link buildingDamageMult} above 1
+     * counts as 1; a weakness below 1 still holds): the base's own buildings. Omit = it takes it,
+     * as walls, gates, towers and any other military building do.
+     */
+    noSiegeBonus?: boolean;
+    /**
      * A base building every side starts with, and where it stands: the
      * Stronghold at the back center, the research and command towers per seat
      * (see BASE_ANCHORS). One type per anchor; buildings without it (a wall, a
@@ -1072,8 +1078,20 @@ export interface UnitType {
      */
     projectileLeadCurve?: boolean;
     /**
-     * × this unit's damage against buildings and walls — a siege weapon.
-     * Omit = 1.
+     * A single-shot lobber with a {@link fireConeDeg} that finds its range (the catapult).
+     * On a standing target every throw at the same spot scatters less: × `steps` (first throw,
+     * second, … the last one holds), and once a throw has struck its target × `hit`. The spot
+     * holds while the shooter stays put and its next target stands within `spot` of the last
+     * (`wallSpot` from one wall piece to another); a volley (Grapeshot) never narrows.
+     * On a moving target it first misjudges the way: the throw lands `movingMiss` units off, short
+     * or long (first throw at that pack, second, … the last one holds; at full range, less when
+     * nearer). Another pack starts over.
+     */
+    zeroIn?: { steps: number[]; hit: number; spot: number; wallSpot: number; movingMiss: number[] };
+    /**
+     * × this unit's damage against walls, gates, towers and other military buildings — a siege
+     * weapon. A bonus (above 1) never counts against {@link noSiegeBonus} buildings (Stronghold,
+     * Church, Garrison, Tent). Omit = 1.
      */
     buildingDamageMult?: number;
     /**
@@ -1112,8 +1130,8 @@ export interface UnitType {
     projectileLaunchAngleDeg?: number;
     /**
      * Ballistic only: stretch the solved parabola in time (same path, longer
-     * hang). 1 = normal; 2 = twice as slow. When set ≠ 1, aim is the target's
-     * position at fire time (no lead) so movers walk out from under the lob.
+     * hang). 1 = normal; 2 = twice as slow. The shot leads its target by this
+     * longer flight, in a straight line: who turns or stops still gets away.
      */
     projectileBallisticTimeScale?: number;
     /** homing shots re-aim mid-flight and hit ONLY their victim — a guaranteed hit (shields still block) */

@@ -857,7 +857,7 @@ export class SelectionInfoBuilder {
 
 /**
  * The details pane's "Hits" line, after the layers: what the unit is especially strong
- * against, joined (only buildings and walls so far — ResolvedStats.buildingDamageMult, talents included).
+ * against, joined (only walls and towers so far — ResolvedStats.buildingDamageMult, talents included).
  */
 function strengthsLabel(walls: number): string {
     const parts: string[] = [];

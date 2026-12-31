@@ -372,6 +372,8 @@ const COLLAPSE_SPEED = 78;
 
 /** ballista / catapult lob — strong enough to read as an arc at long range */
 const BALLISTIC_GRAVITY = 28;
+/** UnitType.zeroIn: a target slower than this (units/s) stands, a shooter moved less than this stayed put */
+const ZERO_IN_STILL = 1;
 
 /** a planned shot: muzzle, launch velocity and the point it aims at */
 interface ShotPlan {
@@ -1794,9 +1796,12 @@ export class BattleSim {
         knockDir?: { x: number; z: number },
         channel: DamageChannel = 'shielded',
     ): void {
-        // siege weapons: × their damage against buildings and walls (UnitType.buildingDamageMult,
-        // talents may change it — the catapult's grapeshot)
-        if (target.unit.type.structure) amount *= this.resolved.get(source)?.buildingDamageMult ?? source.type.buildingDamageMult ?? 1;
+        // siege weapons: × their damage against walls and towers (UnitType.buildingDamageMult,
+        // talents may change it — the catapult's grapeshot); the base's buildings take no bonus
+        if (target.unit.type.structure) {
+            const mult = this.resolved.get(source)?.buildingDamageMult ?? source.type.buildingDamageMult ?? 1;
+            amount *= target.unit.type.noSiegeBonus ? Math.min(1, mult) : mult;
+        }
         // its element's weakness / resistance (UnitType.elementTaken)
         const el = this.hitElement(source);
         if (el) amount *= this.elementTakenOf(target, el);
@@ -7421,8 +7426,37 @@ export class BattleSim {
         const n = Math.max(1, Math.floor(this.statsOf(a).projectileCount));
         // a shooter that kneels to fire stays put until it is up again
         if (a.unit.type.fireRoot) a.rootedUntil = this.elapsed + a.unit.type.fireRoot;
+        if (a.unit.type.zeroIn) this.zeroIn(a, target, n);
         for (let i = 0; i < n; i++) {
             this.fire(a, target, damage, speed, i);
+        }
+        a.volleys = (a.volleys ?? 0) + 1;
+        if (a.unit.type.zeroIn) a.ranged = { unit: target.unit, throws: a.ranged?.unit === target.unit ? a.ranged.throws + 1 : 1 };
+    }
+
+    /** {@link UnitType.zeroIn}: it walks, not just shuffles about */
+    private onTheMove(target: Actor): boolean {
+        return hypot(target.mvX, target.mvZ) > ZERO_IN_STILL * (this.prevStepDt || 1e-3);
+    }
+
+    /** {@link UnitType.zeroIn}, before a throw: one more at the same spot, or a new spot to find */
+    private zeroIn(a: Actor, target: Actor, shots: number): void {
+        const spec = a.unit.type.zeroIn!;
+        if (shots > 1 || this.onTheMove(target)) {
+            a.zeroed = undefined;
+            return;
+        }
+        const wall = !!target.unit.type.wall;
+        const { x, z } = this.aimAt(target, a.x, a.z, true);
+        const was = a.zeroed;
+        const reach = was?.wall && wall ? spec.wallSpot : spec.spot;
+        if (was && hypot(a.x - was.fromX, a.z - was.fromZ) <= ZERO_IN_STILL && hypot(x - was.x, z - was.z) <= reach) {
+            was.throws++;
+            was.x = x;
+            was.z = z;
+            was.wall = wall;
+        } else {
+            a.zeroed = { x, z, fromX: a.x, fromZ: a.z, wall, throws: 0, hit: false };
         }
     }
 
@@ -7489,19 +7523,39 @@ export class BattleSim {
     /**
      * A ballistic shooter with a fire cone turns onto where its shot meets the target, not onto
      * the target: (dx, dz) to it from `a`, led by the shot's flight (a straight shot's horizontal
-     * speed, refined twice). Others: (dx, dz) as they are.
+     * speed; a fixed lob's hang time, longer the farther it goes), refined a few times. Others:
+     * (dx, dz) as they are.
      */
     private coneLead(a: Actor, target: Actor, dx: number, dz: number): { x: number; z: number } {
         const at = a.unit.type;
-        // (a fixed lob — the mortar — aims where the target is now, no lead)
-        if (at.fireConeDeg === undefined || !at.projectileBallistic || !at.projectileSpeed || at.projectileLaunchAngleDeg !== undefined) return { x: dx, z: dz };
+        if (at.fireConeDeg === undefined || !at.projectileBallistic || !at.projectileSpeed) return { x: dx, z: dz };
         const hSpeed = at.projectileSpeed / CLASSIC_LOFT_TIME[0]!;
+        const lob = at.projectileLaunchAngleDeg;
+        // a fixed lob (the catapult) over level ground: t = √(2·R·tanθ / g), × its stretched hang
+        const lobK = lob === undefined ? 0 : (2 * detSin((lob * Math.PI) / 180)) / (detCos((lob * Math.PI) / 180) * BALLISTIC_GRAVITY * (at.projectileGravityMult ?? 1));
+        const hang = at.projectileBallisticTimeScale ?? 1;
         let x = dx;
         let z = dz;
-        for (let i = 0; i < 2; i++) {
-            const o = this.leadOffset(at, target, hypot(x, z) / hSpeed);
+        // (seconds in the air: a lob's lead is long, it takes more rounds to settle)
+        for (let i = lob === undefined ? 2 : 5; i > 0; i--) {
+            const dist = hypot(x, z);
+            const o = this.leadOffset(at, target, lob === undefined ? dist / hSpeed : Math.sqrt(dist * lobK) * hang);
             x = dx + o.x;
             z = dz + o.z;
+        }
+        const miss = at.zeroIn?.movingMiss;
+        if (miss && this.onTheMove(target)) {
+            // misjudged, the same way until the throw is out (it turns onto that very point):
+            // short or long, up to 45° aside of the line to it
+            const throws = a.ranged?.unit === target.unit ? a.ranged.throws : 0;
+            const dist = hypot(x, z) || 1e-6;
+            const seed = a.index * 100003 + (a.volleys ?? 0) * 97 + 59;
+            const far = (miss[Math.min(throws, miss.length - 1)] ?? 0) * Math.min(1, dist / at.range) * (0.75 + 0.25 * detHash01(seed));
+            const turn = (detHash01(seed + 17) - 0.5) * (Math.PI / 2);
+            const way = (detHash01(seed + 41) < 0.5 ? -far : far) / dist;
+            const c = detCos(turn);
+            const s = detSin(turn);
+            return { x: x + (x * c - z * s) * way, z: z + (x * s + z * c) * way };
         }
         return { x, z };
     }
@@ -7573,6 +7627,7 @@ export class BattleSim {
             })(),
             target: at.homing ? target : undefined,
             ...(target.unit.type.wall ? { aimWall: target } : {}),
+            ...(a.zeroed ? { zeroing: { at: a.zeroed, target } } : {}),
             // a real rock (not the hammerer's swelling blast disc) is a body once it lands
             ...((at.projectileStyle ?? 'bolt') === 'stone' && at.projectileScaleEnd == null && !at.homing
                 ? {
@@ -7912,7 +7967,7 @@ export class BattleSim {
         let targetX = aimAt.x;
         let targetZ = aimAt.z;
         // a shooter with a fire cone throws straight ahead, as far as where it led the target to
-        const coneThrow = at.fireConeDeg !== undefined && !!at.projectileBallistic && at.projectileLaunchAngleDeg === undefined;
+        const coneThrow = at.fireConeDeg !== undefined && !!at.projectileBallistic;
         if (at.fireConeDeg !== undefined) {
             const led = coneThrow ? this.coneLead(a, target, targetX - a.x, targetZ - a.z) : null;
             const far = led ? hypot(led.x, led.z) : hypot(targetX - a.x, targetZ - a.z);
@@ -8022,9 +8077,6 @@ export class BattleSim {
                 const tanT = sinT / cosT;
                 gravity = BALLISTIC_GRAVITY * (at.projectileGravityMult ?? 1);
                 const timeScale = Math.max(1e-3, at.projectileBallisticTimeScale ?? 1);
-                // Stretched hang: aim where the target is NOW (no lead). Movers
-                // close under the lob and the stone lands behind them.
-                const aimNow = timeScale !== 1;
 
                 const solveSpeed = (R: number, drop: number): number => {
                     // drop = aimY - muzzleY; need R·tanθ − drop > 0 to land on the ray.
@@ -8034,31 +8086,23 @@ export class BattleSim {
                 };
 
                 let muzzle: number;
-                if (aimNow) {
-                    aimX = targetX;
-                    aimZ = targetZ;
-                    aimAlt = target.altitude;
+                // Seed flight time from a level-ground guess, then refine lead
+                // (by the stretched hang: that is how long it is in the air).
+                muzzle = solveSpeed(flatDist, 0);
+                if (muzzle < 0) muzzle = speed;
+                flightTime = Math.max(1e-3, flatDist / (muzzle * cosT));
+                for (let i = 0; i < 2; i++) {
+                    const ahead = lead(flightTime * timeScale);
+                    aimX = ahead.x;
+                    aimZ = ahead.z;
+                    aimAlt = ahead.alt;
                     dx = aimX - mx;
                     dz = aimZ - mz;
                     flatDist = hypot(dx, dz) || 1e-6;
-                } else {
-                    // Seed flight time from a level-ground guess, then refine lead.
-                    muzzle = solveSpeed(flatDist, 0);
-                    if (muzzle < 0) muzzle = speed;
+                    resolveAimHeight();
+                    muzzle = solveSpeed(flatDist, dy);
+                    if (muzzle < 0) muzzle = Math.max(speed, flatDist * 0.85);
                     flightTime = Math.max(1e-3, flatDist / (muzzle * cosT));
-                    for (let i = 0; i < 2; i++) {
-                        const ahead = lead(flightTime);
-                        aimX = ahead.x;
-                        aimZ = ahead.z;
-                        aimAlt = ahead.alt;
-                        dx = aimX - mx;
-                        dz = aimZ - mz;
-                        flatDist = hypot(dx, dz) || 1e-6;
-                        resolveAimHeight();
-                        muzzle = solveSpeed(flatDist, dy);
-                        if (muzzle < 0) muzzle = Math.max(speed, flatDist * 0.85);
-                        flightTime = Math.max(1e-3, flatDist / (muzzle * cosT));
-                    }
                 }
                 if (useSpread) {
                     const spread = this.aimSpread(a, target, flatDist, shotIndex);
@@ -8081,7 +8125,7 @@ export class BattleSim {
                 expectedFlight = flightTime;
 
                 // Same path, slower clock: v' = v/s, g' = g/s² (not g/s — that
-                // drops the lob short). Aim stays where the target was at fire.
+                // drops the lob short).
                 if (timeScale !== 1) {
                     vx /= timeScale;
                     vy /= timeScale;
@@ -8179,7 +8223,11 @@ export class BattleSim {
         const distF = Math.min(1.5, flatDist / range);
         // towers (big sizeR) fan across the facade; dwarves stay tight
         const sizeF = Math.min(2.4, 0.5 + sizeR / 2.8);
-        const aimMul = this.statsOf(shooter).aimSpread ?? 1;
+        // …and a shooter that finds its range scatters less with every throw (UnitType.zeroIn)
+        const steps = at.zeroIn?.steps;
+        const zeroed = shooter.zeroed;
+        const found = !steps || !zeroed ? 1 : zeroed.hit ? at.zeroIn!.hit : steps[Math.min(zeroed.throws, steps.length - 1)] ?? 1;
+        const aimMul = (this.statsOf(shooter).aimSpread ?? 1) * found;
         const spreadLat = (0.28 + distF * 1.15) * sizeF * aimMul;
         const spreadY = (0.2 + distF * 0.85) * Math.min(2.1, 0.35 + visualH / 5) * aimMul;
 
@@ -8803,7 +8851,7 @@ export class BattleSim {
      * `shotDir` = projectile travel xz (preferred); else radial from blast center.
      */
     private explode(
-        p: { damage: number; team: BattleTeam; source: Unit },
+        p: { damage: number; team: BattleTeam; source: Unit; zeroing?: Projectile['zeroing'] },
         x: number,
         z: number,
         radius: number,
@@ -8824,6 +8872,7 @@ export class BattleSim {
                 const px = Math.max(box.x0, Math.min(box.x1, x));
                 const pz = Math.max(box.z0, Math.min(box.z1, z));
                 if (hypot(px - x, pz - z) > radius) continue;
+                if (p.zeroing?.target === a) p.zeroing.at.hit = true;
                 this.applyDamage(p.source, a, p.damage * this.damageTakenMult(a), { x: a.x - x, z: a.z - z }, 'direct');
                 continue;
             }
@@ -8840,6 +8889,7 @@ export class BattleSim {
                 continue;
             }
             if (hypot(a.x - x, a.z - z) > radius + a.radius) continue;
+            if (p.zeroing?.target === a) p.zeroing.at.hit = true;
             const dealt = p.damage * this.damageTakenMult(a) * this.coverMult(a, 'splash');
             const knock =
                 shotDir && hypot(shotDir.x, shotDir.z) > 1e-6

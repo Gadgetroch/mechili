@@ -7,6 +7,17 @@ import type { RallyRoute } from './tactics';
 import { type BattleTeam, type DeathWear, type Unit, type UnitType, type WallCover } from './units';
 import type { TypeRegistry } from './content/typeRegistry';
 
+/** a shooter's found range ({@link UnitType.zeroIn}): the spot, where it stood, throws at it so far */
+export interface ZeroedIn {
+    x: number;
+    z: number;
+    fromX: number;
+    fromZ: number;
+    wall: boolean;
+    throws: number;
+    hit: boolean;
+}
+
 export interface Actor {
     unit: Unit;
     mesh: Group;
@@ -147,6 +158,12 @@ export interface Actor {
     prevTurretYaw: number;
     /** a vehicle's crush: the last time it hit each big enemy (by actor index) */
     crushHitAt?: Map<number, number>;
+    /** how far it has found its range on a standing target ({@link UnitType.zeroIn}); none yet = undefined */
+    zeroed?: ZeroedIn;
+    /** the pack it last threw at and how often in a row ({@link UnitType.zeroIn}, moving targets) */
+    ranged?: { unit: Unit; throws: number };
+    /** volleys let go so far (seeds the miss of {@link UnitType.zeroIn}) */
+    volleys?: number;
     /** a trampler's lost speed (UnitType.trample): 0 = full, won back over time */
     trampleSlow?: number;
     /** a wall crawler off the ground (UnitType.wallCrawler, the sim's stepCrawl): its feet's height, unset on the ground */
@@ -717,6 +734,8 @@ export interface Projectile {
     target?: Actor;
     /** a shot at a wall: stone it meets within {@link WALL_AIM_PAD} of this wall's strikes this wall */
     aimWall?: Actor;
+    /** thrown by a shooter finding its range: striking `target` with its blast settles it */
+    zeroing?: { at: ZeroedIn; target: Actor };
     ttl: number;
     /** a physical stone (bounces, rolls, keeps striking) — see {@link StoneState} */
     stone?: StoneState;
