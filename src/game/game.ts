@@ -60,8 +60,10 @@ import {
 } from './forgeRecipes';
 import { AiOpponent, type Opponent } from './ai';
 import { AI_WALL_ID, orderedWallPlan, planGateSlots } from './aiWalls';
-import type { AiThinkHost } from './aiThink';
+import type { AiThinkHost, Board } from './aiThink';
 import { AiThinkMatch } from './aiThinkMatch';
+import { boardOf, boardToJson } from './battleRun';
+import type { SimConfig } from './simConfig';
 import { DEFAULT_AI_DIFFICULTY, DEFAULT_AI_PERSONALITY, resolvePersonality, type AiDifficulty, type AiStyle } from './aiProfile';
 import { recordBattle, type BattleRecord } from './aiThreat';
 import { applyFlags, changedFlags, orNone, packCells, snapshotFlags, type BattleCarry } from './battleCarry';
@@ -2055,7 +2057,7 @@ export class Game {
         // always available: read-only look at this round's horde camps
         (window as unknown as { mechiliHorde?: () => unknown }).mechiliHorde = () => this.hordeDebugInfo();
         // dev server (or ?mechiliTest): the running match, for scripted checks (the tutorial walkthrough test)
-        if (import.meta.env.DEV || location.search.includes('mechiliTest')) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
+        if (scriptable()) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
         // console-callable graphics benchmark: mechiliBenchmark() or mechiliBenchmark({ stepMs: 3000 })
         (window as unknown as { mechiliBenchmark?: (opts?: BenchmarkOptions) => Promise<unknown> }).mechiliBenchmark =
             (opts) => {
@@ -12627,7 +12629,7 @@ export class Game {
         // Here, not in the BattleSim: other sims (fire-coverage probe, AI) share this terrain and
         // must never touch a running battle's ice.
         this.map.terrain.resetBattleIce();
-        this.sim = new BattleSim(this.placement.allUnits(), {
+        const config: SimConfig = {
             terrain: this.map.terrain,
             water: water.water,
             waterFrozen: water.frozen,
@@ -12662,7 +12664,9 @@ export class Game {
             loadoutOf: (seat: SeatId) => this.loadoutOf(seat),
             types: this.types,
             strongholdLifeline: this.settings.strongholdMode === 'lifeline',
-        });
+        };
+        if (scriptable()) this.battleBoard = boardOf(this.placement.allUnits(), config, this.seats.length, postedUnitsRules(this.settings.postedUnits).scores);
+        this.sim = new BattleSim(this.placement.allUnits(), config);
         const hashParts = this.stateHashParts();
         this.battleStartHash = hashParts.total;
         this.battleStartFlags = snapshotFlags(this.placement.allUnits());
@@ -12846,6 +12850,19 @@ export class Game {
             }
         }
         return { x: cx + ox, z: cz + oz };
+    }
+
+    /** the last battle as it began, to work out variations of (battleBatch); kept on the dev server only */
+    battleBoard: Board | null = null;
+
+    /** …as a file for `npm run batch -- … --board` (from the console: mechiliGame.saveBoard()) */
+    saveBoard(): void {
+        if (!this.battleBoard) throw new Error('no battle yet');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([boardToJson(this.battleBoard)], { type: 'application/json' }));
+        link.download = `board-round-${this.round}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
     }
 
     /**
@@ -15548,6 +15565,9 @@ export class Game {
     }
 
 }
+
+/** the dev server (or ?mechiliTest): the match is there for scripts, as window.mechiliGame */
+const scriptable = () => import.meta.env.DEV || location.search.includes('mechiliTest');
 
 /** yaw so local +Z points from (ax,az) toward (bx,bz); 0 if the points coincide */
 function yawToward(ax: number, az: number, bx: number, bz: number): number {

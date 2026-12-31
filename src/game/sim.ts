@@ -133,7 +133,8 @@ import {
 } from './buildingCollapse';
 import type { CpuTimings } from '../ui/debug';
 import { type SimConfig, type SpellStrike, type SpellZone, type SpellRise, type SpellIgnite } from './simConfig';
-import { type Actor, newActor, actorTeam, actorSeat, hasShieldHp, type DamageChannel, HURT_BAR_SECONDS, type Projectile, type SimEvent } from './simActor';
+import { settleFields } from './settleFields';
+import { type Actor, type ActorTechs, newActor, actorTeam, actorSeat, hasShieldHp, type DamageChannel, HURT_BAR_SECONDS, type Projectile, type SimEvent } from './simActor';
 
 /** golden units take 30% less damage on top of debuff immunity */
 export const GOLDEN_DAMAGE_TAKEN_MULT = 0.7;
@@ -739,6 +740,9 @@ interface RouteGraph {
     /** half the walker's size it was laid for, as boxes are grown by it */
     pad: number;
     nodes: { x: number; z: number }[];
+    /** …and flat, for the search over them */
+    xs: Float64Array;
+    zs: Float64Array;
     /** which corner sees which: 0 = not asked yet, 1 = clear, 2 = blocked, 3 = joined by a crossing */
     seen: Uint8Array;
     /** per corner: the way from it to every corner (Infinity = none), worked out when first asked */
@@ -810,7 +814,14 @@ function segmentHitsWall(
 ): boolean {
     const dx = x1 - x0;
     const dz = z1 - z0;
+    // (most boxes lie clear off the line's own rectangle; the hair's breadth keeps every close call to the test below)
+    const off = pad + 1e-6;
+    const minX = Math.min(x0, x1) - off;
+    const maxX = Math.max(x0, x1) + off;
+    const minZ = Math.min(z0, z1) - off;
+    const maxZ = Math.max(z0, z1) + off;
     for (const r of boxes) {
+        if (r.x1 < minX || r.x0 > maxX || r.z1 < minZ || r.z0 > maxZ) continue;
         if (skip && skip.includes(r)) continue;
         let t0 = 0;
         let t1 = 1;
@@ -1115,6 +1126,61 @@ function rangedWeapon(t: UnitType): boolean {
     return !!(t.projectileSpeed || t.convertRay || t.rampBeam || t.flame || t.lightning);
 }
 
+/** cells of the {@link CellGrid} kept as a plain array: this many each way from the middle (±512 world units) */
+const GRID_HALF = 64;
+const GRID_SIDE = GRID_HALF * 2;
+
+/** actors by the {@link HASH_CELL} they stand in; a cell keeps the order they were added in */
+class CellGrid {
+    /** the occupied cells' rectangle (min > max: none) */
+    minX = Infinity;
+    maxX = -Infinity;
+    minZ = Infinity;
+    maxZ = -Infinity;
+    private readonly cells: (Actor[] | undefined)[] = new Array<Actor[] | undefined>(GRID_SIDE * GRID_SIDE).fill(undefined);
+    /** the cells filled since the last clear — their arrays are used again */
+    private readonly used: Actor[][] = [];
+    /** far off the board */
+    private readonly outside = new Map<number, Actor[]>();
+
+    clear(): void {
+        for (const c of this.used) c.length = 0;
+        this.used.length = 0;
+        if (this.outside.size > 0) this.outside.clear();
+        this.minX = this.minZ = Infinity;
+        this.maxX = this.maxZ = -Infinity;
+    }
+
+    add(a: Actor): void {
+        const cx = Math.floor(a.x / HASH_CELL);
+        const cz = Math.floor(a.z / HASH_CELL);
+        if (cx < this.minX) this.minX = cx;
+        if (cx > this.maxX) this.maxX = cx;
+        if (cz < this.minZ) this.minZ = cz;
+        if (cz > this.maxZ) this.maxZ = cz;
+        const ix = cx + GRID_HALF;
+        const iz = cz + GRID_HALF;
+        if (ix >= 0 && iz >= 0 && ix < GRID_SIDE && iz < GRID_SIDE) {
+            const i = ix * GRID_SIDE + iz;
+            const cell = (this.cells[i] ??= []);
+            if (cell.length === 0) this.used.push(cell);
+            cell.push(a);
+            return;
+        }
+        const key = (cx + 2048) * 4096 + (cz + 2048);
+        const cell = this.outside.get(key);
+        if (cell) cell.push(a);
+        else this.outside.set(key, [a]);
+    }
+
+    at(cx: number, cz: number): Actor[] | undefined {
+        const ix = cx + GRID_HALF;
+        const iz = cz + GRID_HALF;
+        if (ix >= 0 && iz >= 0 && ix < GRID_SIDE && iz < GRID_SIDE) return this.cells[ix * GRID_SIDE + iz];
+        return this.outside.size > 0 ? this.outside.get((cx + 2048) * 4096 + (cz + 2048)) : undefined;
+    }
+}
+
 export class BattleSim {
     private static readonly STEP = 1 / SIM_HZ;
 
@@ -1172,9 +1238,9 @@ export class BattleSim {
     private readonly debuffUntil = new Map<SeatId, number>();
     /** when each command tower / research centre fell (unit id → seconds) — read by the AI's last-battle record, never by the sim */
     readonly towerFellAt = new Map<number, number>();
-    private readonly hash = new Map<number, Actor[]>();
+    private readonly hash = new CellGrid();
     /** spatial hash of every attackable actor (incl. structures) for targeting / bullets */
-    private readonly targetHash = new Map<number, Actor[]>();
+    private readonly targetHash = new CellGrid();
     /** the biggest radius in {@link targetHash} — bounds how far a search must look */
     private targetHashMaxRadius = 0;
     /**
@@ -1189,6 +1255,8 @@ export class BattleSim {
     private readonly structures: Actor[] = [];
     /** this step's live walls as board rectangles (see rebuildStructureList) */
     private readonly wallBoxes: WallBox[] = [];
+    /** …by their wall */
+    private readonly wallBoxOf = new Map<Actor, WallBox>();
     /** …and everything the way round walls must also go round: walls plus base
      *  buildings (a square around each one's circle), so a wall run into a tower
      *  or the Stronghold is one obstacle */
@@ -1197,9 +1265,9 @@ export class BattleSim {
      * routeBoxes as one side walks them: less its own gates (wall.gate) —
      * filled per side on demand, this step; empty while no gate stands
      */
-    private readonly sideRouteBoxes = new Map<string, WallBox[]>();
+    private readonly sideRouteBoxes = new Map<number, WallBox[]>();
     /** per side, the one rectangle round all it walks round this step (filled on demand) */
-    private readonly sideRouteBounds = new Map<string, { x0: number; x1: number; z0: number; z1: number }>();
+    private readonly sideRouteBounds = new Map<number, { x0: number; x1: number; z0: number; z1: number }>();
     /** a gate stands this step (see sideRouteBoxes) */
     private gates = false;
     /** counts the walls' layout changes (a wall fell): ways round planned before are stale */
@@ -1241,7 +1309,7 @@ export class BattleSim {
      * Depends only on routeBoxes' rectangles, so it is kept until one of them
      * changes (routeSig) — the same tests, asked once instead of every plan.
      */
-    private readonly routeGraphs = new Map<string, RouteGraph>();
+    private readonly routeGraphs = new Map<number, RouteGraph>();
     /** routeBoxes' rectangles the routeGraphs were worked out for (x0, x1, z0, z1 per box) */
     private readonly routeSig: number[] = [];
     /** boatReachable's answers this step, by boat, wade step and reach */
@@ -1617,6 +1685,8 @@ export class BattleSim {
             a.cooldown = (nth % 5) * (stats.attackInterval / 5);
         });
 
+        for (const a of this.actors) this.enlist(a);
+
         this.assignRallyRoutes(config.rallyRoutes ?? []);
 
         let mobile = 0;
@@ -1629,7 +1699,15 @@ export class BattleSim {
         this.lastMobileCount = mobile;
         this.softCrowdOverload = mobile > SOFT_CROWD_LIMIT;
         this.lastSoftCrowd = !this.softCrowdOverload;
+
+        if (!BattleSim.settled) {
+            BattleSim.settled = true;
+            settleFields(new BattleSim([], { ...config, rallyRoutes: [], spellStrikes: [], spellZones: [], spellIgnites: [], spellRises: [], hazardPours: [], oilField: undefined }));
+        }
     }
+
+    /** the first sim of the page settled the fields of all: with an empty one (settleFields) */
+    private static settled = false;
 
     /** snapshot at battle start: mechs whose collision circle touches a
      *  route's start circle march to a matching offset at mid, then the same
@@ -1851,6 +1929,123 @@ export class BattleSim {
         return a.empUntil > this.elapsed + 1e-9;
     }
 
+    /**
+     * Those alive when the step's fighting starts (refreshLiving), in canonical order — the passes of
+     * a step go over them instead of over every corpse. One that falls meanwhile is still in it:
+     * each pass asks `alive` itself.
+     */
+    private readonly living: Actor[] = [];
+    /** someone came to life or joined: `living` is gathered anew from all of them */
+    private livingStale = true;
+    /** whose last step's position still differs from this one's (rememberPositions) */
+    private stirring: Actor[] = [];
+    /** those with a job of their own, dead ones too, in canonical order: what a type is never changes */
+    private readonly tramplers: Actor[] = [];
+    private readonly chargers: Actor[] = [];
+    private readonly crawlers: Actor[] = [];
+    private readonly wheeled: Actor[] = [];
+    private readonly rayCasters: Actor[] = [];
+    private readonly beamCasters: Actor[] = [];
+    private readonly flamers: Actor[] = [];
+    private readonly rockets: Actor[] = [];
+    private readonly riders: Actor[] = [];
+    private readonly gateWalls: Actor[] = [];
+    private readonly builtOnes: Actor[] = [];
+    /** who may hold up a ward dome (domeOf) */
+    private readonly wardens: Actor[] = [];
+    /** the ward extras' packs, once per body (livingShieldDisks) */
+    private readonly wardUnits: Unit[] = [];
+    /** still riding in on the flank / not yet summoned: the passes that end it */
+    private readonly arriving: Actor[] = [];
+    private readonly dormant: Actor[] = [];
+    /** the longest any spread talent of the types here lasts, and its widest factor (crowdRadius) */
+    private spreadSeconds = 0;
+    private spreadMost = 1;
+    /** the longest hull here: its spine reaches past its circle (pushApart) */
+    private hullReach = 0;
+
+    /** files an actor under its jobs — in canonical order: at battle start after the sort, later ones as they come */
+    private enlist(a: Actor): void {
+        const t = a.unit.type;
+        this.livingStale = true;
+        this.stirring.push(a);
+        if (t.trample) this.tramplers.push(a);
+        if (t.charge) this.chargers.push(a);
+        if (t.wallCrawler) this.crawlers.push(a);
+        if (t.wheeled) this.wheeled.push(a);
+        if (t.convertRay) this.rayCasters.push(a);
+        if (t.rampBeam) this.beamCasters.push(a);
+        if (t.flame) this.flamers.push(a);
+        if (t.rocket) this.rockets.push(a);
+        if (a.ride) this.riders.push(a);
+        if (t.wall?.gate) this.gateWalls.push(a);
+        if (t.structure) this.builtOnes.push(a);
+        if (t.shield || a.dome) this.wardens.push(a);
+        if (t.shield) this.wardUnits.push(a.unit);
+        if (a.spawnUntil > 0) this.arriving.push(a);
+        if (!a.appeared) this.dormant.push(a);
+        const spread = this.spreadOf(t);
+        this.spreadSeconds = Math.max(this.spreadSeconds, spread.seconds);
+        for (const tech of spread.list) this.spreadMost = Math.max(this.spreadMost, tech.battleSpread!.radiusMult);
+        if (t.vehicle?.hull) this.hullReach = Math.max(this.hullReach, t.vehicle.hull.halfLength);
+    }
+
+    private refreshLiving(): void {
+        const list = this.living;
+        if (this.livingStale) {
+            this.livingStale = false;
+            list.length = 0;
+            for (const a of this.actors) if (a.alive) list.push(a);
+            return;
+        }
+        let n = 0;
+        for (let i = 0; i < list.length; i++) {
+            const a = list[i]!;
+            if (a.alive) list[n++] = a;
+        }
+        list.length = n;
+    }
+
+    /**
+     * Where everything stood a step ago — rendering interpolates prev → current. A corpse at rest
+     * (nothing of it changed over a whole step) needs no more of it, until it is alive again (stir).
+     */
+    private rememberPositions(dt: number): void {
+        const list = this.stirring;
+        let n = 0;
+        for (let i = 0; i < list.length; i++) {
+            const a = list[i]!;
+            const mvX = a.x - a.prevX;
+            const mvZ = a.z - a.prevZ;
+            const rests =
+                !a.alive &&
+                a.hurtTimer <= 0 &&
+                mvX === 0 &&
+                mvZ === 0 &&
+                a.prevAltitude === a.altitude &&
+                a.prevFacing === a.facing &&
+                a.prevTurretYaw === a.turretYaw &&
+                a.prevFlightPitch === a.flightPitch;
+            a.mvX = mvX;
+            a.mvZ = mvZ;
+            a.prevX = a.x;
+            a.prevZ = a.z;
+            a.prevAltitude = a.altitude;
+            a.prevFacing = a.facing;
+            a.prevTurretYaw = a.turretYaw;
+            a.prevFlightPitch = a.flightPitch;
+            if (a.hurtTimer > 0) a.hurtTimer -= dt;
+            if (!rests) list[n++] = a;
+        }
+        list.length = n;
+    }
+
+    /** it came to life just now (a summon's moment, a brood set free) */
+    private stir(a: Actor): void {
+        this.livingStale = true;
+        if (!this.stirring.includes(a)) this.stirring.push(a);
+    }
+
     private addMember(a: Actor): void {
         const list = this.membersOf.get(a.unit);
         if (list) list.push(a);
@@ -1889,7 +2084,7 @@ export class BattleSim {
      * Current HP / maxHp are not rewritten mid-fight.
      */
     private statsOf(a: Actor): ResolvedStats {
-        if (!this.isEmpd(a)) return this.resolved.get(a.unit)!;
+        if (!this.isEmpd(a)) return (a.stats ??= this.resolved.get(a.unit)!);
         const key = a.unit.type.id;
         let base = this.empBaseStats.get(key);
         if (!base) {
@@ -1940,19 +2135,29 @@ export class BattleSim {
      * fixed for a battle (one sim each). Read-only for the callers. (Idea from PR #4, Gadgetroch.)
      */
     private techProfiles(a: Actor): readonly TechDef[] {
+        return this.techsOf(a).list;
+    }
+
+    private techsOf(a: Actor): ActorTechs {
         const hexed = this.isEmpd(a);
         const type = a.unit.type;
         const seat = a.unit.seat;
-        const kept = this.techProfileCache.get(a);
-        if (kept && kept.hexed === hexed && kept.type === type && kept.seat === seat) return kept.list;
+        const kept = a.techs;
+        if (kept && kept.hexed === hexed && kept.type === type && kept.seat === seat) return kept;
         const list: TechDef[] = [];
         for (const tech of this.config.types.talentsOf(type)) {
             if (this.actorHasTech(a, tech.id)) list.push(techForUnit(type, tech));
         }
-        this.techProfileCache.set(a, { hexed, type, seat, list });
-        return list;
+        let airRange = 1;
+        let groundRange = 1;
+        let mends = false;
+        for (const tech of list) {
+            if (tech.vsAir?.range != null) airRange *= tech.vsAir.range;
+            if (tech.vsGround?.range != null) groundRange *= tech.vsGround.range;
+            if (tech.regen || tech.healPulse) mends = true;
+        }
+        return (a.techs = { hexed, type, seat, list, airRange, groundRange, mends, level: -1, levelRange: 1, natives: null, nativeSeat: 0 });
     }
-    private readonly techProfileCache = new Map<Actor, { hexed: boolean; type: UnitType; seat: SeatId; list: readonly TechDef[] }>();
 
     /** Product of vsAir / vsGround multipliers for the target's layer. */
     private vsLayerMult(attacker: Actor, target: Actor, kind: 'damage' | 'range'): number {
@@ -1970,13 +2175,8 @@ export class BattleSim {
 
     /** {@link weaponRange} against whichever layer it reaches further */
     private maxWeaponRange(attacker: Actor, baseRange: number): number {
-        let air = 1;
-        let ground = 1;
-        for (const tech of this.techProfiles(attacker)) {
-            if (tech.vsAir?.range != null) air *= tech.vsAir.range;
-            if (tech.vsGround?.range != null) ground *= tech.vsGround.range;
-        }
-        return baseRange * this.levelScaleMult(attacker, 'range') * Math.max(air, ground);
+        const { airRange, groundRange } = this.techsOf(attacker);
+        return baseRange * this.levelRange(attacker) * Math.max(airRange, groundRange);
     }
 
     /** 1 + (level − 1) × sum of per-level talent bonuses. */
@@ -1984,9 +2184,20 @@ export class BattleSim {
         return levelScaleMultFromTechs(this.techProfiles(a), a.unit.level, kind);
     }
 
+    /** levelScaleMult of its range, kept until its level or its talents change */
+    private levelRange(a: Actor): number {
+        const kept = this.techsOf(a);
+        const level = a.unit.level;
+        if (kept.level !== level) {
+            kept.level = level;
+            kept.levelRange = levelScaleMultFromTechs(kept.list, level, 'range');
+        }
+        return kept.levelRange;
+    }
+
     /** Weapon reach after levelScale + vsLayer range multipliers. */
     private weaponRange(attacker: Actor, target: Actor, baseRange: number): number {
-        return baseRange * this.levelScaleMult(attacker, 'range') * this.vsLayerMult(attacker, target, 'range');
+        return baseRange * this.levelRange(attacker) * (this.airborne(target) ? this.techsOf(attacker).airRange : this.techsOf(attacker).groundRange);
     }
 
     /**
@@ -2106,7 +2317,7 @@ export class BattleSim {
             });
         }
         if (acidRadius > 0) {
-            const shields = livingShieldDisks(this.actors.map((a) => a.unit));
+            const shields = livingShieldDisks(this.wardUnits);
             const expires = this.config.oilExpiresRound ?? 9999;
             this.hazards.stampAcid(target.x, target.z, acidRadius, expires, shields);
             // the puddle eats the ground like a spell's acid does (a dwarf's Blightburst)
@@ -2172,7 +2383,7 @@ export class BattleSim {
      * walking in it freezes no one, water under it freezes over. A ward dome keeps it out.
      */
     private frostGroundAt(x: number, z: number, radius: number, seconds: number, splash?: { x: number; z: number }): void {
-        const shields = livingShieldDisks(this.actors.map((b) => b.unit));
+        const shields = livingShieldDisks(this.wardUnits);
         this.hazards.stampFrost(x, z, radius, this.elapsed, seconds, shields, splash);
         this.frostStamped = true;
         this.events.push({ kind: 'groundFrost', x, y: simGroundHeightAt(x, z), z, radius });
@@ -2375,7 +2586,7 @@ export class BattleSim {
         // UnitType.groundSplash: its ground fire splashes on along the shot, like pitch
         const splashDir = opts?.splash && opts.shotDir && hypot(opts.shotDir.x, opts.shotDir.z) > 1e-6 ? opts.shotDir : undefined;
         if (profile.oil) {
-            const shields = livingShieldDisks(this.actors.map((a) => a.unit));
+            const shields = livingShieldDisks(this.wardUnits);
             const expires = this.config.oilExpiresRound ?? 9999;
             const dir = opts?.shotDir;
             if (dir && hypot(dir.x, dir.z) > 1e-6) {
@@ -2402,7 +2613,7 @@ export class BattleSim {
         }
         if (profile.ground) {
             const g = profile.ground;
-            const shields = livingShieldDisks(this.actors.map((a) => a.unit));
+            const shields = livingShieldDisks(this.wardUnits);
             const oilCells = this.hazards.stampFire(
                 x,
                 z,
@@ -3147,8 +3358,8 @@ export class BattleSim {
         // burning cells never leave oil behind when the flames go out
         this.hazards.consumeOilUnderFire(this.elapsed);
         this.hazards.igniteOilTouchingFire(this.elapsed);
-        const shields = livingShieldDisks(this.actors.map((u) => u.unit));
-        for (const a of this.actors) {
+        const shields = livingShieldDisks(this.wardUnits);
+        for (const a of this.living) {
             if (!a.alive) continue;
 
             const underWard = insideAnyShield(a.x, a.z, shields);
@@ -3276,9 +3487,9 @@ export class BattleSim {
 
     /** Passive HP regen from regen talents (friendly, non-structure). */
     private stepRegen(dt: number): void {
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (!a.alive || a.unit.type.structure) continue;
-            if (this.isSpawning(a)) continue;
+            if (!this.techsOf(a).mends || this.isSpawning(a)) continue;
             let rate = 0;
             for (const tech of this.techProfiles(a)) {
                 if (!tech.regen) continue;
@@ -3297,8 +3508,8 @@ export class BattleSim {
      * around it (itself too, structures not). The first blessing comes one interval into the fight.
      */
     private stepHealPulse(): void {
-        for (const a of this.actors) {
-            if (!a.alive || a.unit.type.structure || this.isSpawning(a)) continue;
+        for (const a of this.living) {
+            if (!a.alive || a.unit.type.structure || !this.techsOf(a).mends || this.isSpawning(a)) continue;
             let pulse: { every: number; hp: number; radius: number } | undefined;
             for (const tech of this.techProfiles(a)) if (tech.healPulse) pulse = tech.healPulse;
             if (!pulse) continue;
@@ -3355,7 +3566,7 @@ export class BattleSim {
     ): void {
         if (strength <= 0 || radius <= 0) return;
         const r = Math.max(0.5, radius);
-        const shields = livingShieldDisks(this.actors.map((a) => a.unit));
+        const shields = livingShieldDisks(this.wardUnits);
         for (const a of this.actors) {
             if (a.unit.type.structure || a.unit.type.extra) continue;
             if (insideAnyShield(a.x, a.z, shields)) continue;
@@ -3545,10 +3756,11 @@ export class BattleSim {
 
     /** dormant summons materialize one by one at their appearAt time */
     private stepSummonAppearances(): void {
-        for (const a of this.actors) {
+        for (const a of this.dormant) {
             if (a.appeared || a.appearAt <= 0 || this.elapsed < a.appearAt) continue;
             a.appeared = true;
             a.alive = true;
+            this.stir(a);
             a.mesh.visible = true;
             this.faceFoeOnArrival(a);
             this.events.push({
@@ -3828,6 +4040,7 @@ export class BattleSim {
             actor.footY = this.feetY(actor);
             this.actors.push(actor);
             this.addMember(actor);
+            this.enlist(actor);
             m.mesh.visible = true;
             this.events.push({
                 kind: 'summon',
@@ -3965,6 +4178,7 @@ export class BattleSim {
             }
             a.appeared = true;
             a.alive = true;
+            this.stir(a);
             a.mesh.visible = true;
             if (fling) a.burst = { ...fling.burst, prevY: fling.burst.y };
             this.faceFoeOnArrival(a);
@@ -4006,7 +4220,7 @@ export class BattleSim {
         if (frostToo && b?.frost?.ground) this.frostGroundAt(x, z, b.frost.ground.radius * gs, b.frost.ground.seconds, splash);
         const acidR = (b?.acid?.groundRadius ?? 0) * gs;
         if (acidR > 0) {
-            const shields = livingShieldDisks(this.actors.map((u) => u.unit));
+            const shields = livingShieldDisks(this.wardUnits);
             const secs = b?.acid?.groundSeconds;
             this.hazards.stampAcid(x, z, acidR, this.config.oilExpiresRound ?? 9999, shields, splash, secs ? this.elapsed + secs : undefined);
         }
@@ -4206,7 +4420,7 @@ export class BattleSim {
             }
             if (d.stamped || this.elapsed < d.landAt) continue;
             d.stamped = true;
-            const shields = (shieldList ??= livingShieldDisks(this.actors.map((a) => a.unit)));
+            const shields = (shieldList ??= livingShieldDisks(this.wardUnits));
             if (d.kind === 'oil') {
                 this.hazards.stampOil(d.x, d.z, d.radius, d.expiresRound, shields, this.elapsed);
             } else if (d.kind === 'acid') {
@@ -4255,7 +4469,7 @@ export class BattleSim {
         const dz = f.z2 - f.z;
         const len = hypot(dx, dz);
         const steps = Math.max(1, Math.ceil(len / (f.radius * 0.7)));
-        const shields = livingShieldDisks(this.actors.map((a) => a.unit));
+        const shields = livingShieldDisks(this.wardUnits);
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
             const px = f.x + dx * t;
@@ -4427,7 +4641,7 @@ export class BattleSim {
             delaySeconds: 0,
             fx: 'shower',
         });
-        const shields = livingShieldDisks(this.actors.map((a) => a.unit));
+        const shields = livingShieldDisks(this.wardUnits);
         if (insideAnyShield(m.x, m.z, shields)) return;
         if (m.igniteRadius) {
             const oilCells = this.hazards.stampFire(
@@ -4463,7 +4677,7 @@ export class BattleSim {
      * roof (meteors / hammers do not pass through).
      */
     private resolveStrike(s: SpellStrike): void {
-        const domes = this.actors.filter((a) => this.domeOf(a) !== null);
+        const domes = this.wardens.filter((a) => this.domeOf(a) !== null);
         const intercept = domes.find((d) => hypot(s.x - d.x, s.z - d.z) <= this.domeOf(d)!.radius);
         if (intercept) {
             this.hurtDome(intercept, s.damage);
@@ -4588,7 +4802,7 @@ export class BattleSim {
     ): void {
         this.hitSeq++;
         if (damage <= 0) return;
-        const domes = this.actors.filter((a) => this.domeOf(a) !== null);
+        const domes = this.wardens.filter((a) => this.domeOf(a) !== null);
         const hitDomes = new Set<Actor>();
         for (const a of this.actors) {
             if (!a.alive) continue;
@@ -5440,7 +5654,7 @@ export class BattleSim {
     }
 
     private updateFlankSpawning(): void {
-        for (const a of this.actors) {
+        for (const a of this.arriving) {
             if (a.spawnUntil <= 0) continue;
             if (this.elapsed >= a.spawnUntil) {
                 if (!a.spawnDamaged && a.alive) a.hp = a.maxHp;
@@ -6050,17 +6264,7 @@ export class BattleSim {
         };
 
         this.elapsed += dt;
-        // remember where everything stood — rendering interpolates prev -> current
-        for (const a of this.actors) {
-            a.mvX = a.x - a.prevX;
-            a.mvZ = a.z - a.prevZ;
-            a.prevX = a.x;
-            a.prevZ = a.z;
-            a.prevAltitude = a.altitude;
-            a.prevFacing = a.facing;
-            a.prevTurretYaw = a.turretYaw;
-            a.prevFlightPitch = a.flightPitch;
-        }
+        this.rememberPositions(dt);
         for (const p of this.projectiles) {
             p.px = p.x;
             p.py = p.y;
@@ -6070,10 +6274,6 @@ export class BattleSim {
         if (!this.goldenAuraApplied && this.elapsed >= GOLDEN_AURA_APPLY_AT) {
             this.applyGoldenAura();
             this.goldenAuraApplied = true;
-        }
-
-        for (const a of this.actors) {
-            if (a.hurtTimer > 0) a.hurtTimer -= dt;
         }
 
         this.updateFlankSpawning();
@@ -6091,8 +6291,9 @@ export class BattleSim {
 
         this.stepIndex++;
         this.routePlansThisStep = 0;
+        this.refreshLiving();
         let mobile = 0;
-        for (const a of this.actors) {
+        for (const a of this.living) {
             // marchIn horde actors don't count toward the soft-crowd budget —
             // hundreds of them walking in from the forest shouldn't disable
             // crowd separation for the actual battle
@@ -6115,16 +6316,16 @@ export class BattleSim {
         if (this.stepIndex % 60 === 0) {
             for (const [key, v] of this.losCache) if (v.until <= this.elapsed) this.losCache.delete(key);
         }
-        const bigs = this.actors.filter((a) => a.alive && a.radius >= BIG_RADIUS);
+        const bigs = this.living.filter((a) => a.alive && a.radius >= BIG_RADIUS);
         add('hash');
 
         mark();
-        for (const a of this.actors) if (a.alive && a.unit.type.trample) this.trampleUnder(a, dt);
-        for (const a of this.actors) if (a.alive && a.unit.type.charge) this.gatherMomentum(a, dt);
+        for (const a of this.tramplers) if (a.alive) this.trampleUnder(a, dt);
+        for (const a of this.chargers) if (a.alive) this.gatherMomentum(a, dt);
         add('trample');
 
         mark();
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (!a.alive || a.unit.type.structure) continue;
             if (a.unit.marchIn) {
                 this.stepMarchIn(a, dt);
@@ -6456,8 +6657,7 @@ export class BattleSim {
 
         mark();
         // where the wall crawlers meant to go, before the crowd shoves them (stepCrawl)
-        for (const a of this.actors) {
-            if (!a.unit.type.wallCrawler) continue;
+        for (const a of this.crawlers) {
             a.crawlWantX = a.x;
             a.crawlWantZ = a.z;
         }
@@ -6468,7 +6668,7 @@ export class BattleSim {
         this.carryRiders();
         this.stepIceFalls(dt);
         // seat hit volumes on the terrain before bullets fly this step
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (a.alive) a.footY = this.feetY(a);
         }
         mark();
@@ -6495,7 +6695,7 @@ export class BattleSim {
      * height (they keep their own facing, to aim). Deterministic: sim state, det trig.
      */
     private carryRiders(): void {
-        for (const a of this.actors) {
+        for (const a of this.riders) {
             const ride = a.ride;
             if (!a.alive || !ride) continue;
             const h = ride.host;
@@ -6888,8 +7088,8 @@ export class BattleSim {
             steerZ += (-side * (ox / oLen)) * w;
         }
 
-        for (const b of this.softCrowdActive(a) ? this.nearby(a) : []) {
-            if (b === a || !b.alive || (b.altitude > 0) !== (a.altitude > 0)) continue;
+        for (const b of this.softCrowdActive(a) ? this.neighbours(a) : []) {
+            if (!b.alive || (b.altitude > 0) !== (a.altitude > 0)) continue;
             if ((a.crawlY !== undefined || b.crawlY !== undefined) && Math.abs(a.footY - b.footY) > CRAWL_REACH_Y) continue;
             if (a.unit.type.freeFlight || b.unit.type.freeFlight) continue; // ghost pierce
             // a trampler that presses on makes no room for what it rides down
@@ -7228,7 +7428,7 @@ export class BattleSim {
      * homes onto it, and detonates — once, then it's spent for good.
      */
     private stepRockets(dt: number): void {
-        for (const a of this.actors) {
+        for (const a of this.rockets) {
             const spec = a.unit.type.rocket;
             if (!spec || !a.alive) continue;
             if (this.isSpawning(a)) continue; // arms only once it has arrived
@@ -7295,7 +7495,7 @@ export class BattleSim {
         team: BattleTeam,
     ): { shield: Actor; t: number; x: number; y: number; z: number } | null {
         let best: { shield: Actor; t: number } | null = null;
-        for (const s of this.actors) {
+        for (const s of this.wardens) {
             const spec = this.domeOf(s);
             if (!spec || actorTeam(s) === team) continue;
             const cx = ox - s.x;
@@ -8581,7 +8781,7 @@ export class BattleSim {
         // (winter starts dry, frost and fire work on a copy)
         if (!source || !now || now === source) return;
         const k = Math.min(1, ICE_GRIP * dt);
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (!a.alive || a.altitude !== 0 || a.unit.type.structure || a.unit.pinnedY != null || a.unit.marchIn) continue;
             if (a.ride || a.climb || a.docked || a.unit.type.boat || this.isFrozen(a)) continue;
             const i = waterTileAt(source, a.x, a.z);
@@ -8595,8 +8795,8 @@ export class BattleSim {
     }
 
     private stepWheelSlip(dt: number): void {
-        for (const a of this.actors) {
-            if (!a.alive || a.altitude !== 0 || !a.unit.type.wheeled || a.unit.pinnedY != null || a.unit.marchIn) continue;
+        for (const a of this.wheeled) {
+            if (!a.alive || a.altitude !== 0 || a.unit.pinnedY != null || a.unit.marchIn) continue;
             const { gx, gz } = this.groundGradient(a.x, a.z);
             const grade = hypot(gx, gz);
             if (grade <= WHEEL_SLIP_GRADE) continue;
@@ -8924,16 +9124,21 @@ export class BattleSim {
 
     /** mass-based push-out: heavy units shove light ones aside, structures never move */
     private resolveOverlaps(): void {
+        // nobody pushes from further off than this: both circles at their widest, a long hull's spine on top
+        const most = this.spreadMost;
+        const hulls = this.hullReach * 2;
         // soft mech-vs-mech is staggered across steps — one pass per involved mech
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (!a.alive || a.unit.type.structure || a.unit.marchIn) continue;
             if (a.climb || a.burst) continue; // on a ladder or a bridge, or flung through the air
             // an archer posted on a wall or keep stands at a flyer's height but is fixed to its
             // post: the crowd (crow riders overhead, the next archer on the walkway) must not
             // shove it off into the field
             if (a.unit.pinnedY == null && this.softCrowdActive(a)) {
-                for (const b of this.nearby(a)) {
-                    if (b.index <= a.index || !b.alive || b.climb || b.burst || b.unit.type.structure || b.unit.pinnedY != null) continue;
+                for (const b of this.nearbyAfter(a)) {
+                    const apart = (a.radius + b.radius) * most + hulls;
+                    if (Math.abs(a.x - b.x) > apart || Math.abs(a.z - b.z) > apart) continue;
+                    if (!b.alive || b.climb || b.burst || b.unit.type.structure || b.unit.pinnedY != null) continue;
                     if (a.unit.type.freeFlight || b.unit.type.freeFlight) continue; // ghost pierce
                     // dragons (strafing flyers) fly through one another: their runs cross, no shove
                     if (a.unit.type.strafe && b.unit.type.strafe && a.altitude > 0 && b.altitude > 0) continue;
@@ -8956,7 +9161,7 @@ export class BattleSim {
                     // …and its own side walks through its gates
                     // …and a digger goes under it
                     if (a.unit.pinnedY == null && a.digTaken === undefined && !this.letsThrough(s, a)) this.pushOutOfWall(a, s, s.unit.type.wall);
-                } else this.pushApart(a, s);
+                } else if (Math.abs(a.x - s.x) < a.radius + s.radius && Math.abs(a.z - s.z) < a.radius + s.radius) this.pushApart(a, s);
             }
             if (a.unit.type.vehicle?.hull) this.pushHullOut(a, a.unit.type.vehicle.hull);
             if (a.unit.pinnedY == null) {
@@ -9045,6 +9250,21 @@ export class BattleSim {
         return (this.stepIndex + a.index) % every === 0;
     }
 
+    /** a type's talents that spread its pack at the start (battleSpread), and how long at most */
+    private spreadOf(type: UnitType): { list: TechDef[]; seconds: number } {
+        let spread = this.spreadTalents.get(type);
+        if (!spread) {
+            const list = this.config.types
+                .talentsOf(type)
+                .filter((tech) => tech.battleSpread && tech.battleSpread.seconds > 0 && tech.battleSpread.radiusMult > 1);
+            let seconds = 0;
+            for (const tech of list) seconds = Math.max(seconds, tech.battleSpread!.seconds);
+            spread = { list, seconds };
+            this.spreadTalents.set(type, spread);
+        }
+        return spread;
+    }
+
     /**
      * Soft-separation / overlap radius. Loose Rank temporarily inflates this
      * after the opening freeze so pack members push apart; combat range still
@@ -9055,16 +9275,8 @@ export class BattleSim {
         if (t < 0) return a.radius;
         // hot path (every crowd pair, every step): most types have no spread talent,
         // and after the opening seconds nobody does — skip the talent walk entirely
-        let spread = this.spreadTalents.get(a.unit.type);
-        if (!spread) {
-            const list = this.config.types
-                .talentsOf(a.unit.type)
-                .filter((tech) => tech.battleSpread && tech.battleSpread.seconds > 0 && tech.battleSpread.radiusMult > 1);
-            let seconds = 0;
-            for (const tech of list) seconds = Math.max(seconds, tech.battleSpread!.seconds);
-            spread = { list, seconds };
-            this.spreadTalents.set(a.unit.type, spread);
-        }
+        if (t >= this.spreadSeconds) return a.radius;
+        const spread = this.spreadOf(a.unit.type);
         if (spread.list.length === 0 || t >= spread.seconds) return a.radius;
         let mult = 1;
         for (const tech of spread.list) {
@@ -9410,8 +9622,9 @@ export class BattleSim {
     }
 
     /** what routeBoxesFor tells apart */
-    private walkKey(team: BattleTeam, huge: boolean, wades: number, over: WalkOver = null): string {
-        return `${team}${huge ? ':huge' : ''}${wades ? `:w${wades}` : ''}${over ? `:${over}` : ''}`;
+    private walkKey(team: BattleTeam, huge: boolean, wades: number, over: WalkOver = null): number {
+        const side = team === 'player' ? 1 : team === 'enemy' ? 2 : 3;
+        return ((side * 2 + (huge ? 1 : 0)) * 8 + wades) * 3 + (over === 'crawl' ? 1 : over === 'dig' ? 2 : 0);
     }
 
     /**
@@ -9437,8 +9650,7 @@ export class BattleSim {
     /** how deep `a` wades: the step of water it walks through (water.ts) — up to half its height */
     private wadeStepOf(a: Actor): number {
         // a boat goes on any water (and keeps to it: pushOntoWater)
-        if (a.unit.type.boat) return WADE_STEPS.length;
-        return wadeStep((a.unit.type.height ?? a.unit.type.collisionRadius * 2) / 2);
+        return (a.wades ??= a.unit.type.boat ? WADE_STEPS.length : wadeStep((a.unit.type.height ?? a.unit.type.collisionRadius * 2) / 2));
     }
 
     /** the water's step under one walking on the board (0 = none, a ford, or it flies, stands on a wall, walks in) */
@@ -9551,7 +9763,7 @@ export class BattleSim {
      */
     private updateGates(): boolean {
         let changed = false;
-        for (const g of this.actors) {
+        for (const g of this.gateWalls) {
             const wall = g.unit.type.wall;
             if (!wall?.gate) continue;
             let open = false;
@@ -9569,7 +9781,7 @@ export class BattleSim {
                 let ownNear = false;
                 let inDoor = false;
                 let hugeNear = false;
-                for (const a of this.actors) {
+                for (const a of this.living) {
                     if (!a.alive || a.altitude > 0 || a.unit.type.structure) continue;
                     const da = g.unit.rotated ? a.z - g.z : a.x - g.x;
                     const dc = g.unit.rotated ? a.x - g.x : a.z - g.z;
@@ -9614,7 +9826,7 @@ export class BattleSim {
     /** whether a point is in some wall's walkers' box (walkway included), grown by `pad` */
     private inWallMoveBox(team: BattleTeam, huge: boolean, wades: number, x: number, z: number, pad: number, over: WalkOver = null): boolean {
         for (const r of this.routeBoxesFor(team, huge, wades, over)) {
-            if ((r.owner.unit.type.wall || WATER_OWNER_SET.has(r.owner)) && insideBox(x, z, r, pad)) return true;
+            if (insideBox(x, z, r, pad) && (r.owner.unit.type.wall || WATER_OWNER_SET.has(r.owner))) return true;
         }
         return false;
     }
@@ -9699,7 +9911,7 @@ export class BattleSim {
     }
 
     /** the rectangle round all a side walks round this step */
-    private routeBoundsFor(key: string, boxes: readonly WallBox[]): { x0: number; x1: number; z0: number; z1: number } {
+    private routeBoundsFor(key: number, boxes: readonly WallBox[]): { x0: number; x1: number; z0: number; z1: number } {
         let bb = this.sideRouteBounds.get(key);
         if (!bb) {
             bb = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
@@ -9862,10 +10074,13 @@ export class BattleSim {
         const team = actorTeam(a);
         const huge = !!a.unit.type.gateHuge;
         const wades = this.wadeStepOf(a);
-        const size = Math.ceil(a.radius / WALL_ROUTE_RADIUS_STEP) * WALL_ROUTE_RADIUS_STEP;
+        const steps = Math.ceil(a.radius / WALL_ROUTE_RADIUS_STEP);
+        const size = steps * WALL_ROUTE_RADIUS_STEP;
         const climbs = this.crossings.length > 0 && this.climber(a);
         const crawl = this.walkOver(a);
-        const key = (this.gates || climbs ? `${team}:${huge ? 'huge:' : ''}${size}` : `${size}`) + (climbs ? ':over' : '') + (wades ? `:w${wades}` : '') + (crawl ? `:${crawl}` : '');
+        // (one graph for all sides, unless gates or crossings tell them apart)
+        const sided = this.gates || climbs;
+        const key = (steps * 256 + this.walkKey(sided ? team : 'player', sided && huge, wades, crawl)) * 4 + (sided ? 1 : 0) + (climbs ? 2 : 0);
         let graph = this.routeGraphs.get(key);
         if (!graph) {
             const boxes = this.routeBoxesFor(team, huge, wades, crawl);
@@ -9895,7 +10110,7 @@ export class BattleSim {
             }
             const seen = new Uint8Array(corners.length * corners.length);
             for (const [i, l] of links) seen[i * corners.length + l.to] = 3;
-            graph = { pad, links, nodes: corners, seen, ways: new Array<Float64Array | null>(corners.length).fill(null), group: null, spots: new Map(), shut: new Map(), plans: new Map(), picks: new Map() };
+            graph = { pad, links, nodes: corners, xs: Float64Array.from(corners, (c) => c.x), zs: Float64Array.from(corners, (c) => c.z), seen, ways: new Array<Float64Array | null>(corners.length).fill(null), group: null, spots: new Map(), shut: new Map(), plans: new Map(), picks: new Map() };
             this.routeGraphs.set(key, graph);
         }
         return graph;
@@ -10172,20 +10387,39 @@ export class BattleSim {
         const { nodes, seen, pad } = graph;
         const m = nodes.length;
         const dist = new Float64Array(m).fill(Infinity);
-        const done = new Uint8Array(m);
+        const { xs, zs } = graph;
+        // the corners not done yet, in their order
+        const open = new Int32Array(m);
+        for (let i = 0; i < m; i++) open[i] = i;
+        let left = m;
         dist[from] = 0;
         for (;;) {
-            let u = -1;
-            for (let i = 0; i < m; i++) if (!done[i] && dist[i]! < Infinity && (u < 0 || dist[i]! < dist[u]!)) u = i;
-            if (u < 0) break;
-            done[u] = 1;
+            let at = -1;
+            let least = Infinity;
+            for (let i = 0; i < left; i++) {
+                const d = dist[open[i]!]!;
+                if (d < least) {
+                    least = d;
+                    at = i;
+                }
+            }
+            if (at < 0) break;
+            const u = open[at]!;
+            open.copyWithin(at, at + 1, left);
+            left--;
+            const ux = xs[u]!;
+            const uz = zs[u]!;
             const pu = nodes[u]!;
-            for (let v = 0; v < m; v++) {
-                if (done[v]) continue;
-                const pv = nodes[v]!;
+            for (let i = 0; i < left; i++) {
+                const v = open[i]!;
                 const e = u * m + v;
-                const nd = dist[u]! + (seen[e] === 3 ? crossingCost(graph.links.get(u)!.cross) : hypot(pv.x - pu.x, pv.z - pu.z));
+                const see = seen[e]!;
+                if (see === 2) continue;
+                const dx = xs[v]! - ux;
+                const dz = zs[v]! - uz;
+                const nd = least + (see === 3 ? crossingCost(graph.links.get(u)!.cross) : Math.sqrt(dx * dx + dz * dz));
                 if (nd >= dist[v]!) continue;
+                const pv = nodes[v]!;
                 // corner to corner: asked once per graph, the same both ways
                 if (seen[e] === 0) {
                     seen[e] = segmentHitsWall(pu.x, pu.z, pv.x, pv.z, boxes, pad, null) ? 2 : 1;
@@ -10379,45 +10613,37 @@ export class BattleSim {
 
     // --- spatial hash over mobile mechs (cell must cover the largest mech pair) ---
 
-    private hashKey(x: number, z: number): number {
-        const cx = Math.floor(x / HASH_CELL) + 2048;
-        const cz = Math.floor(z / HASH_CELL) + 2048;
-        return cx * 4096 + cz;
-    }
-
     private rebuildHash(): void {
+        this.refreshLiving();
         this.hash.clear();
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (!a.alive || a.unit.type.structure || a.unit.marchIn) continue;
-            const key = this.hashKey(a.x, a.z);
-            const bucket = this.hash.get(key);
-            if (bucket) bucket.push(a);
-            else this.hash.set(key, [a]);
+            this.hash.add(a);
         }
     }
 
     /** attackable actors (mechs + structures) for targeting and projectile hits —
      *  marchIn actors are deliberately untargetable until they cross onto the board */
     private rebuildTargetHash(): void {
+        this.refreshLiving();
         this.targetHash.clear();
         if (this.boatReach.size > 0) this.boatReach.clear();
         this.targetHashMaxRadius = 0;
         this.garrisonExtras.length = 0;
-        for (const a of this.actors) {
+        for (const a of this.living) {
             if (a.alive && a.unit.type.extra && a.unit.type.garrison && !a.unit.type.wall && !a.unit.marchIn) this.garrisonExtras.push(a);
             if (!a.alive || a.unit.type.extra || a.unit.marchIn) continue;
             if (a.radius > this.targetHashMaxRadius) this.targetHashMaxRadius = a.radius;
-            const key = this.hashKey(a.x, a.z);
-            const bucket = this.targetHash.get(key);
-            if (bucket) bucket.push(a);
-            else this.targetHash.set(key, [a]);
+            this.targetHash.add(a);
         }
     }
 
     private rebuildStructureList(): void {
+        this.refreshLiving();
         this.structures.length = 0;
         this.crawlRoofs.clear();
         this.wallBoxes.length = 0;
+        this.wallBoxOf.clear();
         this.routeBoxes.length = 0;
         this.gates = false;
         // a gate opening or shutting changes who walks where: plan the ways again (below)
@@ -10434,7 +10660,7 @@ export class BattleSim {
                 this.crossingsChanged();
             }
         }
-        for (const a of this.actors) {
+        for (const a of this.builtOnes) {
             // board extras take no space — except a wall, which is all about space, and a tower
             // with posts (UnitType.garrison: its bulk, its parapet)
             if (!a.alive || !a.unit.type.structure || (a.unit.type.extra && !a.unit.type.wall && !a.unit.type.garrison)) continue;
@@ -10446,6 +10672,7 @@ export class BattleSim {
                 const top = (wall.crown ?? WALL_CROWN) * wall.height * a.unit.visualHeightScale();
                 const box = { owner: a, x0: a.x - hx, x1: a.x + hx, z0: a.z - hz, z1: a.z + hz, top };
                 this.wallBoxes.push(box);
+                this.wallBoxOf.set(a, box);
                 if (wall.gate) this.gates = true;
                 // walking round it: the stone plus its walkway behind (wall.walkBack)
                 this.routeBoxes.push(this.wallMoveBox(a, wall, { owner: a, x0: 0, x1: 0, z0: 0, z1: 0, top }));
@@ -10519,18 +10746,61 @@ export class BattleSim {
         // (else the kept lists hold last step's box objects: the same rectangles, owners and tops)
     }
 
-    /** mobile mechs in the 3x3 cells around an actor.
+    /** mobile mechs in the 3x3 cells around an actor, close enough to be in its way
+     *  (their circles at their widest, plus the gap they keep).
      *  Buckets are filled in canonical actor-index order; cells are visited in
      *  a fixed (ix,iz) order — deterministic without a per-call sort. */
+    private neighbours(a: Actor): Actor[] {
+        const cx = Math.floor(a.x / HASH_CELL);
+        const cz = Math.floor(a.z / HASH_CELL);
+        const { x, z, radius } = a;
+        const most = this.spreadMost;
+        const result = this.nearbyScratch;
+        result.length = 0;
+        for (let ix = cx - 1; ix <= cx + 1; ix++) {
+            for (let iz = cz - 1; iz <= cz + 1; iz++) {
+                const bucket = this.hash.at(ix, iz);
+                if (!bucket) continue;
+                for (let i = 0; i < bucket.length; i++) {
+                    const b = bucket[i]!;
+                    const apart = (radius + b.radius) * most + SEPARATION_GAP;
+                    if (Math.abs(x - b.x) > apart || Math.abs(z - b.z) > apart || b === a) continue;
+                    result.push(b);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** …all of them in those cells, itself too, however far */
     private nearby(a: Actor): Actor[] {
         const cx = Math.floor(a.x / HASH_CELL);
         const cz = Math.floor(a.z / HASH_CELL);
         const result = this.nearbyScratch;
         result.length = 0;
-        for (let ix = -1; ix <= 1; ix++) {
-            for (let iz = -1; iz <= 1; iz++) {
-                const bucket = this.hash.get((cx + ix + 2048) * 4096 + (cz + iz + 2048));
-                if (bucket) result.push(...bucket);
+        for (let ix = cx - 1; ix <= cx + 1; ix++) {
+            for (let iz = cz - 1; iz <= cz + 1; iz++) {
+                const bucket = this.hash.at(ix, iz);
+                if (bucket) for (let i = 0; i < bucket.length; i++) result.push(bucket[i]!);
+            }
+        }
+        return result;
+    }
+
+    /** …all in those cells that come after it in the canonical order (each pair is met once) */
+    private nearbyAfter(a: Actor): Actor[] {
+        const cx = Math.floor(a.x / HASH_CELL);
+        const cz = Math.floor(a.z / HASH_CELL);
+        const index = a.index;
+        const result = this.nearbyScratch;
+        result.length = 0;
+        for (let ix = cx - 1; ix <= cx + 1; ix++) {
+            for (let iz = cz - 1; iz <= cz + 1; iz++) {
+                const bucket = this.hash.at(ix, iz);
+                if (!bucket) continue;
+                let i = bucket.length;
+                while (i > 0 && bucket[i - 1]!.index > index) i--;
+                for (; i < bucket.length; i++) result.push(bucket[i]!);
             }
         }
         return result;
@@ -10965,7 +11235,7 @@ export class BattleSim {
         const cz1 = Math.floor(maxZ / HASH_CELL);
         for (let cx = cx0; cx <= cx1; cx++) {
             for (let cz = cz0; cz <= cz1; cz++) {
-                const bucket = this.targetHash.get((cx + 2048) * 4096 + (cz + 2048));
+                const bucket = this.targetHash.at(cx, cz);
                 if (!bucket) continue;
                 for (const a of bucket) {
                     if (!a.alive || actorTeam(a) === team) continue;
@@ -11091,13 +11361,14 @@ export class BattleSim {
      */
     private stepConversionRays(dt: number): void {
         // clear stale convertBy / beam tips (channelers re-assert each step)
+        if (this.rayCasters.length === 0 && this.beamCasters.length === 0) return;
         for (const a of this.actors) {
             a.convertBy = null;
             a.convertRayActive = false;
         }
 
         const d = this.config.towers.debuffPerLostTower;
-        for (const caster of this.actors) {
+        for (const caster of this.rayCasters) {
             const ray = caster.unit.type.convertRay;
             if (!ray || !caster.alive || caster.unit.type.structure) continue;
             if (this.isSpawning(caster) || caster.unit.marchIn) continue;
@@ -11232,7 +11503,7 @@ export class BattleSim {
      */
     private stepRampBeams(dt: number): void {
         const d = this.config.towers.debuffPerLostTower;
-        for (const caster of this.actors) {
+        for (const caster of this.beamCasters) {
             const beam = caster.unit.type.rampBeam;
             if (!beam || !caster.alive || caster.unit.type.structure) continue;
             if (this.isSpawning(caster) || caster.unit.marchIn) continue;
@@ -11377,7 +11648,7 @@ export class BattleSim {
      */
     private stepFlames(dt: number): void {
         const d = this.config.towers.debuffPerLostTower;
-        for (const caster of this.actors) {
+        for (const caster of this.flamers) {
             const fl = caster.unit.type.flame;
             if (!fl) continue;
             caster.flameActive = false;
@@ -11565,7 +11836,7 @@ export class BattleSim {
                     if (ground) this.applyFireAt(x, z, 0, { ground });
                     if (frostGround) this.frostGroundAt(x, z, frostGround.radius, frostGround.seconds);
                     if (acidGround > 0) {
-                        const shields = livingShieldDisks(this.actors.map((b) => b.unit));
+                        const shields = livingShieldDisks(this.wardUnits);
                         this.hazards.stampAcid(x, z, acidGround, this.config.oilExpiresRound ?? 9999, shields, undefined, acid?.groundSeconds ? this.elapsed + acid.groundSeconds : undefined);
                     }
                 }
@@ -11826,12 +12097,13 @@ export class BattleSim {
 
     /** the layers `from` attacks: its type's matrix with its seat's techs */
     private nativeTargets(from: Actor): { ground: boolean; air: boolean } {
-        return effectiveTargets(
-            from.unit.type,
-            actorSeat(from),
-            (_s, _t, techId) => this.actorHasTech(from, techId),
-            this.config.types,
-        );
+        const kept = this.techsOf(from);
+        const seat = actorSeat(from);
+        if (kept.natives === null || kept.nativeSeat !== seat) {
+            kept.nativeSeat = seat;
+            kept.natives = effectiveTargets(from.unit.type, seat, (_s, _t, techId) => this.actorHasTech(from, techId), this.config.types);
+        }
+        return kept.natives;
     }
 
     /**
@@ -11924,14 +12196,11 @@ export class BattleSim {
 
     /** how far `from` reaches `t`, centre to centre: its weapon range (talents, vs layer), both radii, the height rule */
     private reachOf(from: Actor, t: Actor, range: number): number {
-        return effectiveWeaponReach(
-            this.weaponRange(from, t, range),
-            from.radius,
-            t.radius,
-            this.feetY(from),
-            this.feetY(t),
-            this.elevationCounts(from, t),
-        );
+        const elevation = this.elevationCounts(from, t);
+        const reach = this.weaponRange(from, t, range);
+        // (the ground is only asked where height counts)
+        if (elevation === 'none') return effectiveWeaponReach(reach, from.radius, t.radius, 0, 0);
+        return effectiveWeaponReach(reach, from.radius, t.radius, this.feetY(from), this.feetY(t), elevation);
     }
 
     private inReachOf(from: Actor, t: Actor, range: number): boolean {
@@ -11965,10 +12234,12 @@ export class BattleSim {
         const team = actorTeam(from);
         const cx = Math.floor(from.x / HASH_CELL);
         const cz = Math.floor(from.z / HASH_CELL);
+        const grid = this.targetHash;
         const scanCell = (ix: number, iz: number): void => {
-            const bucket = this.targetHash.get((ix + 2048) * 4096 + (iz + 2048));
+            const bucket = grid.at(ix, iz);
             if (!bucket) return;
-            for (const a of bucket) {
+            for (let i = 0; i < bucket.length; i++) {
+                const a = bucket[i]!;
                 if (actorTeam(a) === team) continue;
                 const dx = a.x - from.x;
                 const dz = a.z - from.z;
@@ -11985,13 +12256,29 @@ export class BattleSim {
                 scanCell(cx, cz);
                 continue;
             }
-            for (let dx = -ring; dx <= ring; dx++) {
-                scanCell(cx + dx, cz - ring);
-                scanCell(cx + dx, cz + ring);
+            // only the cells inside the rectangle anyone stands in: past it on every side, done
+            const left = cx - ring;
+            const right = cx + ring;
+            const back = cz - ring;
+            const front = cz + ring;
+            const onLeft = left >= grid.minX;
+            const onRight = right <= grid.maxX;
+            const onBack = back >= grid.minZ;
+            const onFront = front <= grid.maxZ;
+            if (!onLeft && !onRight && !onBack && !onFront) break;
+            if (onBack || onFront) {
+                const to = Math.min(right, grid.maxX);
+                for (let ix = Math.max(left, grid.minX); ix <= to; ix++) {
+                    if (onBack) scanCell(ix, back);
+                    if (onFront) scanCell(ix, front);
+                }
             }
-            for (let dz = -ring + 1; dz <= ring - 1; dz++) {
-                scanCell(cx - ring, cz + dz);
-                scanCell(cx + ring, cz + dz);
+            if (onLeft || onRight) {
+                const to = Math.min(front - 1, grid.maxZ);
+                for (let iz = Math.max(back + 1, grid.minZ); iz <= to; iz++) {
+                    if (onLeft) scanCell(left, iz);
+                    if (onRight) scanCell(right, iz);
+                }
             }
         }
         for (const r of this.wallBoxes) {
@@ -12181,7 +12468,7 @@ export class BattleSim {
         for (const b of this.structures) {
             if (!b.alive || b.gateOpen) continue;
             if (b.unit.type.wall) {
-                const r = this.wallBoxes.find((w) => w.owner === b);
+                const r = this.wallBoxOf.get(b);
                 if (!r || !insideBox(x, z, r, pad)) continue;
                 const top = simGroundHeightAt(b.x, b.z) + r.top;
                 if (best && best.top >= top) continue;
@@ -12247,13 +12534,13 @@ export class BattleSim {
      */
     private stepCrawl(dt: number): void {
         if (this.structures.length === 0) {
-            for (const a of this.actors) if (a.crawlY !== undefined) a.crawlY = a.crawlDir = undefined;
+            for (const a of this.crawlers) if (a.crawlY !== undefined) a.crawlY = a.crawlDir = undefined;
             return;
         }
         const p = { x: 0, z: 0 };
         const prev = { x: 0, z: 0 };
-        for (const a of this.actors) {
-            if (!a.alive || !a.unit.type.wallCrawler || a.altitude > 0 || a.unit.marchIn) continue;
+        for (const a of this.crawlers) {
+            if (!a.alive || a.altitude > 0 || a.unit.marchIn) continue;
             const was = a.crawlY ?? simGroundHeightAt(a.prevX, a.prevZ);
             const climb = this.statsOf(a).speed * CRAWL_CLIMB_SPEED * dt;
             // where it meant to walk decides (up, on, down) — not where the crowd shoved it
@@ -12887,6 +13174,9 @@ export class BattleSim {
         this.scanFoes(
             from,
             (a, d) => {
+                // further off than the pick (and so than the nearest of all): it changes nothing —
+                // unless it is the one passed over for now, which counts among those set aside
+                if (d > bestD && from.shunTarget !== a) return;
                 // (the wall it breaks is no foe to choose: chosen below, when there is none)
                 if (a === from.breachWall && !this.targetFor(a, from)) return;
                 if (!this.foeFor(from, a, native, wantAir, wantGround)) return;

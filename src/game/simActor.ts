@@ -3,8 +3,10 @@ import type { Crossing, RoutePoint, StoneState } from './sim';
 import type { Group } from 'three';
 import { FIRE_TINT_NORMAL, FIRE_TINT_NOSCAR } from './fire';
 import type { SeatId } from './seats';
+import { settleFields } from './settleFields';
 import type { RallyRoute } from './tactics';
-import { type BattleTeam, type DeathWear, type Unit, type UnitType, type WallCover } from './units';
+import { type BattleTeam, type DeathWear, type TechDef, type Unit, type UnitType, type WallCover } from './units';
+import type { ResolvedStats } from './tech';
 import type { TypeRegistry } from './content/typeRegistry';
 
 /** a shooter's found range ({@link UnitType.zeroIn}): the spot, where it stood, throws at it so far */
@@ -18,8 +20,33 @@ export interface ZeroedIn {
     hit: boolean;
 }
 
+/** the talents that apply to an actor, and what is asked of them all the time — for this hex state, type and seat */
+export interface ActorTechs {
+    hexed: boolean;
+    type: UnitType;
+    seat: SeatId;
+    list: readonly TechDef[];
+    /** product of the talents' range factors against flyers / the ground */
+    airRange: number;
+    groundRange: number;
+    /** some talent mends (regen, healPulse) */
+    mends: boolean;
+    /** levelScaleMultFromTechs for the range at `level` */
+    level: number;
+    levelRange: number;
+    /** the layers it attacks, asked for `nativeSeat`; null = not yet */
+    natives: { ground: boolean; air: boolean } | null;
+    nativeSeat: number;
+}
+
 export interface Actor {
     unit: Unit;
+    /** the talents that apply to it now, kept (BattleSim.techProfiles) */
+    techs?: ActorTechs;
+    /** its pack's resolved stats, kept (BattleSim.statsOf) */
+    stats?: ResolvedStats;
+    /** the deepest water step it walks, kept (BattleSim.wadeStepOf) */
+    wades?: number;
     mesh: Group;
     x: number;
     z: number;
@@ -604,6 +631,11 @@ class ActorRecord {
         this.fellFrom = undefined;
         this.shutUntilStep = undefined;
         this.targetBy = undefined;
+        this.techs = undefined;
+        this.stats = undefined;
+        this.wades = undefined;
+        this.dome = undefined;
+        this.burst = undefined;
         this.recoil = undefined;
         this.impulseX = undefined;
         this.impulseZ = undefined;
@@ -618,8 +650,76 @@ class ActorRecord {
         this.stompTx = undefined;
         this.stompTy = undefined;
         this.stompTz = undefined;
+        this.healNextAt = undefined;
+        this.healCastAt = undefined;
+        this.healCastShown = undefined;
+        this.zeroed = undefined;
+        this.ranged = undefined;
+        this.volleys = undefined;
+        this.trampleSlow = undefined;
+        this.crawlY = undefined;
+        this.crawlDir = undefined;
+        this.crawlWantX = undefined;
+        this.crawlWantZ = undefined;
+        this.crawlShownY = undefined;
+        this.digTaken = undefined;
+        this.escortHost = undefined;
+        this.escortU = undefined;
+        this.escortV = undefined;
+        this.escortWall = undefined;
+        this.escortIdleSince = undefined;
+        this.burrowed = undefined;
+        this.digUpAt = undefined;
+        this.digFightAt = undefined;
+        this.digShown = undefined;
+        this.digDirtAt = undefined;
+        this.digClock = undefined;
+        this.breathPitch = undefined;
+        this.breathPitchAt = undefined;
+        this.chargeMomentum = undefined;
+        this.shotAim = undefined;
+        this.shownPitch = undefined;
+        this.shownPitchAt = undefined;
+        this.goreBusyUntil = undefined;
+        this.runPhase = undefined;
+        this.runTarget = undefined;
+        this.runOutUntil = undefined;
+        this.runAway = undefined;
+        this.turnVel = undefined;
+        this.runSince = undefined;
+        this.climbVel = undefined;
+        this.speedNow = undefined;
+        this.bankShown = undefined;
+        this.iceFallAlt = undefined;
+        this.iceFallVel = undefined;
+        this.drownFrom = undefined;
+        this.dazedUntil = undefined;
+        this.shownGroundY = undefined;
+        this.fallSpeed = undefined;
+        this.fallClock = undefined;
+        this.body = undefined;
     }
 }
+
+/** fields that only ever hold whole numbers */
+const WHOLE_FIELDS: ReadonlySet<string> = new Set(['index', 'allegianceSeat', 'flyPassPhase', 'flameStamps', 'flameScorches', 'meleePendingFocus']);
+
+// one record that has held every kind of value, made before any battle (settleFields)
+settleFields(
+    new ActorRecord({
+        unit: { type: { collisionRadius: 0.5 }, seat: 0 } as unknown as Unit,
+        mesh: {} as Group,
+        x: 0.5,
+        z: 0.5,
+        maxHp: 0.5,
+        shieldMax: 0.5,
+        cooldown: 0.5,
+        index: 0,
+        altitude: 0.5,
+        facing: 0.5,
+    }),
+    WHOLE_FIELDS,
+);
 
 /**
  * A fresh battle actor: where it stands, its health, first cooldown, index,

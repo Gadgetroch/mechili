@@ -2367,6 +2367,8 @@ export class Unit {
      */
     techFlying: number | null = null;
     inDeployment = true;
+    /** units without a model to look at: battles worked out in a worker (battleRun) */
+    static bare = false;
     /** Pack origin xz — tracks movement for crow-rider wing flap during deployment. */
     private wingLastOx = 0;
     private wingLastOz = 0;
@@ -2431,7 +2433,7 @@ export class Unit {
                                 type.shield.height / type.shield.radius,
                             );
                         }
-                    } else {
+                    } else if (!Unit.bare) {
                         buildProcedural(type, new PartFactory(mesh, team));
                     }
                 }

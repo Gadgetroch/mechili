@@ -100,6 +100,27 @@ function isRecord(v: unknown): v is Record<string, unknown> {
     return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/**
+ * The types as records with the same fields in the same order (undefined where a file leaves one
+ * out). As parsed, each file's object has a layout of its own, and the simulation reads
+ * `unit.type.…` millions of times a battle: with one layout for all, the JS engine finds a field
+ * at once instead of looking it up by name each time.
+ */
+function sameShape(types: readonly UnitType[]): (t: UnitType) => UnitType {
+    // the fields most types have first; JSON.parse gives one flat layout up to 128 of them (added one
+    // by one, so many would become a dictionary) — rarer ones past that only where they are used
+    const uses = new Map<string, number>();
+    for (const t of types) for (const k of Object.keys(t)) uses.set(k, (uses.get(k) ?? 0) + 1);
+    const keys = [...uses.keys()].sort((a, b) => uses.get(b)! - uses.get(a)! || (a < b ? -1 : 1));
+    const blank = JSON.stringify(Object.fromEntries(keys.slice(0, 128).map((k) => [k, null])));
+    return (t) => {
+        const from = t as unknown as Record<string, unknown>;
+        const out = JSON.parse(blank) as Record<string, unknown>;
+        for (const k of keys) if (k in out || from[k] !== undefined) out[k] = from[k];
+        return out as unknown as UnitType;
+    };
+}
+
 /** Parse and validate a whole pack from `path → raw text`. Throws one error listing every problem. */
 export function loadPack(files: Record<string, string>, label: string): BasePack {
     const errors: string[] = [];
@@ -204,9 +225,13 @@ export function loadPack(files: Record<string, string>, label: string): BasePack
         }
     }
 
-    const roster = take('units', rosterIds, 'roster');
-    const offRoster = take('units', offRosterIds, 'offRoster');
-    const buildings = take('buildings', buildingIds, 'buildings');
+    const listedRoster = take('units', rosterIds, 'roster');
+    const listedOffRoster = take('units', offRosterIds, 'offRoster');
+    const listedBuildings = take('buildings', buildingIds, 'buildings');
+    const alike = sameShape([...listedRoster, ...listedOffRoster, ...listedBuildings]);
+    const roster = listedRoster.map(alike);
+    const offRoster = listedOffRoster.map(alike);
+    const buildings = listedBuildings.map(alike);
     // one base building per anchor, and only buildings stand at one
     const anchors = new Map<string, string>();
     for (const b of [...roster, ...offRoster, ...buildings]) {
