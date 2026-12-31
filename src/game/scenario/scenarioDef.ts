@@ -75,6 +75,8 @@ export interface SceneUpgrades {
     /** tiers of the army-wide damage / HP boost */
     attackBoost?: number;
     hpBoost?: number;
+    /** the level its units are bought at (2 and up; omitted = 1) */
+    unitLevel?: number;
 }
 
 /**

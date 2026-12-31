@@ -11,6 +11,10 @@
     "name": "Boost d'attaque",
     "description": "Bonus de dégâts permanent pour toute l'armée. Premier niveau : +{{attackPct}} % ; achetez les niveaux suivants dans l'ordre (coût : {{costs}})."
   },
+  "unit_level": {
+    "name": "Unités de niveau 2",
+    "description": "Jusqu'à la fin du match, les unités achetées arrivent au niveau {{level}} et coûtent {{pct}} de plus."
+  },
   "hp_boost": {
     "name": "Boost de PV",
     "description": "Bonus permanent de PV pour toute l'armée. Premier niveau : +{{hpPct}} % ; achetez les niveaux dans l'ordre (coûte {{costs}})."
@@ -37,7 +41,7 @@
   },
   "rally_route": {
     "name": "Route de ralliement",
-    "description": "Ajoutez une charge de ralliement à votre réserve de sorts. Une fois par match."
+    "description": "Ajoutez une charge de ralliement à votre réserve de sorts."
   },
   "move_pack": {
     "name": "Déplacer un Pack",

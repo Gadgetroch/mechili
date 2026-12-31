@@ -11,6 +11,10 @@
     "name": "Attackförstärkning",
     "description": "Permanent arméomfattande skadaökning. Första nivån +{{attackPct}}%; köp nivåer i ordning (kostar {{costs}})."
   },
+  "unit_level": {
+    "name": "Enheter på nivå 2",
+    "description": "Resten av matchen anländer köpta enheter på nivå {{level}} och kostar {{pct}} mer."
+  },
   "hp_boost": {
     "name": "HP-ökning",
     "description": "Permanent HP-ökning för hela armén. Första nivån +{{hpPct}}%; köp nivåer i ordning (kostar {{costs}})."
@@ -37,7 +41,7 @@
   },
   "rally_route": {
     "name": "Samlingsrutt",
-    "description": "Lägg till en laddning för rallyvägen till din trollformelremsa. En gång per match."
+    "description": "Lägg till en laddning för rallyvägen till din trollformelremsa."
   },
   "move_pack": {
     "name": "Flytta Pack",

@@ -257,7 +257,7 @@ Not yet: Medium using the list; personality preferences (a Rusher's faster units
 - **Deterministic from the match seed.** The Rusher's side and Random's pick come from the match seed and the seat, not from a running random stream, so resume, reconnect and a new host get the same AI.
 - **Buildings by ability, not by name:**
   - **Research Centre:** +1 buy, recruit level 2, credit, range and speed boosts.
-  - **Command Tower:** army boosts, selling, rally route, vanguard spells.
+  - **Command Tower:** army boosts, unit level, vanguard spells (selling and rally route: the Stronghold).
   - **Stronghold:** forge, sending supply, battlement archers.
   - **Tent** (Siege attacker): the Research Centre's round abilities, forge spells and rally route.
 

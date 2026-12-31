@@ -11,6 +11,10 @@
     "name": "Támadásnövelés",
     "description": "Állandó, seregszintű sebzésnövelés. Első szint +{{attackPct}}%; a szinteket sorrendben vásárold meg (ára {{costs}})."
   },
+  "unit_level": {
+    "name": "2. szintű egységek",
+    "description": "A meccs hátralévő részében a vásárolt egységek {{level}}. szinten érkeznek, és {{pct}}-kal többe kerülnek."
+  },
   "hp_boost": {
     "name": "HP-növelés",
     "description": "Állandó, seregszintű HP-növelés. Első szint +{{hpPct}}%; a szinteket sorrendben vásárold meg (ára {{costs}})."
@@ -37,7 +41,7 @@
   },
   "rally_route": {
     "name": "Gyülekezési útvonal",
-    "description": "Adj hozzá egy gyülekezési útvonal töltetet a varázslatcsíkodhoz. Meccsenként egyszer."
+    "description": "Adj hozzá egy gyülekezési útvonal töltetet a varázslatcsíkodhoz."
   },
   "move_pack": {
     "name": "Pack mozgatása",

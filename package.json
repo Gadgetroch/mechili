@@ -31,6 +31,7 @@
     "check:det-math": "node --experimental-strip-types scripts/check-det-math.mjs",
     "check:content": "node scripts/check-content.mjs",
     "check:correspondence": "node scripts/check-correspondence.mjs",
+    "check:sim": "node scripts/check-sim.mjs",
     "lab": "node scripts/battle-lab.mjs",
     "batch": "node scripts/battle-batch.mjs",
     "content:schema": "node scripts/gen-content-schema.mjs",

@@ -11,6 +11,10 @@
     "name": "攻撃ブースト",
     "description": "軍全体の恒久ダメージ強化。第 1 段階 +{{attackPct}}%；段階は順番に購入（費用 {{costs}}）。"
   },
+  "unit_level": {
+    "name": "ユニットレベル 2",
+    "description": "この試合の残りの間、購入したユニットはレベル {{level}} で登場し、価格が {{pct}} 上がります。"
+  },
   "hp_boost": {
     "name": "HP ブースト",
     "description": "軍全体の恒久 HP 強化。第 1 段階 +{{hpPct}}%；段階は順番に購入（費用 {{costs}}）。"
@@ -37,7 +41,7 @@
   },
   "rally_route": {
     "name": "集結ルート",
-    "description": "スペルバーに集結ルートのチャージを1つ追加。試合につき1回。"
+    "description": "スペルバーに集結ルートのチャージを1つ追加。"
   },
   "move_pack": {
     "name": "パック移動",

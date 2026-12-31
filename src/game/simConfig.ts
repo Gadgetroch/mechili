@@ -133,7 +133,6 @@ export interface SpellZone {
     seed: number;
 }
 
-/** the whole capsule catches fire once at BATTLE_START_FREEZE + delaySeconds */
 /** Earth Rise: a ridge of earth grows along (x,z)→(x2,z2) once `delaySeconds` of battle have passed. */
 export interface SpellRise {
     x: number;
@@ -146,6 +145,7 @@ export interface SpellRise {
     riseSeconds: number;
 }
 
+/** the whole capsule catches fire once at BATTLE_START_FREEZE + delaySeconds */
 export interface SpellIgnite {
     x: number;
     z: number;

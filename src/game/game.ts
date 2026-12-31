@@ -311,6 +311,7 @@ import {
     clampTacticEnd,
     clampTacticPoint,
     pointInSafeZone,
+    rallyStartTakes,
     safeZoneDisks,
     usesSpellPlacement,
     type OilStamp,
@@ -1009,9 +1010,11 @@ export class Game {
     private readonly watcherName: string | null;
     /** per-team recruit level for the running round (the once-per-round level-2 switch) */
     private readonly recruitLevel: number[]; // per seat
+    /** per seat: the level bought units arrive at for the rest of the match (1 = none bought; the Church's unit level) */
+    private readonly unitLevel: number[];
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
-    /** per-SEAT: how many Rally Route unlocks bought this match (Tent: up to 2) */
+    /** per-SEAT: how many Rally Route charges bought this match (see rallyRouteBuyMax) */
     private readonly rallyRouteBought: number[];
     /** per seat: which of its commander's spells it has bought at the Stronghold */
     private readonly forgeSpellOwned: string[][];
@@ -2230,6 +2233,7 @@ export class Game {
             settings.startMoney,
         );
         this.recruitLevel = this.seats.map(() => 1);
+        this.unitLevel = this.seats.map(() => 1);
         this.creditUsed = this.seats.map(() => false);
         this.creditDebt = this.seats.map(() => false);
         this.starterPicked = this.seats.map(() => false);
@@ -2456,6 +2460,7 @@ export class Game {
         installScreenShake(this.rig.camera, () => this.rig.target);
         this.hpDrawFx = new HpDrawFx(this.scene);
         this.placement = new PlacementController(this.rig, this.map, this.economy, this.scene, surface, this.types);
+        this.placement.rallyMarks = () => this.rallyMarks();
         this.wallJoins = new WallJoins(this.map);
         this.placement.hasTech = (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId);
         // spectator watching a LIVE match (not a replay, which has no
@@ -3006,6 +3011,7 @@ export class Game {
             deploySettings: settings.deploy,
             boostSettings: settings.boosts,
             recruitLevel: this.recruitLevel,
+            unitLevel: this.unitLevel,
             sellState: this.sellState,
             rallyRouteBought: this.rallyRouteBought,
             forgeSpellOwned: this.forgeSpellOwned,
@@ -3133,6 +3139,7 @@ export class Game {
         this.hud.onTouchRotate = () => this.placement.rotateSelected();
         this.hud.onTouchPickUp = () => this.placement.pickUpSelected();
         this.hud.onUnlockPick = (typeId) => this.unlockUnit(typeId);
+        this.hud.baseCostOf = (type) => this.economy.costOf(type);
         this.hud.unlockCostOf = (typeId) =>
             unlockCostFor(typeId, this.starterCardOfSeat(this.humanSeat), this.types);
         this.hud.onBuyRune = (itemId) => this.buyRune(itemId);
@@ -3400,6 +3407,13 @@ export class Game {
             if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'armyBoosts') || unit.team !== 'player') return;
             if (this.tutorial?.blocksBuyBoost(boost)) return;
             this.dispatchPlayer({ kind: 'buyBoost', team: 'player', boost });
+        };
+        this.hud.onBuyUnitLevel = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'unitLevel') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyUnitLevel', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the higher level's price
+            }
         };
         this.hud.onBuySellAbility = () => {
             const unit = this.placement.selectedUnit;
@@ -4814,6 +4828,8 @@ export class Game {
                 this.runeWorks.levels[seat] = 1;
                 this.boostState.attack[seat] = bought.attackBoost ?? 0;
                 this.boostState.hp[seat] = bought.hpBoost ?? 0;
+                this.unitLevel[seat] = bought.unitLevel ?? 1;
+                this.recruitLevel[seat] = this.lastingUnitLevel(seat);
             },
             place: (seat, p) => this.placeFromScenario(seat, p),
         };
@@ -4837,6 +4853,7 @@ export class Game {
             ...(forge.join() !== fresh.picks.slice(0, fresh.slots).join() ? { forge } : {}),
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
+            ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
         };
     }
 
@@ -5292,9 +5309,9 @@ export class Game {
         // the horde stands on the board from deployment start — both players
         // see the wave and place against it (not while editing the board)
         if (this.editorMode !== 'author') this.spawnHordeWave();
-        // a commander's recruit level (Elite Prince: 2) is permanent and free of premium
+        // back to what lasts: the commander's recruit level (Elite Prince: 2), the Church's unit level
         for (let seat = 0; seat < this.seats.length; seat++) {
-            this.recruitLevel[seat] = this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1;
+            this.recruitLevel[seat] = this.lastingUnitLevel(seat);
         }
         this.sellState.used.fill(0);
         this.deployState.extra.fill(0);
@@ -5911,6 +5928,7 @@ export class Game {
         }
         if (
             stamped.kind === 'buyBoost' ||
+            stamped.kind === 'buyUnitLevel' ||
             stamped.kind === 'buyRune' ||
             stamped.kind === 'applyItem' ||
             stamped.kind === 'removeItem' ||
@@ -10545,6 +10563,11 @@ export class Game {
     }
 
     private syncRallyVisuals(): void {
+        this.rallyVisuals.sync(this.visibleRallyRoutes(), this.rallyDraft());
+    }
+
+    /** the rally route being laid, as far as it is set (the rest at the pointer) */
+    private rallyDraft(): RallyDraft | null {
         const pointer = this.placement.lastPointer;
         let draft: RallyDraft | null = null;
         if (this.armedTactic === RALLY_ROUTE_ID && pointer) {
@@ -10596,7 +10619,48 @@ export class Game {
                 }
             }
         }
-        this.rallyVisuals.sync(this.visibleRallyRoutes(), draft);
+        return draft;
+    }
+
+    /**
+     * Whom a rally route takes along, for the deployment to blink: the one being laid, else the
+     * one whose tile in the spell strip is pointed at. By the battle's own rules
+     * (BattleSim.assignRallyRoutes): every walking body of the side touching the start circle —
+     * none still arriving from a flank, none a later route starting there takes.
+     */
+    private rallyMarks(): { x: number; z: number; radius: number; bodies: Group[] } | null {
+        if (this.phase !== 'build' || this.hud.isUiHidden || !this.playerCanAct) return null;
+        const draft = this.rallyDraft();
+        const hovered = draft ? null : this.hud.hoveredRallyRoute();
+        const route = hovered === null ? null : this.rallyRoutes.find((r) => r.id === hovered);
+        const start = draft ?? route;
+        if (!start) return null;
+        const later = route ? this.rallyRoutes.filter((r) => r.team === 'player' && r.id > route.id) : [];
+        const bodies: Group[] = [];
+        for (const u of this.placement.allUnits()) {
+            if (u.team !== 'player' || u.type.structure || u.type.extra || u.consumed || u.destroyed || u.pinnedY != null) continue;
+            if (this.flankSpawnDue(u)) continue;
+            const radius = u.type.collisionRadius;
+            for (const m of u.members) {
+                const x = u.world.x + m.home.x;
+                const z = u.world.z + m.home.z;
+                if (!rallyStartTakes(x, z, radius, start.startX, start.startZ)) continue;
+                if (later.some((r) => rallyStartTakes(x, z, radius, r.startX, r.startZ))) continue;
+                bodies.push(m.mesh);
+            }
+        }
+        return { x: start.startX, z: start.startZ, radius: RALLY_ROUTE_RADIUS, bodies };
+    }
+
+    /** a pack standing on a flank, not yet arrived: it spawns slowly in the coming battle (once ever) */
+    private flankSpawnDue(unit: Unit): boolean {
+        return (
+            !unit.flankSpawnDone &&
+            !unit.summoned &&
+            !unit.type.structure &&
+            !unit.type.extra &&
+            this.placement.isOnFlank(unit)
+        );
     }
 
     /** the aim preview while a spell is armed + this round's placed markers */
@@ -11665,6 +11729,11 @@ export class Game {
         if (!this.hydrating && !this.watching) this.broadcast({ type: 'speed', multiplier: 1 });
     }
 
+    /** the level a seat's buys arrive at every round: its commander's, or what it bought in the Church */
+    private lastingUnitLevel(seat: SeatId): number {
+        return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
+    }
+
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
@@ -12642,14 +12711,13 @@ export class Game {
             hasTech: (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId),
             flankSpawnSeconds: this.settings.deploy.flankSpawnSeconds ?? 5,
             flankSpawnMult: (seat) => (seat < 0 ? 1 : this.flankSpawnMult[seat]!),
-            needsFlankSpawn: (unit) =>
-                // mechs on flank at battle start — not tied to a specific round, only to flank tiles
-                !unit.flankSpawnDone &&
-                !unit.summoned &&
-                !unit.type.structure &&
-                !unit.type.extra &&
-                this.placement.isOnFlank(unit),
-            rallyRoutes: this.rallyRoutes.filter((r) => r.team === 'player' || r.team === 'enemy'),
+            // mechs on flank at battle start — not tied to a specific round, only to flank tiles
+            needsFlankSpawn: (unit) => this.flankSpawnDue(unit),
+            // by id, as the spells: the last one wins where start circles overlap, and
+            // the list itself is in the order the actions arrived, which differs per client
+            rallyRoutes: this.rallyRoutes
+                .filter((r) => r.team === 'player' || r.team === 'enemy')
+                .sort((a, b) => a.id - b.id),
             oilField: this.oilField,
             oilExpiresRound: this.round + OIL_SPILL_DURATION_ROUNDS - 1,
             spellStrikes,
@@ -15431,6 +15499,7 @@ export class Game {
                 creditUsed: s.creditUsed[seat] ?? false,
                 boostAttack: s.boostAttack[seat] ?? 0,
                 boostHp: s.boostHp[seat] ?? 0,
+                unitLevel: s.unitLevel[seat] ?? 1,
                 sellOwned: s.sellOwned[seat] ?? false,
                 rallyBought: s.rallyBought[seat] ?? 0,
                 movePackOwned: s.movePackOwned[seat] ?? false,
@@ -15444,6 +15513,7 @@ export class Game {
             creditUsed: this.creditUsed[seat]!,
             boostAttack: this.boostState.attack[seat]!,
             boostHp: this.boostState.hp[seat]!,
+            unitLevel: this.lastingUnitLevel(seat),
             sellOwned: this.sellState.owned[seat]!,
             rallyBought: this.rallyRouteBought[seat]!,
             movePackOwned: this.movePackOwned[seat]!,
@@ -15459,6 +15529,7 @@ export class Game {
             creditUsed: this.creditUsed.slice(),
             boostAttack: this.boostState.attack.slice(),
             boostHp: this.boostState.hp.slice(),
+            unitLevel: this.seats.map((_, seat) => this.lastingUnitLevel(seat)),
             sellOwned: this.sellState.owned.slice(),
             rallyBought: this.rallyRouteBought.slice(),
             movePackOwned: this.movePackOwned.slice(),

@@ -11,6 +11,10 @@
     "name": "Angrepsboost",
     "description": "Permanent skadeøkning for hele hæren. Første nivå +{{attackPct}}%; kjøp nivåer i rekkefølge (koster {{costs}})."
   },
+  "unit_level": {
+    "name": "Enheter på nivå 2",
+    "description": "Resten av kampen kommer kjøpte enheter på nivå {{level}} og koster {{pct}} mer."
+  },
   "hp_boost": {
     "name": "HP-økning",
     "description": "Permanent HP-økning for hele hæren. Første nivå +{{hpPct}}%; kjøp nivåer i rekkefølge (koster {{costs}})."
@@ -37,7 +41,7 @@
   },
   "rally_route": {
     "name": "Samlingsrute",
-    "description": "Legg til én rallyrute-ladning på trollformelstripen din. Én gang per kamp."
+    "description": "Legg til én rallyrute-ladning på trollformelstripen din."
   },
   "move_pack": {
     "name": "Flytt Pack",

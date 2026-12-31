@@ -11,6 +11,10 @@
     "name": "Atacul sporit",
     "description": "Creștere permanentă a daunelor la nivelul întregii armate. Primul nivel +{{attackPct}}%; cumpără niveluri în ordine (costă {{costs}})."
   },
+  "unit_level": {
+    "name": "Unități de nivel 2",
+    "description": "Până la sfârșitul meciului, unitățile cumpărate sosesc la nivelul {{level}} și costă cu {{pct}} mai mult."
+  },
   "hp_boost": {
     "name": "Spor de HP",
     "description": "Creștere permanentă a HP-ului la nivelul întregii armate. Primul nivel +{{hpPct}}%; cumpără nivelurile în ordine (costă {{costs}})."
@@ -37,7 +41,7 @@
   },
   "rally_route": {
     "name": "Traseu de adunare",
-    "description": "Adaugă o taxă pentru ruta de raliu la banda ta de vrăji. O dată pe meci."
+    "description": "Adaugă o taxă pentru ruta de raliu la banda ta de vrăji."
   },
   "move_pack": {
     "name": "Mută Pack",

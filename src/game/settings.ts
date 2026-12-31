@@ -147,13 +147,13 @@ export function yearBoardExtraAllowed(
 
 /**
  * How many times a seat may buy Rally Route from its building this match.
- * The Year attacker (Tent): 2; everyone else (Vanguard): 1.
+ * The Year attacker (Tent): 2, on top of two free charges; everyone else (Stronghold): 3.
  */
 export function rallyRouteBuyMax(
     climbAttacker: 'player' | 'enemy' | null,
     team: 'player' | 'enemy',
 ): number {
-    return climbAttacker !== null && climbAttacker === team ? 2 : 1;
+    return climbAttacker !== null && climbAttacker === team ? 2 : 3;
 }
 
 /**
@@ -375,6 +375,8 @@ export interface LevelingSettings {
     levelCostFactor: number;
     /** price of the once-per-round "recruits arrive at level 2" switch */
     recruitLevel2Cost: number;
+    /** the Church's unit level, for the rest of the match: price of buying at level 2, 3, ... (also how far it goes) */
+    unitLevelCosts: number[];
 }
 
 export interface TowerSettings {
@@ -472,9 +474,15 @@ export interface SellSettings {
     refundFactor: number;
 }
 
-/** Research Center: one-time purchase of a single rally-route charge */
+/** Stronghold / Tent: buys one rally-route charge, up to {@link rallyRouteBuyMax} times a match */
 export interface RallyRouteSettings {
+    /** the first one's price; each further one costs this much more (see {@link rallyRouteCost}) */
     abilityCost: number;
+}
+
+/** what a seat's next rally-route charge costs, with `bought` already bought this match: 100, 200, 300 */
+export function rallyRouteCost(s: RallyRouteSettings, bought: number): number {
+    return s.abilityCost * (bought + 1);
 }
 
 export interface MovePackSettings {
@@ -947,6 +955,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         maxLevel: 9,
         levelCostFactor: 0.5,
         recruitLevel2Cost: 100,
+        unitLevelCosts: [200, 400, 600],
     },
     hordePreset: DEFAULT_HORDE_PRESET_ID,
     roundCardPreset: DEFAULT_ROUND_CARD_PRESET_ID,
@@ -1195,7 +1204,7 @@ function fmtTimer(timer: RoundTimer): string {
  */
 export function describeGameSettings(settings: GameSettings): SettingGroup[] {
     const pct = (n: number) => `${Math.round(n * 100)}%`;
-    const supply = (amount: number) =>
+    const supply = (amount: number | string) =>
         t('settings:sheet.supplyAmount', { amount, defaultValue: `${amount} supply` });
     const abilityOneTime = (amount: number) =>
         t('settings:sheet.abilityCostOneTime', {
@@ -1533,6 +1542,15 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                         defaultValue: 'once-per-round switch — new recruits arrive pre-leveled',
                     }),
                 },
+                ...settings.leveling.unitLevelCosts.map((cost, i) => ({
+                    label: t('settings:sheet.unitLevel', { level: i + 2, defaultValue: `Unit level ${i + 2}` }),
+                    value: supply(cost),
+                    note: t('settings:sheet.unitLevelNote', {
+                        level: i + 2,
+                        pct: pct(settings.leveling.levelCostFactor * (i + 1)),
+                        defaultValue: `Church — for the rest of the match, units you buy arrive at level ${i + 2} and cost ${pct(settings.leveling.levelCostFactor * (i + 1))} more`,
+                    }),
+                })),
             ],
         },
         {
@@ -1542,7 +1560,7 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                     label: t('settings:sheet.abilityCost', { defaultValue: 'Ability cost' }),
                     value: abilityOneTime(settings.sell.abilityCost),
                     note: t('settings:sheet.sellAbilityNote', {
-                        defaultValue: 'Vanguard — once bought, permanent',
+                        defaultValue: 'Stronghold — once bought, permanent',
                     }),
                 },
                 {
@@ -1563,10 +1581,10 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
             rows: [
                 {
                     label: t('settings:sheet.abilityCost', { defaultValue: 'Ability cost' }),
-                    value: abilityOneTime(settings.rallyRoute.abilityCost),
+                    value: supply([0, 1, 2].map((n) => rallyRouteCost(settings.rallyRoute, n)).join(' / ')),
                     note: t('settings:sheet.rallyRouteNote', {
                         tactic: DISPLAY.tactic.toLowerCase(),
-                        defaultValue: `Vanguard — grants one rally-route ${DISPLAY.tactic.toLowerCase()} charge`,
+                        defaultValue: `Stronghold — grants one rally-route ${DISPLAY.tactic.toLowerCase()} charge`,
                     }),
                 },
                 {

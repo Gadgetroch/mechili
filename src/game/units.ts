@@ -493,8 +493,7 @@ export type BuildingAbilityId =
     | 'credit'
     // permanent tracks (normally the Command Tower)
     | 'armyBoosts'
-    | 'selling'
-    | 'rallyRoute'
+    | 'unitLevel'
     | 'movePack'
     // spells that carry a `vanguardCost` (normally the Command Tower / Vanguard)
     | 'vanguardSpells'
@@ -502,7 +501,9 @@ export type BuildingAbilityId =
     | 'runeWorks'
     | 'forge'
     | 'forgeSpells'
-    | 'sendSupply';
+    | 'sendSupply'
+    | 'selling'
+    | 'rallyRoute';
 
 /**
  * Per-talent fine-tune on a unit ({@link UnitType.talentMod}), keyed by talent id.
@@ -733,12 +734,6 @@ export interface UnitType {
      */
     diesWithHost?: boolean;
     /**
-     * Units can be posted onto this building's authored `UnitN` pads, one at a
-     * time, from its panel — each like a bought pack: the posted type's own
-     * `cost`, and one of the round's buys. Posted units get
-     * {@link Unit.hostUnitId} = this building.
-     */
-    /**
      * An aura this type projects onto allies around it. The effect is
      * implemented once in the sim; a type chooses it and sets the numbers.
      * Applied once shortly after battle start and to units that arrive later.
@@ -758,6 +753,12 @@ export interface UnitType {
      * forge: runes are dropped on it, it can be lit, and its chimney smokes.
      */
     abilities?: readonly BuildingAbilityId[];
+    /**
+     * Units can be posted onto this building's authored `UnitN` pads, one at a
+     * time, from its panel — each like a bought pack: the posted type's own
+     * `cost`, and one of the round's buys. Posted units get
+     * {@link Unit.hostUnitId} = this building.
+     */
     garrison?: {
         /** `UnitN` pad numbers on the model, in fill order */
         slots: readonly number[];
@@ -1160,17 +1161,6 @@ export interface UnitType {
      */
     lightning?: { targets: number };
     /**
-     * Continuous damage beam that ramps exponentially while locked on one
-     * target (Melting Point / Arcane Prism Cannon). Reach uses the unit's
-     * normal {@link range}. Starting DPS is the unit's resolved {@link damage}
-     * (talents included). At lock time t:
-     * `min(maxDps, damage × 2^(t / doubleEvery))`, then the normal hit-damage
-     * stack (level, tower debuff, vs-layer). Lock resets when the beam breaks
-     * (death, out of range, ward block). Optional `muzzleLocal` is rest-local
-     * (before meshScale) when the GLB has no AttackNode — typically the barrel
-     * mouth on a static siege mesh.
-     */
-    /**
      * Seconds a unit stays rooted after each shot: no walking, and the crowd can't shove it (others
      * give way instead) — it may still turn to aim. Firing again before it runs out renews it, so a
      * unit that keeps firing never moves; set it to the fire clip's length for one that kneels to
@@ -1217,6 +1207,17 @@ export interface UnitType {
          */
         hull?: { halfLength: number; halfWidth: number };
     };
+    /**
+     * Continuous damage beam that ramps exponentially while locked on one
+     * target (Melting Point / Arcane Prism Cannon). Reach uses the unit's
+     * normal {@link range}. Starting DPS is the unit's resolved {@link damage}
+     * (talents included). At lock time t:
+     * `min(maxDps, damage × 2^(t / doubleEvery))`, then the normal hit-damage
+     * stack (level, tower debuff, vs-layer). Lock resets when the beam breaks
+     * (death, out of range, ward block). Optional `muzzleLocal` is rest-local
+     * (before meshScale) when the GLB has no AttackNode — typically the barrel
+     * mouth on a static siege mesh.
+     */
     rampBeam?: {
         doubleEvery: number;
         maxDps?: number;
@@ -1472,8 +1473,6 @@ export interface UnitType {
      * cues; `externalIds` + `prompt` are for Voice Design / TTS tools.
      */
     voice?: EntityVoice;
-    /** immune to poison-cloud spells (default: affected) */
-    poisonImmune?: boolean;
     /** combat stats, per individual mech */
     hp: number;
     damage: number;
@@ -2004,11 +2003,11 @@ export function nextWallTurn(rotated: boolean, flipped: boolean): { rotated: boo
     return { rotated: step % 2 === 1, flipped: step >= 2 };
 }
 
-/** see the wall type's `posts.cover` */
 /**
  * What battlements do for a unit posted behind them: blasts reach him at `splash` × their damage;
  * a straight hit (arrow, bolt, beam) from the front — or from outside a building — at `shot` ×,
  * unless it comes in steeper than `steep` degrees from above, or from a flyer: over the crown.
+ * See the wall type's `posts.cover`.
  */
 export interface WallCover {
     splash: number;
@@ -2216,16 +2215,16 @@ export class Unit {
      */
     revealed = true;
     /**
+     * Spawned straight into the world with no grid cell — {@link Unit.cell} is
+     * a {0,0} placeholder and must never be used to position anything.
+     */
+    gridless = false;
+    /**
      * Absolute world Y this pack is pinned to, instead of standing on the
      * terrain under it — a Stronghold archer up on his keep's battlement. Set
      * once when the pack is created and never animated: he does not bob, climb
      * or walk, so every consumer can treat it as a constant.
      */
-    /**
-     * Spawned straight into the world with no grid cell — {@link Unit.cell} is
-     * a {0,0} placeholder and must never be used to position anything.
-     */
-    gridless = false;
     pinnedY: number | null = null;
     /**
      * Outward direction this pack may shoot along, as `detAtan2(dx, dz)` of the
@@ -2795,7 +2794,6 @@ export class Unit {
         this.stoneGateShown = stone;
     }
 
-    /** Mesh tint by level (packs only); base buildings scale up instead. */
     /**
      * A small pennant in its seat's colour on each member's back, so an
      * ally's otherwise identical Stronghold archers can be told apart. Pure
@@ -2822,6 +2820,7 @@ export class Unit {
         }
     }
 
+    /** Mesh tint by level (packs only); base buildings scale up instead. */
     applyLevelLook(level = this.level): void {
         if (this.type.wall?.stoneGate) this.showGate(level >= this.type.wall.stoneGate.level);
         for (const m of this.members) {
