@@ -125,6 +125,10 @@
           "type": "boolean",
           "description": "structures don't bob and never rotate to face anything (but are valid facing targets)"
         },
+        "noSiegeBonus": {
+          "type": "boolean",
+          "description": "A structure that takes no extra damage from siege weapons (buildingDamageMult above 1 counts as 1; a weakness below 1 still holds): the base's own buildings. Omit = it takes it, as walls, gates, towers and any other military building do."
+        },
         "baseAnchor": {
           "type": "string",
           "enum": [
@@ -740,9 +744,44 @@
           "type": "boolean",
           "description": "Ballistic shooters: lead a flyer on attack runs (UnitType.strafe.runs) along its flight — the curve it is turning, its climb or dive — instead of in a straight line. Omit = straight lead."
         },
+        "zeroIn": {
+          "type": "object",
+          "properties": {
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "hit": {
+              "type": "number"
+            },
+            "spot": {
+              "type": "number"
+            },
+            "wallSpot": {
+              "type": "number"
+            },
+            "movingMiss": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "steps",
+            "hit",
+            "spot",
+            "wallSpot",
+            "movingMiss"
+          ],
+          "additionalProperties": false,
+          "description": "A single-shot lobber with a fireConeDeg that finds its range (the catapult). On a standing target every throw at the same spot scatters less: × `steps` (first throw, second, … the last one holds), and once a throw has struck its target × `hit`. The spot holds while the shooter stays put and its next target stands within `spot` of the last (`wallSpot` from one wall piece to another); a volley (Grapeshot) never narrows. On a moving target it first misjudges the way: the throw lands `movingMiss` units off, short or long (first throw at that pack, second, … the last one holds; at full range, less when nearer). Another pack starts over."
+        },
         "buildingDamageMult": {
           "type": "number",
-          "description": "× this unit's damage against buildings and walls — a siege weapon. Omit = 1."
+          "description": "× this unit's damage against walls, gates, towers and other military buildings — a siege weapon. A bonus (above 1) never counts against noSiegeBonus buildings (Stronghold, Church, Garrison, Tent). Omit = 1."
         },
         "siege": {
           "type": "boolean",
@@ -773,7 +812,7 @@
         },
         "projectileBallisticTimeScale": {
           "type": "number",
-          "description": "Ballistic only: stretch the solved parabola in time (same path, longer hang). 1 = normal; 2 = twice as slow. When set ≠ 1, aim is the target's position at fire time (no lead) so movers walk out from under the lob."
+          "description": "Ballistic only: stretch the solved parabola in time (same path, longer hang). 1 = normal; 2 = twice as slow. The shot leads its target by this longer flight, in a straight line: who turns or stops still gets away."
         },
         "homing": {
           "type": "boolean",

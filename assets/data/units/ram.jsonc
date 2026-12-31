@@ -15,7 +15,7 @@
     "soundSize": "large",
     "colliders": [{ "y": 1.2, "r": 1.2 }],
     "siege": true, // marked walls, then the nearest wall or gate, then buildings; units last
-    "buildingDamageMult": 45, // 100 × 45 every 3 s = 1500 a second against walls and buildings
+    "buildingDamageMult": 45, // 100 × 45 every 3 s = 1500 a second against walls and towers (the base's buildings: no bonus)
     "sandWeight": 1.1,
     "hoofprints": true, // a track under each wheel (models/ram.jsonc) instead of a body-wide wear trail
     "deathWear": "ash",

@@ -56,7 +56,7 @@
         "crushDamage": 250, // hammerer, ogre and bigger: a hit per pass
         "crushEvery": 1.5,
         // ram damage grows with level and talents like its shells (crushDamage too)
-        "crushBuildingDamage": 600, // any building or wall it rams, own ones too: × buildingDamageMult 2 = 1200 per pass (level 1)
+        "crushBuildingDamage": 600, // any building or wall it rams, own ones too: × buildingDamageMult 2 = 1200 per pass (level 1; the base's buildings: 600)
         "crushWallMult": 5, // walls and gates: × 5 → 6000 per pass at level 1, a wall (6000 HP) in one ram
         // only what its front runs into — friend or foe; a hit from the side or behind is fine.
         // World units from the unit's centre: the hull reaches 7.6 ahead and is 4.2 wide each side
