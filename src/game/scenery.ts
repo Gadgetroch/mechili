@@ -117,7 +117,7 @@ import {
     type FloorPiecePlacement,
 } from './sceneryFloorPieces';
 import { GrassField } from './grassField';
-import { createOuterGroundGeometry, drawnGroundHeight, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
+import { createOuterGroundGeometry, drawnGroundHeight, lowerDrawnGround, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
 import { sculptUltraMountainPositions } from './mountainSculpt';
 import { MountainStreams } from './mountainStream';
 import { ensureOuterMaterialAttrs } from './landscapeMaterials';
@@ -3457,7 +3457,9 @@ export class Scenery {
             });
         }
         // only ultra's mountains are fine enough to hold a channel
-        if (this.quality === 'ultra') this.streams?.carve(pos, (x, z) => drawnGroundHeight(geometry, x, z) ?? this.terrainHeight(x, z));
+        if (this.quality === 'ultra') {
+            this.streams?.carve(pos, (x, z) => drawnGroundHeight(geometry, x, z) ?? this.terrainHeight(x, z), (x, z, to) => lowerDrawnGround(geometry, x, z, to));
+        }
         pos.needsUpdate = true;
         geometry.setAttribute('color', new BufferAttribute(colors, 3));
         geometry.setAttribute('aBeach', new BufferAttribute(beach, 1));

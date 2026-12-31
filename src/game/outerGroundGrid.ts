@@ -210,6 +210,19 @@ export function drawnGroundHeight(geometry: BufferGeometry, x: number, z: number
     return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
 }
 
+/** lowers the drawn land at a spot to `to` at most, by the corners of the cell it lies in */
+export function lowerDrawnGround(geometry: BufferGeometry, x: number, z: number, to: number): void {
+    const excess = (drawnGroundHeight(geometry, x, z) ?? to) - to;
+    if (excess <= 0) return;
+    const { xs, zs, keep } = geometry.userData.lattice as { xs: Float64Array; zs: Float64Array; keep: Int32Array };
+    const position = geometry.getAttribute('position');
+    const [ix, iz] = [cellOf(xs, x), cellOf(zs, z)];
+    for (const [i, k] of [[ix, iz], [ix + 1, iz], [ix, iz + 1], [ix + 1, iz + 1]] as const) {
+        const v = keep[k * xs.length + i]!;
+        position.setY(v, position.getY(v) - excess);
+    }
+}
+
 /** the step of an ascending axis `v` lies in, -1: outside */
 function cellOf(axis: Float64Array, v: number): number {
     let low = 0, high = axis.length - 1;
