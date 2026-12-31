@@ -55,6 +55,7 @@ import type {
     Economy,
     LevelingSettings,
     MovePackSettings,
+    PackSizeSettings,
     RallyRouteSettings,
     SellSettings,
     TowerSettings,
@@ -69,6 +70,8 @@ import { GROUND_UNIT_Y } from './groundQuality';
 import {
     isFixture,
     mountSeatAt,
+    boughtPackSize,
+    packSizeType,
     postSoloType,
     strongholdArcherSlotWorld,
     wallPostWorld,
@@ -100,6 +103,8 @@ export interface BuyAction {
     rotated: boolean;
     /** a wall turned the other way round (see Unit.flipped) */
     flipped?: boolean;
+    /** the pack this many times its type's own (the Church's pack size, see boughtPackSize); omitted = 1 */
+    packSize?: number;
 }
 /** buys a base rune into the seat's bag — unlimited; only supply (and escalating price) gates it */
 export interface BuyRuneAction {
@@ -376,6 +381,11 @@ export interface BuyUnitLevelAction {
     kind: 'buyUnitLevel';
     team: Team;
 }
+/** Church: the packs bought from now on hold more units (and cost as much more), for the rest of the match */
+export interface BuyPackSizeAction {
+    kind: 'buyPackSize';
+    team: Team;
+}
 /**
  * Gift supply to an ally seat (team modes only). Deducted from the sender
  * immediately (like any purchase); credited to the recipient at the START
@@ -547,6 +557,7 @@ type ActionVariant =
     | BuyCreditAction
     | BuyBoostAction
     | BuyUnitLevelAction
+    | BuyPackSizeAction
     | BuyRuneSlotAction
     | SetRuneSlotAction
     | UpgradeRuneWorksAction
@@ -717,6 +728,9 @@ export interface ActionContext {
     recruitLevel: number[];
     /** per-SEAT level bought units arrive at for the rest of the match (1 = none bought; see buyUnitLevel) */
     unitLevel: number[];
+    /** per-SEAT pack size, 1–4, for the rest of the match (1 = none bought; see buyPackSize) */
+    packSize: number[];
+    packSizeSettings: PackSizeSettings;
     /** per-SEAT sell state (own Stronghold): `owned` is permanent, `used` resets each round */
     sellState: { owned: boolean[]; used: number[] };
     /** per-SEAT: rally-route charges bought this match (see rallyRouteBuyMax) */
@@ -1186,8 +1200,12 @@ export class ActionDispatcher {
         const seat = this.actorSeat(action);
         switch (action.kind) {
             case 'buy': {
-                const type = this.ctx.types.byId(action.typeId);
-                if (!type) return false;
+                const base = this.ctx.types.byId(action.typeId);
+                if (!base) return false;
+                // the size the buyer names is a plain pack or what the seat's pack size makes of it
+                const size = action.packSize ?? 1;
+                if (size !== 1 && size !== boughtPackSize(base, this.ctx.packSize[seat]!, this.ctx.packSizeSettings.maxPackCost)) return false;
+                const type = packSizeType(base, size);
                 const sandbox = this.ctx.editorSandbox === true;
                 // structures aren't buyable — except the board extras
                 if (!sandbox && type.structure && !type.extra) return false;
@@ -1754,6 +1772,14 @@ export class ActionDispatcher {
                 if (!economy.spend(seat, cost)) return false;
                 entry.paid = cost;
                 state[seat]!++;
+                return true;
+            }
+            case 'buyPackSize': {
+                const cost = this.ctx.packSizeSettings.costs[this.ctx.packSize[seat]! - 1];
+                if (cost === undefined) return false; // the last one is bought
+                if (!economy.spend(seat, cost)) return false;
+                entry.paid = cost;
+                this.ctx.packSize[seat]!++;
                 return true;
             }
             case 'buyUnitLevel': {
@@ -2512,6 +2538,10 @@ export class ActionDispatcher {
             }
             case 'buyBoost':
                 this.ctx.boostState[action.boost][seat]!--;
+                economy.credit(seat, e.paid!);
+                break;
+            case 'buyPackSize':
+                this.ctx.packSize[seat]!--;
                 economy.credit(seat, e.paid!);
                 break;
             case 'buyUnitLevel':

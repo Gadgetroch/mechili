@@ -80,6 +80,8 @@
   "plusDeployDesc": "이번 라운드만 유닛을 하나 더 구매합니다.",
   "unitLevel": "유닛 레벨 {{level}}",
   "unitLevelDesc": "남은 매치 동안 구매한 유닛이 레벨 {{level}}(으)로 도착하며 비용이 {{pct}} 더 듭니다.",
+  "packSize": "팩 크기 ×{{n}}",
+  "packSizeDesc": "남은 매치 동안 구매한 팩에 최대 {{n}}배의 유닛이 {{n}}배 가격으로 들어 있습니다. 가격이 {{max}}을(를) 넘는 팩은 없습니다.",
   "recruitL2": "2레벨로 모집",
   "recruitL2Desc": "이번 라운드에 구매한 유닛이 2레벨로 도착합니다.",
   "rangeBoost": "사거리 강화",

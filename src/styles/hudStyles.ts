@@ -770,6 +770,21 @@ ${chatFloatStyles(u, pc, ec)}
     pointer-events: none;
     z-index: 1;
 }
+.mechili-shop-col .shop-tile .pack-size {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: 2px 6px 3px;
+    font-size: 12px;
+    font-weight: bold;
+    line-height: 1.2;
+    color: ${u.cream};
+    background: rgba(20, 16, 12, 0.88);
+    border-radius: 4px 0 0 0;
+    pointer-events: none;
+    z-index: 1;
+}
+.mechili-shop-col .shop-tile .pack-size:empty { display: none; }
 .mechili-shop-col .shop-tile,
 .mechili-cards .unlock-picker .shop-tile { transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease; }
 /* the tiles pop in one after another (shop back for a new deployment, a tab switch);

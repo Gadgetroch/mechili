@@ -15,6 +15,10 @@
     "name": "Unit level 2",
     "description": "For the rest of the match, units you buy arrive at level {{level}} and cost {{pct}} more."
   },
+  "pack_size": {
+    "name": "Pack size ×2",
+    "description": "For the rest of the match, packs you buy hold up to {{n}}× the units at {{n}}× the price. No pack grows past a price of {{max}}."
+  },
   "hp_boost": {
     "name": "HP Boost",
     "description": "Permanent army-wide HP boost. First tier +{{hpPct}}%; buy tiers in order (costs {{costs}})."

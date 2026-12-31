@@ -15,6 +15,10 @@
     "name": "Unidades de nível 2",
     "description": "Pelo resto da partida, as unidades compradas chegam no nível {{level}} e custam {{pct}} a mais."
   },
+  "pack_size": {
+    "name": "Tamanho do pack ×2",
+    "description": "Pelo resto da partida, os packs comprados têm até {{n}}× as unidades por {{n}}× o preço. Nenhum pack passa do preço de {{max}}."
+  },
   "hp_boost": {
     "name": "Aumento de HP",
     "description": "Aumento permanente de HP para todo o exército. Primeiro nível +{{hpPct}}%; compre os níveis em ordem (custa {{costs}})."

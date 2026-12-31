@@ -126,6 +126,8 @@
     "levelCostNote": "升級是購買，絕不自動",
     "unitLevel": "單位等級 {{level}}",
     "unitLevelNote": "本場對局剩餘時間內，購買的單位以 {{level}} 級到場，價格提高 {{pct}}",
+    "packSize": "部隊規模 ×{{n}}",
+    "packSizeNote": "本場對局剩餘時間內，購買的部隊最多擁有 {{n}} 倍單位，價格為 {{n}} 倍。任何部隊的價格都不會超過 {{max}}",
     "recruitAtLevel2": "以 2 級徵召",
     "recruitAtLevel2Note": "每回合一次開關 — 新兵帶著等級抵達",
     "sellTitle": "出售",

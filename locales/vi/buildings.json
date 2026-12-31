@@ -15,6 +15,10 @@
     "name": "Đơn vị cấp 2",
     "description": "Trong phần còn lại của trận đấu, đơn vị bạn mua sẽ đến ở cấp {{level}} và đắt hơn {{pct}}."
   },
+  "pack_size": {
+    "name": "Cỡ gói ×2",
+    "description": "Trong phần còn lại của trận đấu, gói bạn mua có tối đa {{n}}× số đơn vị với giá {{n}}×. Không gói nào vượt quá giá {{max}}."
+  },
   "hp_boost": {
     "name": "Tăng công suất HP",
     "description": "Tăng HP vĩnh viễn cho toàn quân. Cấp độ đầu tiên +{{hpPct}}%; mua các cấp độ tiếp theo theo thứ tự (giá {{costs}})."

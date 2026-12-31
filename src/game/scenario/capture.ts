@@ -15,7 +15,7 @@ import type { PlacementController } from '../placement';
 import type { SeatId } from '../seats';
 import type { GameSettings } from '../settings';
 import type { TechTree } from '../tech';
-import { isMarkable, isTargetMarked, type Team, type Unit } from '../units';
+import { isMarkable, isTargetMarked, packSizeOf, type Team, type Unit } from '../units';
 import type { Atmosphere } from '../weather';
 import {
     SCENARIO_VERSION,
@@ -133,6 +133,7 @@ export function captureScene(
                 ...(unit.type.wall && unit.flipped ? { flipped: true } : {}),
             },
             level: unit.level,
+            ...(packSizeOf(unit.type) > 1 ? { packSize: packSizeOf(unit.type) } : {}),
             ...(unit.items.length > 0 ? { items: [...unit.items] } : {}),
             ...(postsOf(unit) > 0 ? { posts: postsOf(unit) } : {}),
             ...altsOf(unit),

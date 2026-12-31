@@ -126,6 +126,8 @@
     "levelCostNote": "Upgrade-ul este o cumpărare, niciodată automat.",
     "unitLevel": "Unități de nivel {{level}}",
     "unitLevelNote": "Până la sfârșitul meciului, unitățile cumpărate sosesc la nivelul {{level}} și costă cu {{pct}} mai mult",
+    "packSize": "Mărimea pachetului ×{{n}}",
+    "packSizeNote": "Până la sfârșitul meciului, pachetele cumpărate au până la {{n}}× unități la {{n}}× prețul. Niciun pachet nu depășește prețul de {{max}}",
     "recruitAtLevel2": "Recrutează la nivelul 2",
     "recruitAtLevel2Note": "schimbare o dată pe rundă — noii recruți sosesc pre-nivelați",
     "sellTitle": "Vinde",

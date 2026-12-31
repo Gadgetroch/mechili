@@ -10,7 +10,7 @@ import './aiThinkShims';
 import { komturTalents } from './hordeRoster';
 import { Vector3 } from 'three';
 import { BattleSim } from './sim';
-import { BASE_TYPES, Unit } from './units';
+import { BASE_TYPES, packSizeOf, packSizeType, Unit } from './units';
 import { buildHpDrawSources } from './hpDraw';
 import { CELL, mulberry32, registerSimGroundHeight } from './map';
 import { TerrainGrid } from './terrainGrid';
@@ -21,8 +21,9 @@ import { failed, type ThinkJob, type ThinkResult, type ThinkUnit, type ThinkVari
 const STEP = 0.25;
 
 function rebuild(t: ThinkUnit): Unit | null {
-    const type = BASE_TYPES.byId(t.typeId);
-    if (!type) return null;
+    const base = BASE_TYPES.byId(t.typeId);
+    if (!base) return null;
+    const type = packSizeType(base, t.packSize);
     const u = new Unit(type, { ...t.cell }, t.team, new Vector3(...t.world), t.rotated);
     Object.assign(u, t.fields);
     for (let i = 0; i < u.members.length && i * 3 + 2 < t.homes.length; i++) {
@@ -50,7 +51,7 @@ function varied(job: ThinkJob, variant: ThinkVariant): ThinkUnit[] {
         return { ...t, world: [t.world[0] + dx, t.world[1], t.world[2] + dz] as [number, number, number] };
     });
     // its most valuable packs doubled, two tiles further back
-    const value = (t: ThinkUnit) => (BASE_TYPES.byId(t.typeId)?.cost ?? 0) * Math.max(1, Number(t.fields.level) || 1);
+    const value = (t: ThinkUnit) => (BASE_TYPES.byId(t.typeId)?.cost ?? 0) * t.packSize * Math.max(1, Number(t.fields.level) || 1);
     const best = out.filter((t) => movable(t, job.aiTeam)).sort((a, b) => value(b) - value(a)).slice(0, variant.reinforce);
     let id = (1 << 28) + variant.seed * 1000;
     for (const t of best) {
@@ -84,7 +85,7 @@ function fight(job: ThinkJob, list: readonly ThinkUnit[], terrain: TerrainGrid |
         water: job.water,
         waterFrozen: job.waterFrozen,
         seatRank: (seat) => job.seatRanks[seat] ?? seat,
-        costOf: (type) => job.costs[type.id] ?? type.cost,
+        costOf: (type) => (job.costs[type.id] === undefined ? type.cost : job.costs[type.id]! * packSizeOf(type)),
         statsOf: (u) =>
             stats.get(u.id) ??
             bySeatType.get(`${u.seat}:${u.type.id}`) ?? {

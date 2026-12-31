@@ -126,6 +126,8 @@
     "levelCostNote": "升级是购买，绝不自动",
     "unitLevel": "单位等级 {{level}}",
     "unitLevelNote": "本场对局剩余时间内，购买的单位以 {{level}} 级到场，价格提高 {{pct}}",
+    "packSize": "部队规模 ×{{n}}",
+    "packSizeNote": "本场对局剩余时间内，购买的部队最多拥有 {{n}} 倍单位，价格为 {{n}} 倍。任何部队的价格都不会超过 {{max}}",
     "recruitAtLevel2": "以 2 级征召",
     "recruitAtLevel2Note": "每回合一次开关 — 新兵带着等级抵达",
     "sellTitle": "出售",

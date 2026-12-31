@@ -72,7 +72,7 @@ const warn = console.warn;
 console.warn = (...a) => (String(a[0]).includes('THREE') ? undefined : warn(...a));
 const server = await gameServer();
 const load = (p) => server.ssrLoadModule(p);
-const { Unit, BASE_TYPES: T, wallPostWorld, strongholdArcherSlotWorld, mountSeatAt, postSoloType, spawnLevel } = await load('/src/game/units.ts');
+const { Unit, BASE_TYPES: T, wallPostWorld, strongholdArcherSlotWorld, mountSeatAt, postSoloType, spawnLevel, boughtPackSize, packSizeType } = await load('/src/game/units.ts');
 const { garrisonFovYaw } = await load('/src/game/actions.ts');
 const { ownedProduceTechs } = await load('/src/game/techCatalog.ts');
 const { HazardField } = await load('/src/game/fire.ts');
@@ -123,6 +123,8 @@ function scenario(seed) {
         const type = T.require(p.typeId);
         if (type.garrison || type.wall?.posts || type.mount) p.posts = rng() < 0.6 ? 1 + Math.floor(rng() * 4) : 0;
         if (type.escort) p.escort = Math.floor(rng() * 4);
+        // a pack grown by the Church's pack size
+        if (rng() < 0.3) p.packSize = boughtPackSize(type, 2 + Math.floor(rng() * 3), 400);
         if (!type.structure && rng() < 0.08) p.delay = between(1, 15);
     }
     const horde = [];
@@ -176,7 +178,7 @@ function build(sc, variant) {
     const delays = new Map();
     const hasTech = (seat, typeId, techId) => !!sc.techs[seat]?.has(`${typeId}:${techId}`) || !!T.byId(typeId)?.innateTechs?.includes(techId);
     let units = sc.packs.map((p, i) => {
-        const type = T.require(p.typeId);
+        const type = packSizeType(T.require(p.typeId), p.packSize ?? 1);
         const u = new Unit(type, { col: 0, row: 0 }, teams[p.seat] ?? 'horde', new Vector3(p.x, 0, p.z), !!p.rotated);
         // (the game's ids: a counter × seats + seat)
         u.id = (i + 1) * 3 + p.seat;

@@ -126,6 +126,8 @@
     "levelCostNote": "Subir de nivel es una compra, nunca automática.",
     "unitLevel": "Unidades de nivel {{level}}",
     "unitLevelNote": "Durante el resto de la partida, las unidades que compres llegan al nivel {{level}} y cuestan un {{pct}} más",
+    "packSize": "Tamaño de pack ×{{n}}",
+    "packSizeNote": "Durante el resto de la partida, los packs que compres tienen hasta {{n}}× unidades por {{n}}× el precio. Ningún pack supera un precio de {{max}}",
     "recruitAtLevel2": "Reclutar en el nivel 2",
     "recruitAtLevel2Note": "Cambio una vez por ronda: los nuevos reclutas llegan con nivel predefinido.",
     "sellTitle": "Vender",

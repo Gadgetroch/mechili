@@ -126,6 +126,8 @@
     "levelCostNote": "Oppgradering er et kjøp, aldri automatisk.",
     "unitLevel": "Enheter på nivå {{level}}",
     "unitLevelNote": "Resten av kampen kommer kjøpte enheter på nivå {{level}} og koster {{pct}} mer",
+    "packSize": "Pakkestørrelse ×{{n}}",
+    "packSizeNote": "Resten av kampen har kjøpte pakker opptil {{n}}× så mange enheter til {{n}}× prisen. Ingen pakke vokser over en pris på {{max}}",
     "recruitAtLevel2": "Rekrutter på nivå 2",
     "recruitAtLevel2Note": "én gang per runde-bytte – nye rekrutter ankommer forhåndsnivåerte",
     "sellTitle": "Selge",

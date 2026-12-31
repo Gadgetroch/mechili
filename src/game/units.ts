@@ -494,6 +494,7 @@ export type BuildingAbilityId =
     // permanent tracks (normally the Command Tower)
     | 'armyBoosts'
     | 'unitLevel'
+    | 'packSize'
     | 'movePack'
     // spells that carry a `vanguardCost` (normally the Command Tower / Vanguard)
     | 'vanguardSpells'
@@ -635,10 +636,16 @@ export interface UnitType {
      */
     sizeVariance?: number;
     /**
-     * The pack's leader — the middle of its front row (`formationRows`) — drawn this much bigger
+     * The pack's leader — the middle of its middle row, of two the front one (`formationRows`) — drawn this much bigger
      * than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`.
      */
     leaderScale?: number;
+    /**
+     * How its packs stand when the Church's pack size grows them: twice, three times, four times
+     * the units, in this order — the ground and the members per row (front row first; together
+     * that many times the plain pack's). Omitted: worked out (grownFormation).
+     */
+    grownPacks?: readonly { footprint: GridExtent; formationRows: readonly number[] }[];
     /**
      * GPU-skinned walk playback at a ground speed of 1.0; the clip plays at this × the
      * unit's current speed, so `speed` (and slows) never need a leg retune. Without it
@@ -2145,6 +2152,14 @@ export function formationSlots(
     return slots;
 }
 
+/** the slot (formationSlots' key) of a pack's leader: the middle of its middle row — of two rows, the front one */
+export function leaderKeyOf(type: UnitType): number {
+    const rows = type.formationRows;
+    if (!rows?.length) return -1;
+    const row = Math.floor((rows.length - 1) / 2);
+    return Math.floor((rows[row]! - 1) / 2) * 131 + row * 7919;
+}
+
 /**
  * The one man of a pack type that stands on a post (a wall's walkway, a keep's battlement, a basket):
  * the same type — same id, stats and upgrades — with a formation of one. Its HP withdraw stays a
@@ -2159,6 +2174,87 @@ export function postSoloType(type: UnitType): UnitType {
         postSolos.set(type, solo);
     }
     return solo;
+}
+
+/** the packs of a type grown by the Church's pack size, by how many times (cached: one object per type and size) */
+const sizedPacks = new WeakMap<UnitType, Map<number, UnitType>>();
+/** how many times its type's own pack a sized type holds */
+const packSizes = new WeakMap<UnitType, number>();
+
+/**
+ * The ground and rows of a pack grown to `size` times its own: the type's `grownPacks`, else one that stands in a single row
+ * (a lone archer or hammerer too) gets longer: all side by side. A block grows both ways and
+ * stays broad, its units closer together than in the plain pack; a pack of uneven rows (`formationRows`)
+ * spreads its number over them, the odd ones in every other row from the front.
+ */
+function grownFormation(type: UnitType, size: number): Pick<UnitType, 'footprint' | 'formation' | 'formationRows'> {
+    const own = type.grownPacks?.[size - 2];
+    if (own) return { ...own, formation: { cols: Math.max(...own.formationRows), rows: own.formationRows.length } };
+    const { cols, rows } = type.footprint;
+    const ranks = type.formationRows?.length || type.formation.rows;
+    if (ranks === 1) {
+        // a lone small one (archer, hammerer) has more ground than it needs, so it isn't set on
+        // a single tile: each one more takes only one tile more
+        const roomy = type.formation.cols === 1 && cols * CELL >= 6 * type.collisionRadius;
+        return { footprint: { cols: roomy ? cols + size - 1 : cols * size, rows }, formation: { cols: type.formation.cols * size, rows: 1 } };
+    }
+    const count = formationHeadcount(type) * size;
+    // closer together than the plain pack, which has room to spare: a tile wider each time, one
+    // deeper from the third on — unless they would stand on each other's feet
+    let footprint = { cols: cols + size - 1, rows: size > 2 ? rows + 1 : rows };
+    if ((footprint.cols * footprint.rows * CELL * CELL) / count < (2.6 * type.collisionRadius) ** 2) {
+        const k = Math.sqrt(size);
+        footprint = { cols: Math.round(cols * k), rows: Math.ceil(rows * k - 1e-9) };
+    }
+    // as many rows as leave each unit the most room, beside it and behind it
+    let deep = 1;
+    let bestRoom = 0;
+    for (let n = 1; n <= count; n++) {
+        // (a plain rectangle stays one: rows of the same length)
+        if (!type.formationRows && count % n !== 0) continue;
+        const room = Math.min(footprint.cols / Math.ceil(count / n), footprint.rows / n);
+        if (room > bestRoom) {
+            bestRoom = room;
+            deep = n;
+        }
+    }
+    const lines = Array.from({ length: deep }, () => Math.floor(count / deep));
+    const order = [...lines.keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+    for (let i = 0; i < count % deep; i++) lines[order[i]!]!++;
+    return { footprint, formation: { cols: Math.max(...lines), rows: deep }, formationRows: lines };
+}
+
+/**
+ * A type's pack grown to `size` times its own: the same type — same id, stats and upgrades — with
+ * that many times the units on as much more ground (grownFormation), at that many times the price.
+ */
+export function packSizeType(type: UnitType, size: number): UnitType {
+    if (size <= 1) return type;
+    let sizes = sizedPacks.get(type);
+    if (!sizes) sizedPacks.set(type, (sizes = new Map()));
+    let grown = sizes.get(size);
+    if (!grown) {
+        grown = {
+            ...type,
+            cost: type.cost * size,
+            ...(type.levelBasis === undefined ? {} : { levelBasis: type.levelBasis * size }),
+            ...grownFormation(type, size),
+        };
+        sizes.set(size, grown);
+        packSizes.set(grown, size);
+    }
+    return grown;
+}
+
+/** how many times its type's own pack this one holds (1 = a plain pack) */
+export function packSizeOf(type: UnitType): number {
+    return packSizes.get(type) ?? 1;
+}
+
+/** the size a seat with this pack size (1–4) buys the type in: only as far as the grown pack stays within `maxCost` */
+export function boughtPackSize(type: UnitType, packSize: number, maxCost: number): number {
+    if (type.extra || type.structure || type.cost <= 0) return 1;
+    return Math.max(1, Math.min(packSize, Math.floor(maxCost / type.cost)));
 }
 
 /**
@@ -2284,7 +2380,7 @@ export class Unit {
     productionTechId: string | null = null;
     /** lifetime EFFECTIVE damage dealt (capped at each victim's remaining hp) */
     damageDealt = 0;
-    /** lifetime individual mechs killed (a wiped 24-dwarf pack counts 24) */
+    /** lifetime individual mechs killed (a wiped 20-dwarf pack counts 20) */
     kills = 0;
     /** lifetime HP lost (shields and overkill don't count) */
     damageTaken = 0;
@@ -2436,8 +2532,8 @@ export class Unit {
                 }
                 // (each member its own size, if the type wants it: fixed by its slot, so the same on every client)
                 if (type.sizeVariance) mesh.userData.sizeJitter = 1 + (hash01(slot.key + 7919) * 2 - 1) * type.sizeVariance;
-                // the leader: the middle of the front row (formationSlots keys it i·131, row 0)
-                if (type.leaderScale && type.formationRows?.length && slot.key === Math.floor((type.formationRows[0]! - 1) / 2) * 131) {
+                // the leader: the middle of the pack (leaderKeyOf)
+                if (type.leaderScale && slot.key === leaderKeyOf(type)) {
                     mesh.userData.sizeJitter = type.leaderScale;
                 }
                 mesh.scale.setScalar(type.meshScale * (mesh.userData.sizeJitter ?? 1));

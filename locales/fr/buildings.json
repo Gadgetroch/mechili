@@ -15,6 +15,10 @@
     "name": "Unités de niveau 2",
     "description": "Jusqu'à la fin du match, les unités achetées arrivent au niveau {{level}} et coûtent {{pct}} de plus."
   },
+  "pack_size": {
+    "name": "Taille des packs ×2",
+    "description": "Jusqu'à la fin du match, les packs achetés contiennent jusqu'à {{n}}× plus d'unités pour {{n}}× le prix. Aucun pack ne dépasse un prix de {{max}}."
+  },
   "hp_boost": {
     "name": "Boost de PV",
     "description": "Bonus permanent de PV pour toute l'armée. Premier niveau : +{{hpPct}} % ; achetez les niveaux dans l'ordre (coûte {{costs}})."

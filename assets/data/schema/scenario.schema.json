@@ -587,6 +587,10 @@
           "type": "number",
           "description": "1 = recruit level"
         },
+        "packSize": {
+          "type": "number",
+          "description": "the pack holds this many times its type's units (the Church's pack size: 2–4; omitted = 1)"
+        },
         "items": {
           "type": "array",
           "items": {
@@ -729,6 +733,10 @@
         "unitLevel": {
           "type": "number",
           "description": "the level its units are bought at (2 and up; omitted = 1)"
+        },
+        "packSize": {
+          "type": "number",
+          "description": "how many times as big its packs are bought (2–4; omitted = 1)"
         }
       },
       "additionalProperties": false,

@@ -80,6 +80,8 @@
   "plusDeployDesc": "Chỉ được mua thêm một sản phẩm duy nhất trong đợt này.",
   "unitLevel": "Đơn vị cấp {{level}}",
   "unitLevelDesc": "Trong phần còn lại của trận đấu, đơn vị bạn mua sẽ đến ở cấp {{level}} và đắt hơn {{pct}}.",
+  "packSize": "Cỡ gói ×{{n}}",
+  "packSizeDesc": "Trong phần còn lại của trận đấu, gói bạn mua có tối đa {{n}}× số đơn vị với giá {{n}}×. Không gói nào vượt quá giá {{max}}.",
   "recruitL2": "Tuyển dụng ở cấp độ 2",
   "recruitL2Desc": "Các đơn vị bạn mua trong vòng này sẽ lên cấp độ 2.",
   "rangeBoost": "Tăng phạm vi",

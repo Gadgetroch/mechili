@@ -15,6 +15,10 @@
     "name": "Enheter på nivå 2",
     "description": "Resten av matchen anländer köpta enheter på nivå {{level}} och kostar {{pct}} mer."
   },
+  "pack_size": {
+    "name": "Packstorlek ×2",
+    "description": "Resten av matchen har köpta pack upp till {{n}}× så många enheter för {{n}}× priset. Inget pack växer över ett pris på {{max}}."
+  },
   "hp_boost": {
     "name": "HP-ökning",
     "description": "Permanent HP-ökning för hela armén. Första nivån +{{hpPct}}%; köp nivåer i ordning (kostar {{costs}})."

@@ -12074,18 +12074,26 @@ export class BattleSim {
      * keeps its place by the engine as deployed (ahead, beside or behind it), in the engine's frame.
      */
     private takeEscorts(): void {
+        const distSq = (a: Actor, b: Actor): number => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
         const units: Unit[] = [];
-        const first = new Map<Unit, Actor>();
+        const bodies = new Map<Unit, Actor[]>();
         for (const a of this.actors) {
-            if (first.has(a.unit)) continue;
-            first.set(a.unit, a);
-            units.push(a.unit);
+            const own = bodies.get(a.unit);
+            if (own) own.push(a);
+            else {
+                bodies.set(a.unit, [a]);
+                units.push(a.unit);
+            }
         }
         const hosts = escortHosts(units);
         if (hosts.size === 0) return;
         for (const a of this.actors) {
             const hu = hosts.get(a.unit);
-            const h = hu && first.get(hu);
+            // (a bigger pack has several engines: the one nearest to it)
+            let h: Actor | undefined;
+            for (const e of (hu && bodies.get(hu)) ?? []) {
+                if (!h || distSq(a, e) < distSq(a, h)) h = e;
+            }
             if (!h || !a.alive || a.unit.marchIn) continue;
             const fx = -detSin(h.facing);
             const fz = -detCos(h.facing);

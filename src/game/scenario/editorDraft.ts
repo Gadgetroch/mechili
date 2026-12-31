@@ -5,6 +5,7 @@
  * from the result.
  */
 import type { TypeRegistry } from '../content/typeRegistry';
+import { packSizeType } from '../units';
 import type { LevelRef } from '../level';
 import { STANDARD_MAP, type MapSize } from '../map';
 import { DEFAULT_SETTINGS } from '../settings';
@@ -72,8 +73,9 @@ export function newDraft(gameVersion: string, types: TypeRegistry): ScenarioDef 
 
 /** footprint extent of a placed entry (rotation swaps it) */
 export function extentOf(types: TypeRegistry, unit: SceneUnit): { cols: number; rows: number } | null {
-    const type = types.byId(unit.typeId);
-    if (!type) return null;
+    const base = types.byId(unit.typeId);
+    if (!base) return null;
+    const type = packSizeType(base, unit.packSize ?? 1);
     return unit.at.rotated ? { cols: type.footprint.rows, rows: type.footprint.cols } : type.footprint;
 }
 
@@ -154,7 +156,7 @@ export function tidyDraft(def: ScenarioDef): ScenarioDef {
     const inv = next.scene.inventory;
     if (inv && [inv.player, inv.enemy].every((s) => s.spells.length === 0 && s.runes.length === 0)) delete next.scene.inventory;
     const bought = next.scene.upgrades;
-    if (bought && [bought.player, bought.enemy].every((s) => !s.forge && !s.attackBoost && !s.hpBoost && !s.unitLevel)) delete next.scene.upgrades;
+    if (bought && [bought.player, bought.enemy].every((s) => !s.forge && !s.attackBoost && !s.hpBoost && !s.unitLevel && !s.packSize)) delete next.scene.upgrades;
     if (next.scene.placements) {
         next.scene.placements = next.scene.placements
             .map((p, i) => ({ p, i }))
@@ -267,8 +269,9 @@ export function armyValue(
 ): Record<SceneTeam, number> {
     const value: Record<SceneTeam, number> = { player: 0, enemy: 0, horde: 0 };
     for (const u of def.scene.units) {
-        const type = types.byId(u.typeId);
-        if (!type) continue;
+        const base = types.byId(u.typeId);
+        if (!base) continue;
+        const type = packSizeType(base, u.packSize ?? 1);
         const levels = Math.max(0, u.level - 1) * Math.round((type.levelBasis ?? type.cost) * prices.levelCostFactor);
         const runes = (u.items ?? []).reduce((sum, id) => sum + (types.rune(id)?.cardCost ?? 0), 0);
         // posted archers at their own price, like packs (TypeRegistry.postCost)

@@ -8,6 +8,7 @@
  * errors — Play refuses a scenario with any error.
  */
 import type { TypeRegistry } from '../content/typeRegistry';
+import { packSizeType } from '../units';
 import { parseJsonc } from '../content/jsonc';
 import { validateSchema, type JsonSchema } from '../content/schema';
 import scenarioSchemaJson from '../../../assets/data/schema/scenario.schema.json';
@@ -164,11 +165,18 @@ export function normalizeScenario(raw: unknown, types: TypeRegistry): Normalized
     // ---- units
     scene.units = scene.units.filter((u, i) => {
         const where = `scene.units[${i}] (${u.typeId})`;
-        const type = types.byId(u.typeId);
-        if (!type) {
+        const base = types.byId(u.typeId);
+        if (!base) {
             error(`${where}: no unit or building type "${u.typeId}"`);
             return true;
         }
+        const size = u.packSize ?? 1;
+        const biggest = DEFAULT_SETTINGS.packSize.costs.length + 1;
+        if (!Number.isInteger(size) || size < 1 || size > biggest || (size > 1 && (base.structure || base.extra))) {
+            error(`${where}: packSize ${size} is not a size from 1 to ${biggest} for a pack`);
+            return true;
+        }
+        const type = packSizeType(base, size);
         const w = u.at.rotated ? type.footprint.rows : type.footprint.cols;
         const h = u.at.rotated ? type.footprint.cols : type.footprint.rows;
         const margin = u.team === 'horde' ? HORDE_MARGIN_CELLS : 0;
@@ -231,6 +239,9 @@ export function normalizeScenario(raw: unknown, types: TypeRegistry): Normalized
         const top = DEFAULT_SETTINGS.leveling.unitLevelCosts.length + 1;
         const lv = bought.unitLevel;
         if (lv !== undefined && (!Number.isInteger(lv) || lv < 1 || lv > top)) error(`scene.upgrades.${side}.unitLevel: ${lv} is not a level from 1 to ${top}`);
+        const biggest = DEFAULT_SETTINGS.packSize.costs.length + 1;
+        const ps = bought.packSize;
+        if (ps !== undefined && (!Number.isInteger(ps) || ps < 1 || ps > biggest)) error(`scene.upgrades.${side}.packSize: ${ps} is not a size from 1 to ${biggest}`);
         const slots = DEFAULT_SETTINGS.runeWorks.slotCosts.length;
         if (bought.forge && bought.forge.length > slots) error(`scene.upgrades.${side}.forge: ${bought.forge.length} runes but the forge has ${slots} slots`);
         for (const id of bought.forge ?? []) {

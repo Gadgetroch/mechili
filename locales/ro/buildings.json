@@ -15,6 +15,10 @@
     "name": "Unități de nivel 2",
     "description": "Până la sfârșitul meciului, unitățile cumpărate sosesc la nivelul {{level}} și costă cu {{pct}} mai mult."
   },
+  "pack_size": {
+    "name": "Mărimea pachetului ×2",
+    "description": "Până la sfârșitul meciului, pachetele cumpărate au până la {{n}}× unități la {{n}}× prețul. Niciun pachet nu depășește prețul de {{max}}."
+  },
   "hp_boost": {
     "name": "Spor de HP",
     "description": "Creștere permanentă a HP-ului la nivelul întregii armate. Primul nivel +{{hpPct}}%; cumpără nivelurile în ordine (costă {{costs}})."
