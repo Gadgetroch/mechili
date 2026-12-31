@@ -133,8 +133,8 @@ export interface Actor {
     /**
      * Riding a carrier (UnitType.mount, the oliphant's basket): its seat there — carried along
      * each step ({@link BattleSim.carryRiders}). Set at battle start from its host.
+     * `hostFacing`: the host's facing when last carried — its turn since is the rider's too.
      */
-    /** `hostFacing`: the host's facing when last carried — its turn since is the rider's too */
     ride?: { host: Actor; slot: number; hostFacing: number };
     /** last sim-step displacement — used to lead ballistic shots */
     mvX: number;

@@ -302,7 +302,8 @@
             "perSeat",
             "unitTypeId"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "Units can be posted onto this building's authored `UnitN` pads, one at a time, from its panel — each like a bought pack: the posted type's own `cost`, and one of the round's buys. Posted units get Unit.hostUnitId = this building."
         },
         "mount": {
           "type": "object",
@@ -973,7 +974,8 @@
           "required": [
             "doubleEvery"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "Continuous damage beam that ramps exponentially while locked on one target (Melting Point / Arcane Prism Cannon). Reach uses the unit's normal range . Starting DPS is the unit's resolved damage (talents included). At lock time t: `min(maxDps, damage × 2^(t / doubleEvery))`, then the normal hit-damage stack (level, tower debuff, vs-layer). Lock resets when the beam breaks (death, out of range, ward block). Optional `muzzleLocal` is rest-local (before meshScale) when the GLB has no AttackNode — typically the barrel mouth on a static siege mesh."
         },
         "flame": {
           "type": "object",
@@ -1667,7 +1669,7 @@
         "steep"
       ],
       "additionalProperties": false,
-      "description": "What battlements do for a unit posted behind them: blasts reach him at `splash` × their damage; a straight hit (arrow, bolt, beam) from the front — or from outside a building — at `shot` ×, unless it comes in steeper than `steep` degrees from above, or from a flyer: over the crown."
+      "description": "What battlements do for a unit posted behind them: blasts reach him at `splash` × their damage; a straight hit (arrow, bolt, beam) from the front — or from outside a building — at `shot` ×, unless it comes in steeper than `steep` degrees from above, or from a flyer: over the crown. See the wall type's `posts.cover`."
     },
     "TalentMod": {
       "type": "object",
