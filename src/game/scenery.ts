@@ -2729,6 +2729,7 @@ export class Scenery {
                 if (pastBoard(map.halfW, map.halfH, x, z) >= this.reach) continue;
                 const h = this.terrainHeight(x, z);
                 if (h < -0.3 || h > maxH) continue;
+                if (this.streams?.covers(x, z)) continue;
                 // grass stands on grass: not on the sandy dry patches, the gravel/sand shore of a
                 // lake, or where the ground has turned to stone
                 if (grassOnly) {
@@ -3455,6 +3456,8 @@ export class Scenery {
                 keepOut: [...this.almSites.map((site) => ({ x: site.x, z: site.z, r: ALM_RADIUS + ALM_EASE })), ...(this.streams?.keepOut() ?? [])],
             });
         }
+        // only ultra's mountains are fine enough to hold a channel
+        if (this.quality === 'ultra') this.streams?.carve(pos, (x, z) => drawnGroundHeight(geometry, x, z) ?? this.terrainHeight(x, z));
         pos.needsUpdate = true;
         geometry.setAttribute('color', new BufferAttribute(colors, 3));
         geometry.setAttribute('aBeach', new BufferAttribute(beach, 1));
