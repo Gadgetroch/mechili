@@ -474,7 +474,13 @@ export interface SellSettings {
 
 /** Church / Tent: buys one rally-route charge, up to {@link rallyRouteBuyMax} times a match */
 export interface RallyRouteSettings {
+    /** the first one's price; each further one costs this much more (see {@link rallyRouteCost}) */
     abilityCost: number;
+}
+
+/** what a seat's next rally-route charge costs, with `bought` already bought this match: 100, 200, 300 */
+export function rallyRouteCost(s: RallyRouteSettings, bought: number): number {
+    return s.abilityCost * (bought + 1);
 }
 
 export interface MovePackSettings {
@@ -1195,7 +1201,7 @@ function fmtTimer(timer: RoundTimer): string {
  */
 export function describeGameSettings(settings: GameSettings): SettingGroup[] {
     const pct = (n: number) => `${Math.round(n * 100)}%`;
-    const supply = (amount: number) =>
+    const supply = (amount: number | string) =>
         t('settings:sheet.supplyAmount', { amount, defaultValue: `${amount} supply` });
     const abilityOneTime = (amount: number) =>
         t('settings:sheet.abilityCostOneTime', {
@@ -1563,7 +1569,7 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
             rows: [
                 {
                     label: t('settings:sheet.abilityCost', { defaultValue: 'Ability cost' }),
-                    value: supply(settings.rallyRoute.abilityCost),
+                    value: supply([0, 1, 2].map((n) => rallyRouteCost(settings.rallyRoute, n)).join(' / ')),
                     note: t('settings:sheet.rallyRouteNote', {
                         tactic: DISPLAY.tactic.toLowerCase(),
                         defaultValue: `Vanguard — grants one rally-route ${DISPLAY.tactic.toLowerCase()} charge`,

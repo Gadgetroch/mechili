@@ -20,7 +20,7 @@ import { loadoutShowsAll } from './loadouts';
 import type { MatchRules } from './matchRules';
 import type { PlacementController } from './placement';
 import { type SeatDef, type SeatId, seatIdsOf } from './seats';
-import { isSiege, postPrice, postedUnitsRules, rallyRouteBuyMax, type Economy, type GameSettings } from './settings';
+import { isSiege, postPrice, postedUnitsRules, rallyRouteBuyMax, rallyRouteCost, type Economy, type GameSettings } from './settings';
 import { actorSeat, actorTeam, chargeMult, type Actor, type BattleSim } from './sim';
 import { TechTree, effectiveTargets, type ResolvedStats } from './tech';
 import { type Loadout, allowedTechIds, techSlotLimit, techsForUnit } from './techCatalog';
@@ -539,13 +539,13 @@ export class SelectionInfoBuilder {
                 affordable: canBuy && bal >= this.host.settings.sell.abilityCost,
             },
             rallyRouteAbility: {
-                cost: this.host.settings.rallyRoute.abilityCost,
+                cost: rallyRouteCost(this.host.settings.rallyRoute, intel.rallyBought),
                 owned: intel.rallyBought,
                 max: rallyRouteBuyMax(
                     isSiege(this.host.settings) ? this.host.yearAttackerTeam() : null,
                     u.team === 'horde' ? 'player' : u.team,
                 ),
-                affordable: canBuy && bal >= this.host.settings.rallyRoute.abilityCost,
+                affordable: canBuy && bal >= rallyRouteCost(this.host.settings.rallyRoute, intel.rallyBought),
             },
             movePackAbility: {
                 cost: this.host.settings.movePack.abilityCost,

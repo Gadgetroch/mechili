@@ -59,7 +59,7 @@ import type {
     SellSettings,
     TowerSettings,
 } from './settings';
-import { postPrice, postedUnitsRules, yearBoardExtraAllowed, rallyRouteBuyMax, type PostedUnitsMode, type WallsMode } from './settings';
+import { postPrice, postedUnitsRules, yearBoardExtraAllowed, rallyRouteBuyMax, rallyRouteCost, type PostedUnitsMode, type WallsMode } from './settings';
 import type { TechTree } from './tech';
 import { isSecondarySeat, primarySeatOf, seatIdsOf, type SeatDef, type SeatId } from './seats';
 import { colorForUnit } from './colors';
@@ -1541,7 +1541,7 @@ export class ActionDispatcher {
             case 'buyRallyRouteAbility': {
                 const max = rallyRouteBuyMax(this.ctx.climbAttacker, action.team);
                 if ((this.ctx.rallyRouteBought[seat] ?? 0) >= max) return false;
-                const cost = this.ctx.rallyRouteSettings.abilityCost;
+                const cost = rallyRouteCost(this.ctx.rallyRouteSettings, this.ctx.rallyRouteBought[seat] ?? 0);
                 if (!economy.spend(seat, cost)) return false;
                 entry.paid = cost;
                 this.ctx.rallyRouteBought[seat] = (this.ctx.rallyRouteBought[seat] ?? 0) + 1;
