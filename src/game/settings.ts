@@ -438,6 +438,8 @@ export interface PackSizeSettings {
     costs: number[];
     /** no pack grows past this price (at level 1): 100 ones up to four times, 200 ones twice, dearer ones not at all */
     maxPackCost: number;
+    /** how big packs are bought from the first round on, 1–4 (Custom Game); the Church sells the sizes past it */
+    start: number;
 }
 
 /** the Stronghold's rune works: each slot a seat owns makes one base rune a round */
@@ -885,6 +887,16 @@ export function resolveBuysPerRound(raw: unknown): number {
     return n === 0 ? UNLIMITED_BUYS_PER_ROUND : n;
 }
 
+/** Custom Game: how big the cheap packs are from the first round on (PackSizeSettings.start) */
+export const START_PACK_SIZE_OPTIONS = [1, 2, 3, 4] as const;
+export const DEFAULT_START_PACK_SIZE = 1;
+
+/** Snap unknown / missing values onto a lobby option (default 1). */
+export function startPackSizeOption(raw: unknown): number {
+    const n = typeof raw === 'number' ? raw : Number(raw);
+    return (START_PACK_SIZE_OPTIONS as readonly number[]).includes(n) ? n : DEFAULT_START_PACK_SIZE;
+}
+
 /** a buy limit that means "no limit" (shown as ∞) */
 export function isUnlimitedBuys(limit: number): boolean {
     return limit >= UNLIMITED_BUYS_PER_ROUND;
@@ -956,7 +968,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         attackTiers: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
         hpTiers: [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35],
     },
-    packSize: { costs: [100, 200, 300], maxPackCost: 400 },
+    packSize: { costs: [100, 200, 300], maxPackCost: 400, start: 1 },
     // the first slot is everyone's
     runeWorks: { slotCosts: [0, 300, 600], levelCostStep: 300 },
     leveling: {
@@ -1033,7 +1045,7 @@ export function normalizeGameSettings(settings: GameSettings): GameSettings {
         movePack: { ...DEFAULT_SETTINGS.movePack, ...settings.movePack },
         deploy: { ...DEFAULT_SETTINGS.deploy, ...settings.deploy },
         boosts: { ...DEFAULT_SETTINGS.boosts, ...settings.boosts },
-        packSize: { ...DEFAULT_SETTINGS.packSize, ...settings.packSize },
+        packSize: { ...DEFAULT_SETTINGS.packSize, ...settings.packSize, start: startPackSizeOption(settings.packSize?.start) },
         runeWorks: { ...DEFAULT_SETTINGS.runeWorks, ...settings.runeWorks },
         leveling: { ...DEFAULT_SETTINGS.leveling, ...settings.leveling },
         roundCardPreset: resolveRoundCardPreset(legacy),
@@ -1450,6 +1462,19 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                         defaultValue: 'unit packs only',
                     }),
                 },
+                ...(settings.packSize.start > 1
+                    ? [
+                          {
+                              label: t('menu:packSize', { defaultValue: 'Pack size' }),
+                              value: `×${settings.packSize.start}`,
+                              note: t('settings:sheet.packSizeNote', {
+                                  n: settings.packSize.start,
+                                  max: settings.packSize.maxPackCost,
+                                  defaultValue: `For the rest of the match, packs you buy hold up to ${settings.packSize.start}× the units at ${settings.packSize.start}× the price. No pack grows past a price of ${settings.packSize.maxPackCost}`,
+                              }),
+                          },
+                      ]
+                    : []),
                 {
                     label: t('settings:sheet.baseRune', { defaultValue: 'Base rune' }),
                     value: supply(settings.deploy.baseRuneCost),
@@ -1553,7 +1578,8 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                         defaultValue: 'once-per-round switch — new recruits arrive pre-leveled',
                     }),
                 },
-                ...settings.packSize.costs.map((cost, i) => ({
+                // (the sizes the match starts with aren't sold)
+                ...settings.packSize.costs.map((cost, i) => ({ cost, i })).slice(settings.packSize.start - 1).map(({ cost, i }) => ({
                     label: t('settings:sheet.packSize', { n: i + 2, defaultValue: `Pack size ×${i + 2}` }),
                     value: supply(cost),
                     note: t('settings:sheet.packSizeNote', {

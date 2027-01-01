@@ -301,6 +301,7 @@
   "terrainWallDesc": "ortada geçitli tepelik bir sur, gerisi düz",
   "money": "Tedarik",
   "startMoney": "Başlangıç tedariki",
+  "packSize": "Paket boyutu",
   "buysPerRound": "Tur başına alım",
   "walls": "Surlar",
   "postedUnits": "Mevzi birimleri",

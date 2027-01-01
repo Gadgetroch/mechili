@@ -13,7 +13,7 @@ import { getPlayerName } from '../game/player';
 import { ROUND_CARD_ALGORITHMS, roundCardAlgorithmById } from '../game/roundCardAlgorithms';
 import { SEASONS_MODES, seasonsModeOption } from '../game/seasons';
 import type { CanonicalSeatDef, SeatId } from '../game/seats';
-import { BUYS_PER_ROUND_OPTIONS, buysPerRoundOption, CLIMB_ROUNDS, COMMANDER_HP_FACTOR_OPTIONS, commanderHpOptionById, commanderHpSelectId, CUSTOM_GAME_PACE_PRESETS, customGamePaceById, customGamePaceName, formatCommanderHpFactorOption, formatCustomGamePaceOption, formatStrongholdModeOption, HORDE_ALGORITHMS, hordeAlgorithmById, MONEY_FACTOR_OPTIONS, moneyFactorName, moneyFactorOption, POSTED_UNITS_MODES, postedUnitsModeName, postedUnitsModeOption, seasonsModeName, START_MONEY_OPTIONS, startMoneyOption, STRONGHOLD_MODE_OPTIONS, strongholdModeName, strongholdModeOption, WALLS_MODES, wallsModeName, wallsModeOption } from '../game/settings';
+import { BUYS_PER_ROUND_OPTIONS, buysPerRoundOption, START_PACK_SIZE_OPTIONS, startPackSizeOption, CLIMB_ROUNDS, COMMANDER_HP_FACTOR_OPTIONS, commanderHpOptionById, commanderHpSelectId, CUSTOM_GAME_PACE_PRESETS, customGamePaceById, customGamePaceName, formatCommanderHpFactorOption, formatCustomGamePaceOption, formatStrongholdModeOption, HORDE_ALGORITHMS, hordeAlgorithmById, MONEY_FACTOR_OPTIONS, moneyFactorName, moneyFactorOption, POSTED_UNITS_MODES, postedUnitsModeName, postedUnitsModeOption, seasonsModeName, START_MONEY_OPTIONS, startMoneyOption, STRONGHOLD_MODE_OPTIONS, strongholdModeName, strongholdModeOption, WALLS_MODES, wallsModeName, wallsModeOption } from '../game/settings';
 import { DEFAULT_TERRAIN_SHAPE, TERRAIN_SHAPES, type TerrainShape, terrainShapeOption } from '../game/terrainShapes';
 import { BASE_TYPES } from '../game/units';
 import { onLanguageChange, t } from '../i18n';
@@ -22,6 +22,7 @@ import { ChatFloat } from '../ui/chatFloat';
 import { registerHoverTipClearer } from '../ui/hoverTips';
 import { iconHtml } from '../ui/iconAtlas';
 import { OPEN_SEAT_NAME } from './lobbyRoster';
+import { KomturCard } from './komturCard';
 import { boardSizeOption, MapChoice, mapValue } from './mapChoice';
 import { defaultLobbySettings, defaultPracticeSettings, isNonDefaultLobbySettings, saveCustomGameConfig } from './matchSettings';
 import { DEFAULT_ROOM_PRESET, matchingRoomPreset, ROOM_PRESETS } from './roomPresets';
@@ -55,6 +56,7 @@ let cgCommanderHpEl!: HTMLSelectElement;
 let cgMoneyEl!: HTMLSelectElement;
 let cgStartMoneyEl!: HTMLSelectElement;
 let cgBuysEl!: HTMLSelectElement;
+let cgPackSizeEl!: HTMLSelectElement;
 let cgWallsEl!: HTMLSelectElement;
 let cgPostedEl!: HTMLSelectElement;
 let cgSeasonsEl!: HTMLSelectElement;
@@ -74,6 +76,8 @@ let lobbyReadyRowEl!: HTMLLabelElement;
 export let lobbyReadyCheckEl!: HTMLInputElement;
 /** the advanced selects whose options carry a short label and a full blurb */
 let LOBBY_BLURB_SELECTS!: HTMLSelectElement[];
+/** the Komtur's strength, shown over its hidden select */
+let komturCard!: KomturCard;
 /** the lobby's Map setting (a saved scenario's terrain, or generated) */
 let mapChoice!: MapChoice;
 let lobbyChatEl!: HTMLDivElement;
@@ -144,7 +148,8 @@ function fillRoomShapeOptions(): void {
 
 /** a setting behind the advanced toggle is off what the room's preset says (or off the defaults, without one) */
 function isNonDefaultAdvanced(cfg: CustomGameConfig, defaults = defaultLobbySettings()): boolean {
-    return isNonDefaultLobbySettings(cfg, { ...defaults, ...(matchingRoomPreset(cfg)?.values ?? {}) });
+    // (the Komtur's strength is no advanced setting: it has its card among the basics)
+    return isNonDefaultLobbySettings({ ...cfg, hordePreset: matchingRoomPreset(cfg)?.values.hordePreset ?? defaults.hordePreset }, { ...defaults, ...(matchingRoomPreset(cfg)?.values ?? {}) });
 }
 
 /** the preset bar shows the preset the room's settings match (none lit: a custom mix) */
@@ -242,10 +247,12 @@ function fillLobbySettingOptions(): void {
         const label = n === 0 ? '∞' : String(n);
         return [String(n), label, label];
     }));
+    fill(cgPackSizeEl, START_PACK_SIZE_OPTIONS.map((n) => [String(n), `×${n}`, `×${n}`]));
     fill(cgWallsEl, WALLS_MODES.map((m) => [m, wallsModeName(m), wallsModeName(m)]));
     fill(cgPostedEl, POSTED_UNITS_MODES.map((m) => [m, postedUnitsModeName(m), postedUnitsModeName(m)]));
     fill(cgSeasonsEl, SEASONS_MODES.map((m) => [m, seasonsModeName(m), seasonsModeName(m)]));
     fill(cgStrongholdEl, STRONGHOLD_MODE_OPTIONS.map((o) => [o.mode, strongholdModeName(o), formatStrongholdModeOption(o)]));
+    komturCard.sync();
 }
 
 const TERRAIN_SHAPE_TEXT: Record<TerrainShape, { name: [string, string]; desc: [string, string] }> = {
@@ -290,6 +297,7 @@ function populateLobbySettingsForm(cfg: CustomGameConfig): void {
     cgMoneyEl.value = String(moneyFactorOption(cfg.moneyFactor));
     cgStartMoneyEl.value = String(startMoneyOption(cfg.startMoney));
     cgBuysEl.value = String(buysPerRoundOption(cfg.buysPerRound));
+    cgPackSizeEl.value = String(startPackSizeOption(cfg.startPackSize));
     cgWallsEl.value = wallsModeOption(cfg.walls);
     cgPostedEl.value = postedUnitsModeOption(cfg.postedUnits);
     cgSeasonsEl.value = seasonsModeOption(cfg.seasons);
@@ -321,6 +329,7 @@ function syncSilentLobbySettings(cfg: CustomGameConfig): void {
  */
 function markChangedLobbySettings(cfg: CustomGameConfig): void {
     for (const [select, on] of changedLobbySettings(cfg)) select.classList.toggle('is-changed', on);
+    komturCard.sync();
 }
 
 /** each room setting's box and whether it is off the room's default (the gold ones) */
@@ -339,6 +348,7 @@ function changedLobbySettings(cfg: CustomGameConfig): [HTMLSelectElement, boolea
         [cgMoneyEl, cfg.moneyFactor !== d.moneyFactor],
         [cgStartMoneyEl, cfg.startMoney !== d.startMoney],
         [cgBuysEl, buysPerRoundOption(cfg.buysPerRound) !== d.buysPerRound],
+        [cgPackSizeEl, startPackSizeOption(cfg.startPackSize) !== d.startPackSize],
         [cgWallsEl, wallsModeOption(cfg.walls) !== d.walls],
         [cgPostedEl, postedUnitsModeOption(cfg.postedUnits) !== d.postedUnits],
         [cgSeasonsEl, seasonsModeOption(cfg.seasons) !== d.seasons],
@@ -448,7 +458,7 @@ function wireLobbySettingTips(): void {
 
 function readLobbySettingsForm(): Pick<
     CustomGameConfig,
-    | 'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode'
+    | 'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode'
     | 'map' | 'boardSize' | 'terrainShape' | 'siege' | 'victory' | 'fog'
 > {
     const hpOpt = commanderHpOptionById(cgCommanderHpEl.value);
@@ -468,6 +478,7 @@ function readLobbySettingsForm(): Pick<
         moneyFactor: moneyFactorOption(Number(cgMoneyEl.value)),
         startMoney: startMoneyOption(Number(cgStartMoneyEl.value)),
         buysPerRound: buysPerRoundOption(Number(cgBuysEl.value)),
+        startPackSize: startPackSizeOption(Number(cgPackSizeEl.value)),
         // fixed for now (selects hidden — see roomConfig): walls Normal, or off by the Classic
         // preset (it fills the hidden select); posted units Passive
         walls: wallsModeOption(cgWallsEl.value) === 'off' ? 'off' : 'normal',
@@ -608,11 +619,12 @@ let activeLobbyHost: {
 function setLobbyControlsDisabled(disabled: boolean): void {
     for (const el of [
         cgSiegeEl, cgVictoryEl, cgPlayersEl, cgFogEl, cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl,
-        cgStartMoneyEl, cgBuysEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl, cgLandscapeEl, cgTerrainEl, cgResetEl,
+        cgStartMoneyEl, cgBuysEl, cgPackSizeEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl, cgLandscapeEl, cgTerrainEl, cgResetEl,
         ...cgPresetButtons,
     ]) {
         el.disabled = disabled;
     }
+    komturCard.sync();
     lobbySettingsEl.classList.toggle('m-readonly', disabled);
     lobbyBasicEl.classList.toggle('m-readonly', disabled);
 }
@@ -1021,6 +1033,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
     cgMoneyEl = menu.querySelector<HTMLSelectElement>('.cg-money')!;
     cgStartMoneyEl = menu.querySelector<HTMLSelectElement>('.cg-start-money')!;
     cgBuysEl = menu.querySelector<HTMLSelectElement>('.cg-buys')!;
+    cgPackSizeEl = menu.querySelector<HTMLSelectElement>('.cg-pack-size')!;
     cgWallsEl = menu.querySelector<HTMLSelectElement>('.cg-walls')!;
     cgPostedEl = menu.querySelector<HTMLSelectElement>('.cg-posted')!;
     cgSeasonsEl = menu.querySelector<HTMLSelectElement>('.cg-seasons')!;
@@ -1042,7 +1055,8 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
         lobbySettingsExpanded = !lobbySettingsExpanded;
         applyLobbySettingsExpanded();
     });
-    LOBBY_BLURB_SELECTS = [cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl, cgStartMoneyEl, cgBuysEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl];
+    LOBBY_BLURB_SELECTS = [cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl, cgStartMoneyEl, cgBuysEl, cgPackSizeEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl];
+    komturCard = new KomturCard(cgHordeEl);
     fillLobbySettingOptions();
     onLanguageChange(fillLobbySettingOptions);
     fillPresetButtons();
@@ -1059,6 +1073,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
             Object.assign(activeLobbyHost.config, readLobbySettingsForm());
             (activeLobbyHost.save ?? saveCustomGameConfig)(activeLobbyHost.config);
             syncSilentLobbySettings(activeLobbyHost.config);
+            syncPresetButtons(activeLobbyHost.config);
             syncLobbySettingsResetVisibility(activeLobbyHost.config);
             markChangedLobbySettings(activeLobbyHost.config);
             activeLobbyHost.onChange();
@@ -1070,6 +1085,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
         cgMoneyEl.addEventListener('change', onChange);
         cgStartMoneyEl.addEventListener('change', onChange);
         cgBuysEl.addEventListener('change', onChange);
+        cgPackSizeEl.addEventListener('change', onChange);
         cgWallsEl.addEventListener('change', onChange);
         cgPostedEl.addEventListener('change', onChange);
         // a preset writes its values over the room's settings, then goes the way of any change

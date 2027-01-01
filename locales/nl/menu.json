@@ -301,6 +301,7 @@
   "terrainWallDesc": "een heuvelachtige wal met gaten in het midden, de rest vlak",
   "money": "Voorraad",
   "startMoney": "Startvoorraad",
+  "packSize": "Packgrootte",
   "buysPerRound": "Aankopen per ronde",
   "walls": "Muren",
   "postedUnits": "Geposte eenheden",

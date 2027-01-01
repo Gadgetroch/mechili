@@ -301,6 +301,7 @@
   "terrainWallDesc": "en kuperad vall med luckor i mitten, resten platt",
   "money": "Förråd",
   "startMoney": "Startförråd",
+  "packSize": "Packstorlek",
   "buysPerRound": "Köp per runda",
   "walls": "Murar",
   "postedUnits": "Postade enheter",

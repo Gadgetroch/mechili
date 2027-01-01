@@ -301,6 +301,7 @@
   "terrainWallDesc": "uma muralha de morros com brechas no centro, o resto plano",
   "money": "Provisões",
   "startMoney": "Provisões iniciais",
+  "packSize": "Tamanho do pack",
   "buysPerRound": "Compras por rodada",
   "walls": "Muralhas",
   "postedUnits": "Unidades postadas",

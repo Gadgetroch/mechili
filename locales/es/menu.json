@@ -301,6 +301,7 @@
   "terrainWallDesc": "una muralla de colinas con huecos en el centro, el resto llano",
   "money": "Suministros",
   "startMoney": "Suministros iniciales",
+  "packSize": "Tamaño de pack",
   "buysPerRound": "Compras por ronda",
   "walls": "Murallas",
   "postedUnits": "Unidades apostadas",

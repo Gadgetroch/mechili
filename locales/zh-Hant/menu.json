@@ -301,6 +301,7 @@
   "terrainWallDesc": "中央一道帶缺口的丘陵牆，其餘平坦",
   "money": "補給",
   "startMoney": "初始補給",
+  "packSize": "部隊規模",
   "buysPerRound": "每回合購買次數",
   "walls": "城牆",
   "postedUnits": "駐守單位",

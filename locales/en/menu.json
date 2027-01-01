@@ -179,6 +179,7 @@
   "hp": "HP",
   "money": "Supply",
   "startMoney": "Start money",
+  "packSize": "Pack size",
   "buysPerRound": "Buys per round",
   "walls": "Walls",
   "postedUnits": "Posted units",

@@ -301,6 +301,7 @@
   "terrainWallDesc": "en bakket vold med huller i midten, resten fladt",
   "money": "Forsyninger",
   "startMoney": "Startforsyninger",
+  "packSize": "Pakkestørrelse",
   "buysPerRound": "Køb pr. runde",
   "walls": "Mure",
   "postedUnits": "Postede enheder",

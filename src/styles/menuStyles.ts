@@ -1635,6 +1635,108 @@ ${chatFloatStyles(u, pc, ec)}
 @media (max-width: 719px) {
     .mechili-menu .m-lobby-basic .m-preset-field { grid-column: 1 / -1; }
 }
+/* the Komtur: his picture fading into the dark, his strength as skulls on a track that burns up to the chosen one */
+.mechili-menu .m-komtur {
+    --ember: #f0783a;
+    --at: 0;
+    grid-column: 1 / -1;
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    gap: 10px;
+    padding: 12px 16px 10px 38%;
+    border: 1.5px solid ${u.border};
+    border-radius: 4px;
+    background: #15100c;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 0 34px color-mix(in srgb, var(--ember) calc(var(--at) * 9%), transparent);
+    overflow: hidden;
+    transition: box-shadow 0.35s ease;
+}
+.mechili-menu .m-komtur::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    width: 42%;
+    background: var(--portrait) 42% 24% / 155% auto no-repeat;
+    -webkit-mask-image: linear-gradient(90deg, #000 55%, transparent);
+    mask-image: linear-gradient(90deg, #000 55%, transparent);
+    filter: brightness(calc(0.8 + var(--at) * 0.07)) saturate(calc(0.75 + var(--at) * 0.12));
+    transition: filter 0.35s ease;
+}
+.mechili-menu .m-komtur.is-off::before { filter: grayscale(1) brightness(0.5); }
+.mechili-menu .m-komtur.is-changed { border-color: ${u.brassLight}; box-shadow: 0 0 0 1px rgba(212, 184, 120, 0.35), 0 0 10px rgba(212, 184, 120, 0.35), inset 0 0 34px color-mix(in srgb, var(--ember) calc(var(--at) * 9%), transparent); }
+.mechili-menu .m-komtur-head { display: grid; gap: 2px; text-align: start; }
+.mechili-menu .m-komtur-title { font-size: 17px; font-weight: bold; letter-spacing: 0.5px; color: #ffe7b0; text-shadow: 0 1px 3px #000; }
+.mechili-menu .m-komtur-note { min-height: 2.6em; font-size: 12px; line-height: 1.3; color: ${u.cream}; opacity: 0.8; }
+.mechili-menu .m-komtur-note::first-letter { text-transform: uppercase; }
+.mechili-menu .m-komtur-track { position: relative; display: grid; grid-template-columns: repeat(var(--stops), 1fr); }
+/* the track from the first stop's middle to the last one's, and the burning part of it */
+.mechili-menu .m-komtur-track::before,
+.mechili-menu .m-komtur-track::after {
+    content: '';
+    position: absolute;
+    top: 21px;
+    inset-inline-start: calc(50% / var(--stops));
+    height: 5px;
+    border-radius: 3px;
+}
+.mechili-menu .m-komtur-track::before { width: calc(100% - 100% / var(--stops)); background: #2e241b; box-shadow: inset 0 1px 2px #000; }
+.mechili-menu .m-komtur-track::after {
+    width: calc(100% / var(--stops) * var(--at));
+    background: linear-gradient(90deg, #7a2f14, var(--ember) 70%, #ffd27a);
+    box-shadow: 0 0 10px rgba(240, 120, 58, 0.75);
+    transition: width 0.3s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+.mechili-menu .m-komtur-track:dir(rtl)::after { background: linear-gradient(270deg, #7a2f14, var(--ember) 70%, #ffd27a); }
+.mechili-menu .m-komtur-stop {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: none;
+    color: ${u.textMuted};
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: none;
+    letter-spacing: normal;
+    cursor: pointer;
+}
+.mechili-menu .m-komtur-stop:disabled { cursor: inherit; }
+.mechili-menu .m-komtur-mark { display: grid; place-items: center; width: 46px; height: 46px; }
+/* (the first stop, no waves: a plain knob) */
+.mechili-menu .m-komtur-mark:empty::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: #2e241b; border: 2px solid #5b4a38; box-sizing: border-box; }
+.mechili-menu .m-komtur-stop.is-active .m-komtur-mark:empty::before { background: ${u.cream}; border-color: ${u.brassLight}; }
+/* each strength's skull a little bigger than the one before; unlit ones cold and grey */
+.mechili-menu .m-komtur-skull {
+    width: calc(25px + var(--i) * 5px);
+    height: calc(25px + var(--i) * 5px);
+    margin: 0;
+    filter: grayscale(1) brightness(0.55);
+    transition: filter 0.25s ease, transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.mechili-menu .m-komtur-stop.is-lit .m-komtur-skull { filter: none; }
+.mechili-menu .m-komtur-stop.is-active .m-komtur-skull { transform: scale(1.18); filter: drop-shadow(0 0 7px rgba(255, 130, 50, 0.85)); }
+.mechili-menu .m-komtur-stop:hover:not(:disabled):not(.is-active) .m-komtur-skull { filter: brightness(0.9); transform: scale(1.08); }
+.mechili-menu .m-komtur-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mechili-menu .m-komtur-stop:hover:not(:disabled) .m-komtur-name { color: ${u.cream}; }
+.mechili-menu .m-komtur-stop.is-active .m-komtur-name { color: #ffd27a; }
+.mechili-menu .m-komtur-stop:focus-visible { outline: none; }
+.mechili-menu .m-komtur-stop:focus-visible .m-komtur-mark { border-radius: 50%; box-shadow: 0 0 0 2px ${u.brassLight}; }
+@media (max-width: 719px) {
+    .mechili-menu .m-komtur { padding: 10px 8px 8px; }
+    .mechili-menu .m-komtur-head { padding-inline-start: 34%; }
+    .mechili-menu .m-komtur::before { width: 40%; bottom: 56px; }
+    .mechili-menu .m-komtur-stop { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mechili-menu :is(.m-komtur, .m-komtur::before, .m-komtur-track::after, .m-komtur-skull) { transition: none; }
+}
 .mechili-menu .m-segmented {
     display: flex;
     width: 100%;
