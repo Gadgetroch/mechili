@@ -1573,8 +1573,7 @@ export class BattleSim {
                 if (carrier) a.ride = { host: carrier, slot: a.unit.strongholdArcherSlot, hostFacing: carrier.facing };
             }
         }
-        // (the list of riders is made further down: enlist)
-        this.carryRiders(this.actors);
+        this.carryRiders(this.actors); // (nobody is enlisted yet)
 
         // flank tax: packs standing on the flanks spawn slowly this battle —
         // paid exactly once ever (attempting counts, even if the pack dies

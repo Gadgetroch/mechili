@@ -25,6 +25,8 @@ export interface PackSpec {
     x: number;
     z: number;
     level?: number;
+    /** this many times its type's units (2–4, the Church's pack size) */
+    packSize?: number;
     rotated?: boolean;
     runes?: string[];
     /** default: the seat of the first pack of that team on the board, else 0 (player) / 1 (enemy) */
@@ -142,7 +144,7 @@ export function varyBoard(board: Board, v: Variation, types: TypeRegistry): Boar
             const like = units.find((u) => u.typeId === p.type && u.fields.seat === seat && (u.fields.items as string[]).length === 0);
             return {
                 typeId: p.type,
-                packSize: 1,
+                packSize: p.packSize ?? 1,
                 cell: { col: 0, row: 0 },
                 team: p.team,
                 world: [p.x, 0, p.z],
