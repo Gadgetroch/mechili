@@ -25,7 +25,7 @@ import { OPEN_SEAT_NAME } from './lobbyRoster';
 import { KomturCard } from './komturCard';
 import { boardSizeOption, MapChoice, mapValue } from './mapChoice';
 import { defaultLobbySettings, defaultPracticeSettings, isNonDefaultLobbySettings, saveCustomGameConfig } from './matchSettings';
-import { DEFAULT_ROOM_PRESET, matchingRoomPreset, ROOM_PRESETS } from './roomPresets';
+import { ROOM_PRESETS, roomPresetOf } from './roomPresets';
 
 /** what the room screen needs from the rest of the menu */
 export interface LobbyDeps {
@@ -146,18 +146,21 @@ function fillRoomShapeOptions(): void {
     ]);
 }
 
-/** a setting behind the advanced toggle is off what the room's preset says (or off the defaults, without one) */
+/** a setting behind the advanced toggle is off what the room's preset says */
 function isNonDefaultAdvanced(cfg: CustomGameConfig, defaults = defaultLobbySettings()): boolean {
     // (the Komtur's strength is no advanced setting: it has its card among the basics)
-    return isNonDefaultLobbySettings({ ...cfg, hordePreset: matchingRoomPreset(cfg)?.values.hordePreset ?? defaults.hordePreset }, { ...defaults, ...(matchingRoomPreset(cfg)?.values ?? {}) });
+    const { values } = roomPresetOf(cfg);
+    return isNonDefaultLobbySettings({ ...cfg, hordePreset: values.hordePreset }, { ...defaults, ...values });
 }
 
-/** the preset bar shows the preset the room's settings match (none lit: a custom mix) */
+/** the preset bar shows the preset the room goes by, marked when a setting is off it (the player count is none of its) */
 function syncPresetButtons(cfg: CustomGameConfig): void {
-    const active = matchingRoomPreset(cfg)?.id ?? null;
+    const active = roomPresetOf(cfg).id;
+    const tuned = changedLobbySettings(cfg).some(([select, on]) => on && select !== cgPlayersEl && !select.closest('label')!.hidden);
     for (const b of cgPresetButtons) {
         const on = b.dataset.preset === active;
         b.classList.toggle('is-active', on);
+        b.classList.toggle('is-tuned', on && tuned);
         b.setAttribute('aria-checked', on ? 'true' : 'false');
     }
 }
@@ -324,7 +327,7 @@ function syncSilentLobbySettings(cfg: CustomGameConfig): void {
 }
 
 /**
- * Every setting that isn't the room's default gets a highlighted box, so a
+ * Every setting that is off the room's preset gets a highlighted box, so a
  * changed match reads at a glance (host and guests alike).
  */
 function markChangedLobbySettings(cfg: CustomGameConfig): void {
@@ -334,7 +337,7 @@ function markChangedLobbySettings(cfg: CustomGameConfig): void {
 
 /** each room setting's box and whether it is off the room's default (the gold ones) */
 function changedLobbySettings(cfg: CustomGameConfig): [HTMLSelectElement, boolean][] {
-    const preset = matchingRoomPreset(cfg)?.values ?? DEFAULT_ROOM_PRESET.values;
+    const preset = roomPresetOf(cfg).values;
     const d = { ...(activeLobbyHost?.save ? defaultPracticeSettings() : defaultLobbySettings()), ...preset };
     return [
         [cgPlayersEl, cfg.mode === '2v2'],
@@ -1070,7 +1073,9 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
     (function wireLobbySettingsInputsOnce(): void {
         const onChange = () => {
             if (!activeLobbyHost) return;
-            Object.assign(activeLobbyHost.config, readLobbySettingsForm());
+            const { config } = activeLobbyHost;
+            Object.assign(config, readLobbySettingsForm());
+            config.preset = roomPresetOf(config).id;
             (activeLobbyHost.save ?? saveCustomGameConfig)(activeLobbyHost.config);
             syncSilentLobbySettings(activeLobbyHost.config);
             syncPresetButtons(activeLobbyHost.config);
@@ -1094,7 +1099,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
                 if (!activeLobbyHost) return;
                 const preset = ROOM_PRESETS.find((p) => p.id === b.dataset.preset);
                 if (!preset) return;
-                Object.assign(activeLobbyHost.config, preset.values);
+                Object.assign(activeLobbyHost.config, preset.values, { preset: preset.id });
                 populateLobbySettingsForm(activeLobbyHost.config);
                 onChange();
             });
@@ -1130,14 +1135,16 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
                 cgPlayersEl.value = activeLobbyHost.config.mode === '2v2' ? '2v2' : '1v1';
             }
         });
-        // every setting back to the room's default — the basics too; a different
+        // every setting back to what the room's preset says — the basics too; a different
         // player count is a new room, so that one goes last (it rebuilds the room)
         cgResetEl.addEventListener('click', () => {
             if (!activeLobbyHost) return;
             const practice = !!activeLobbyHost.save && !activeLobbyHost.guest;
+            const preset = roomPresetOf(activeLobbyHost.config);
             Object.assign(activeLobbyHost.config, practice ? defaultPracticeSettings() : defaultLobbySettings(), {
                 fog: true,
-            }, DEFAULT_ROOM_PRESET.values);
+                preset: preset.id,
+            }, preset.values);
             populateLobbySettingsForm(activeLobbyHost.config);
             (activeLobbyHost.save ?? saveCustomGameConfig)(activeLobbyHost.config);
             activeLobbyHost.onChange();

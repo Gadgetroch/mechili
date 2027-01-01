@@ -141,6 +141,12 @@
   "play": "Bermain",
   "inviteFriend": "+ Undang Teman",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur menjaga keseimbangan: ia menyerang siapa pun yang unggul",
+    "medium": "Pohon ek masih kurang, dan Komtur menghitungnya",
+    "high": "Komtur murka, kalian berdua dalam masalah",
+    "ultra": "Komtur ingin kalian semua mati"
+  },
   "advancedSettingsClosed": "Pengaturan lanjutan ▸",
   "advancedSettingsOpen": "Pengaturan lanjutan ▾",
   "imReady": "Aku siap",

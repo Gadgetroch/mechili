@@ -141,6 +141,12 @@
   "play": "プレイ",
   "inviteFriend": "+ 友人を招待",
   "horde": "コムトゥール",
+  "komturMood": {
+    "low": "コムトゥールは均衡を保つ：優勢な者を狙う",
+    "medium": "樫の木が足りない。コムトゥールは数えている",
+    "high": "コムトゥールは激怒している。お前たちは二人とも窮地だ",
+    "ultra": "コムトゥールは全員の死を望む"
+  },
   "advancedSettingsClosed": "詳細設定 ▸",
   "advancedSettingsOpen": "詳細設定 ▾",
   "imReady": "準備完了",

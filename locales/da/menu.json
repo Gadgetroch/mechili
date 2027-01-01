@@ -141,6 +141,12 @@
   "play": "Spil",
   "inviteFriend": "+ Inviter en ven",
   "horde": "Komturen",
+  "komturMood": {
+    "low": "Komturen holder balancen: han går efter den, der fører",
+    "medium": "Der mangler egetræer, og Komturen tæller",
+    "high": "Komturen er rasende, I er begge i knibe",
+    "ultra": "Komturen vil se jer alle døde"
+  },
   "advancedSettingsClosed": "Avancerede indstillinger ▸",
   "advancedSettingsOpen": "Avancerede indstillinger ▾",
   "imReady": "Jeg er klar",

@@ -332,6 +332,8 @@ export interface CustomGameConfig {
     victory?: 'hp' | 'rounds';
     /** false = no fog of war; omit = fog */
     fog?: boolean;
+    /** the preset the room was set up from (roomPresets.ts) — kept while its settings are tuned; only the lobby reads it */
+    preset?: string;
     /** id into CUSTOM_GAME_PACE_PRESETS */
     pace: string;
     /** id into HORDE_ALGORITHMS */

@@ -141,6 +141,12 @@
   "play": "Játék",
   "inviteFriend": "+ Hívj meg egy barátot",
   "horde": "A Komtur",
+  "komturMood": {
+    "low": "A Komtur őrzi az egyensúlyt: arra támad, aki vezet",
+    "medium": "Hiányoznak a tölgyek, és a Komtur számolja őket",
+    "high": "A Komtur dühöng, mindketten bajban vagytok",
+    "ultra": "A Komtur mindannyiótok halálát akarja"
+  },
   "advancedSettingsClosed": "Speciális beállítások ▸",
   "advancedSettingsOpen": "Speciális beállítások ▾",
   "imReady": "Készen állok",

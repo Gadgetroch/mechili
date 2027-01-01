@@ -141,6 +141,12 @@
   "play": "Jogar",
   "inviteFriend": "+ Convide um amigo",
   "horde": "O Komtur",
+  "komturMood": {
+    "low": "O Komtur mantém o equilíbrio: ataca quem está na frente",
+    "medium": "Faltam carvalhos, e o Komtur está contando",
+    "high": "O Komtur está furioso, vocês dois estão encrencados",
+    "ultra": "O Komtur quer todos vocês mortos"
+  },
   "advancedSettingsClosed": "Configurações avançadas ▸",
   "advancedSettingsOpen": "Configurações avançadas ▾",
   "imReady": "Estou pronto",

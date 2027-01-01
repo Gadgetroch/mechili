@@ -141,6 +141,12 @@
   "play": "Toneelstuk",
   "inviteFriend": "+ Nodig een vriend uit",
   "horde": "De Komtur",
+  "komturMood": {
+    "low": "De Komtur bewaart het evenwicht: hij valt aan wie voorstaat",
+    "medium": "Er ontbreken eiken, en de Komtur telt mee",
+    "high": "De Komtur is woedend, jullie zitten allebei in de problemen",
+    "ultra": "De Komtur wil jullie allemaal dood"
+  },
   "advancedSettingsClosed": "Geavanceerde instellingen ▸",
   "advancedSettingsOpen": "Geavanceerde instellingen ▾",
   "imReady": "Ik ben er klaar voor.",

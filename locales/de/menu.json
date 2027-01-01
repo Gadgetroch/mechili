@@ -141,6 +141,12 @@
   "play": "Spielen",
   "inviteFriend": "+ Einen Freund einladen",
   "horde": "Der Komtur",
+  "komturMood": {
+    "low": "Der Komtur wahrt das Gleichgewicht: Er geht auf den los, der vorne liegt",
+    "medium": "Es fehlen Eichen, und der Komtur zählt mit",
+    "high": "Der Komtur tobt, ihr steckt beide in Schwierigkeiten",
+    "ultra": "Der Komtur will euch alle tot sehen"
+  },
   "advancedSettingsClosed": "Erweiterte Einstellungen ▸",
   "advancedSettingsOpen": "Erweiterte Einstellungen ▾",
   "imReady": "Ich bin bereit",

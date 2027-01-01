@@ -40,7 +40,7 @@ import {
 import { applyTutorialMode } from '../game/tutorial';
 import { seasonsModeOption } from '../game/seasons';
 // a room's defaults are the Standard preset's (roomPresets.ts)
-import { DEFAULT_ROOM_PRESET } from './roomPresets';
+import { DEFAULT_ROOM_PRESET, roomPresetOf } from './roomPresets';
 import { DEFAULT_ROUND_CARD_PRESET_ID, roundCardAlgorithmById } from '../game/roundCardAlgorithms';
 import { isLevelAvailable } from '../game/level';
 import { duoSeats, type CanonicalSeatDef } from '../game/seats';
@@ -150,9 +150,9 @@ export function roomConfig<T extends CustomGameConfig>(cfg: T): T {
         postedUnits: 'passive',
         walls: cfg.walls === 'off' ? 'off' : 'normal',
     } as const;
-    if (cfg.mode === 'year') return { ...cfg, mode: '1v1', ...fixed };
-    if (cfg.mode === '2v2ai') return { ...cfg, mode: '2v2', ...fixed };
-    return { ...cfg, ...fixed };
+    const mode = cfg.mode === 'year' ? '1v1' : cfg.mode === '2v2ai' ? '2v2' : cfg.mode;
+    const room = { ...cfg, mode, ...fixed };
+    return { ...room, preset: roomPresetOf(room).id };
 }
 
 
@@ -190,6 +190,7 @@ export function loadCustomGameConfig(): CustomGameConfig {
             // "Start with AI" is the same thing, so a stored one lands on 1v1
             // rather than a mode with no button behind it.
             mode: normalizeCustomGameMode(parsed.mode),
+            preset: parsed.preset,
             pace: customGamePaceById(pace).id,
             hordePreset: hordeAlgorithmById(hordePreset).id,
             roundCardPreset: roundCardAlgorithmById(roundCardPreset).id,
@@ -441,6 +442,7 @@ export function loadPracticeConfig(): CustomGameConfig {
         const defaults = defaultPracticeSettings();
         return roomConfig({
             mode: parsed.mode === '2v2' || parsed.mode === 'year' || parsed.mode === '2v2ai' ? parsed.mode : '1v1',
+            preset: parsed.preset,
             siege: parsed.siege === true,
             victory: parsed.victory === 'rounds' ? 'rounds' : 'hp',
             fog: parsed.fog !== false,

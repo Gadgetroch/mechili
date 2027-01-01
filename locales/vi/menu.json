@@ -141,6 +141,12 @@
   "play": "Chơi",
   "inviteFriend": "+ Mời bạn bè",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur giữ thế cân bằng: hắn đánh kẻ đang dẫn trước",
+    "medium": "Còn thiếu cây sồi, và Komtur đang đếm",
+    "high": "Komtur điên tiết, cả hai ngươi đều gặp rắc rối rồi",
+    "ultra": "Komtur muốn tất cả các ngươi phải chết"
+  },
   "advancedSettingsClosed": "Cài đặt nâng cao ▸",
   "advancedSettingsOpen": "Cài đặt nâng cao ▾",
   "imReady": "Tôi đã sẵn sàng",

@@ -1772,6 +1772,8 @@ ${chatFloatStyles(u, pc, ec)}
     color: #ffe7b0;
     font-weight: bold;
 }
+/* the room's preset with a setting changed: "Standard*" */
+.mechili-menu .cg-preset > button.is-tuned::after { content: '*'; margin-inline-start: 2px; }
 .mechili-menu .m-segmented > button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px ${u.brassLight}; }
 .mechili-menu .m-segmented > button:disabled { cursor: inherit; }
 .mechili-menu .m-segmented > button:disabled:not(.is-active) { opacity: 0.85; }

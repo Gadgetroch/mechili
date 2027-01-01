@@ -141,6 +141,12 @@
   "play": "플레이",
   "inviteFriend": "+ 친구 초대",
   "horde": "기사단장",
+  "komturMood": {
+    "low": "기사단장은 균형을 지킵니다: 앞서는 쪽을 노립니다",
+    "medium": "참나무가 모자라고, 기사단장이 세고 있습니다",
+    "high": "기사단장이 격노했습니다. 두 분 모두 곤경에 빠졌습니다",
+    "ultra": "기사단장은 모두의 죽음을 원합니다"
+  },
   "advancedSettingsClosed": "고급 설정 ▸",
   "advancedSettingsOpen": "고급 설정 ▾",
   "imReady": "준비 완료",

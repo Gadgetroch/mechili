@@ -141,6 +141,12 @@
   "play": "Graj",
   "inviteFriend": "+ Zaproś znajomego",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur pilnuje równowagi: rusza na tego, kto prowadzi",
+    "medium": "Brakuje dębów, a Komtur liczy",
+    "high": "Komtur jest wściekły, obaj macie kłopoty",
+    "ultra": "Komtur chce śmierci was wszystkich"
+  },
   "advancedSettingsClosed": "Ustawienia zaawansowane ▸",
   "advancedSettingsOpen": "Ustawienia zaawansowane ▾",
   "imReady": "Jestem gotowy",

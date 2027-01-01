@@ -141,6 +141,12 @@
   "play": "开始",
   "inviteFriend": "+ 邀请好友",
   "horde": "骑士团长",
+  "komturMood": {
+    "low": "骑士团长维持平衡：谁领先就攻打谁",
+    "medium": "橡树不够数，骑士团长正在清点",
+    "high": "骑士团长暴怒，你们俩都有麻烦了",
+    "ultra": "骑士团长要你们全都死"
+  },
   "advancedSettingsClosed": "高级设置 ▸",
   "advancedSettingsOpen": "高级设置 ▾",
   "imReady": "我准备好了",

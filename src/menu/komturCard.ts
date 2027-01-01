@@ -67,13 +67,13 @@ export class KomturCard {
         this.el.classList.toggle('is-off', at === 0);
         this.el.classList.toggle('is-max', at === this.stops.length - 1);
         this.el.classList.toggle('is-changed', this.select.classList.contains('is-changed'));
-        this.el.querySelector('.m-komtur-title')!.textContent = t('menu:horde');
+        // how many times the weakest strength's income this one has (Ultra's 5.7 reads as 6)
+        const strength = HORDE_ALGORITHMS[at]!;
+        const factor = Math.round(strength.income() / HORDE_ALGORITHMS[1]!.income());
+        this.el.querySelector('.m-komtur-title')!.textContent = factor > 1 ? `${factor}× ${t('menu:horde')}` : t('menu:horde');
         this.el.querySelector('.m-komtur-track')!.setAttribute('aria-label', t('menu:horde'));
-        // (the income behind a strength stays out of it)
         this.el.querySelector('.m-komtur-note')!.textContent =
-            at === 0
-                ? halves('off')[1]
-                : t('settings:sheet.hordeGrows', { defaultValue: 'a wave every round — what the Komtur buys stays, so his army keeps growing' });
+            at === 0 ? halves('off')[1] : t(`menu:komturMood.${strength.id}`);
         this.stops.forEach((b, i) => {
             b.querySelector('.m-komtur-name')!.textContent = halves(b.dataset.horde!)[0];
             b.classList.toggle('is-lit', i > 0 && i <= at);

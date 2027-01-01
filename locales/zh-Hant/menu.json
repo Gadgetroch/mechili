@@ -141,6 +141,12 @@
   "play": "開始",
   "inviteFriend": "+ 邀請好友",
   "horde": "騎士團長",
+  "komturMood": {
+    "low": "騎士團長維持平衡：誰領先就攻打誰",
+    "medium": "橡樹不夠數，騎士團長正在清點",
+    "high": "騎士團長暴怒，你們倆都有麻煩了",
+    "ultra": "騎士團長要你們全都死"
+  },
   "advancedSettingsClosed": "進階設定 ▸",
   "advancedSettingsOpen": "進階設定 ▾",
   "imReady": "我準備好了",

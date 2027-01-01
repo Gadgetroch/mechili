@@ -148,6 +148,12 @@
   "play": "Play",
   "inviteFriend": "+ Invite a Friend",
   "horde": "The Komtur",
+  "komturMood": {
+    "low": "The Komtur keeps the balance: he goes after whoever is ahead",
+    "medium": "The oaks are missing, and the Komtur is counting",
+    "high": "The Komtur is furious, you both are in trouble",
+    "ultra": "The Komtur wants you all dead"
+  },
   "advancedSettingsClosed": "Advanced settings ▸",
   "advancedSettingsOpen": "Advanced settings ▾",
   "imReady": "I'm ready",

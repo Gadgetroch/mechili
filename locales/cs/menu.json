@@ -141,6 +141,12 @@
   "play": "Hrát",
   "inviteFriend": "+ Pozvat přítele",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur udržuje rovnováhu: jde po tom, kdo vede",
+    "medium": "Duby chybějí a Komtur počítá",
+    "high": "Komtur zuří, oba máte potíže",
+    "ultra": "Komtur vás chce všechny mrtvé"
+  },
   "advancedSettingsClosed": "Pokročilá nastavení ▸",
   "advancedSettingsOpen": "Pokročilá nastavení ▾",
   "imReady": "Jsem připraven/a",

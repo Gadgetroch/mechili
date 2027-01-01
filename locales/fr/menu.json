@@ -141,6 +141,12 @@
   "play": "Jouer",
   "inviteFriend": "+ Inviter un ami",
   "horde": "Le Komtur",
+  "komturMood": {
+    "low": "Le Komtur maintient l'équilibre : il s'en prend à celui qui mène",
+    "medium": "Il manque des chênes, et le Komtur les compte",
+    "high": "Le Komtur est furieux, vous voilà tous deux en fâcheuse posture",
+    "ultra": "Le Komtur veut votre mort à tous"
+  },
   "advancedSettingsClosed": "Paramètres avancés ▸",
   "advancedSettingsOpen": "Paramètres avancés ▾",
   "imReady": "Je suis prêt",
