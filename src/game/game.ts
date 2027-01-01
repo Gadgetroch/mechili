@@ -358,6 +358,7 @@ import {
 } from './seats';
 import { getAvatarDataUrl } from './avatar';
 import { HpBars } from '../ui/hpBars';
+import { SaleTags, type SaleTag } from '../ui/saleTags';
 import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SelectionInfo } from '../ui/hud';
 import { groupSteps, type GroupActionId, type GroupStep } from './groupActions';
 import type { YearProgress } from '../ui/yearTally';
@@ -666,6 +667,7 @@ export class Game {
     private readonly debug: DebugOverlay;
     private readonly cpuSampler = new CpuSampler();
     private readonly hpBars = new HpBars();
+    private saleTags: SaleTags | null = null;
     private readonly hpDrawFx: HpDrawFx;
     private readonly projectileRenderer: ProjectileRenderer;
     private readonly stuckBolts: StuckBoltRenderer;
@@ -4430,6 +4432,7 @@ export class Game {
         this.tutorial?.dispose();
         this.hud.destroy();
         this.hpBars.destroy();
+        this.saleTags?.destroy();
         this.hpDrawFx.destroy();
         clearScreenShake();
         this.debug.destroy();
@@ -10920,7 +10923,7 @@ export class Game {
             );
         }
         if (tacticId === SELL_UNIT_ID) {
-            return (!unit.type.structure || !!unit.type.extra) && !this.placement.hasPosts(unit);
+            return this.dispatcher.saleValue(this.humanSeat, unit) !== null;
         }
         return !unit.type.structure;
     }
@@ -15318,9 +15321,33 @@ export class Game {
         };
     }
 
+    /** the sell spell in hand: what each piece brings, over every piece it can take */
+    private syncSaleTags(): void {
+        const tags: SaleTag[] = [];
+        let hovered: number | null = null;
+        if (this.armedTactic === SELL_UNIT_ID && this.phase === 'build' && this.playerCanAct && !this.hud.isUiHidden) {
+            const { width, height } = this.wrapper.getBoundingClientRect();
+            for (const u of this.placement.allUnits()) {
+                // (a crew on its wall or tower can't be clicked on its own: no tag of its own either)
+                if (!this.placement.garrisonPickable(u)) continue;
+                const value = this.dispatcher.saleValue(this.humanSeat, u);
+                if (value === null) continue;
+                const { x, z } = u.view.position;
+                const feet = u.pinnedY ?? groundHeightAt(x, z) + (u.flightCeiling() > 0 ? u.memberBaseY() : 0);
+                const s = this.rig.worldToScreen(x, feet + getUnitVisualHeight(u.type.modelId ?? u.type.id) * u.visualHeightScale() + 1, z, width, height);
+                if (s && s.x > 0 && s.y > 0 && s.x < width && s.y < height + 20) tags.push({ id: u.id, value, x: s.x, y: s.y });
+            }
+            const pointer = this.placement.lastPointer;
+            hovered = (pointer && this.placement.unitAtPoint(pointer.x, pointer.y)?.id) ?? null;
+        }
+        if (tags.length > 0) this.saleTags ??= new SaleTags(this.wrapper);
+        this.saleTags?.sync(tags, hovered);
+    }
+
     private updateSelectionUi(): void {
         if (this.disposed) return;
         this.overlays.update();
+        this.syncSaleTags();
         if (this.phase === 'battle' && this.sim) {
             if (this.selectedActor && !this.selectedActor.alive) this.selectedActor = null;
             this.hpBars.update(

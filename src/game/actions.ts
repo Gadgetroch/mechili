@@ -995,6 +995,23 @@ export class ActionDispatcher {
         return this.boughtParts(unit)?.reduce((sum, p) => sum + p.refund, 0) ?? null;
     }
 
+    /**
+     * What an older piece pays back when a sell charge takes it: its price and every level / upgrade
+     * bought on top, at the sell factor. Null: it can't go — the base buildings a side starts with
+     * (bought extras can), a fixture of a building, a wall with archers posted on it (they would float).
+     */
+    private chargedSale(unit: Unit): number | null {
+        if (unit.type.structure && !unit.type.extra) return null;
+        if (isFixture(unit) || this.ctx.placement.hasPosts(unit)) return null;
+        return Math.round((this.ctx.economy.costOf(unit.type) + unit.upgradePaid) * this.ctx.sellSettings.refundFactor);
+    }
+
+    /** the supply `seat` gets when its sell spell takes `unit` (a sell charge at hand); null when it can't */
+    saleValue(seat: SeatId, unit: Unit): number | null {
+        if (unit.seat !== seat || unit.destroyed) return null;
+        return this.newSaleValue(seat, unit) ?? this.chargedSale(unit);
+    }
+
     /** the round's buy (or extras budget) a purchase took: free again (`by` −1), or taken again (+1) */
     private countPurchase(purchase: LogEntry, by: 1 | -1): void {
         const deploy = this.ctx.deployState;
@@ -1606,21 +1623,13 @@ export class ActionDispatcher {
                     );
                     for (const e of entry.freedCharges) e.usedTactic = undefined;
                 } else {
-                    // Buildings you bought (extras: Ward Stone, Fire Bolt, wall) sell like
-                    // packs; the base buildings a side starts with never do
-                    if (unit.type.structure && !unit.type.extra) return false;
-                    // a fixture is part of its building, not a pack you trade — and a
-                    // wall with archers posted on it stays (they would float)
-                    if (isFixture(unit) || placement.hasPosts(unit)) return false;
+                    const refund = this.chargedSale(unit);
+                    if (refund === null) return false;
                     // per-round ability charges first, then one-shot card tactics
                     const sell = this.ctx.sellState;
                     const abilityCharges = sell.owned[seat] ? this.ctx.sellSettings.maxPerRound : 0;
                     if (sell.used[seat]! < abilityCharges) sell.used[seat]!++;
                     else if (!this.consumeTacticCharge(entry, seat, SELL_UNIT_ID)) return false;
-                    // the price and every level / upgrade bought on top, at the same factor
-                    const refund = Math.round(
-                        (economy.costOf(unit.type) + unit.upgradePaid) * this.ctx.sellSettings.refundFactor,
-                    );
                     parts = [{ unit, purchase: null, refund, items: [...unit.items], itemRounds: [...unit.itemAppliedRound] }];
                 }
                 entry.sold = parts;
