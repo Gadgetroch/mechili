@@ -60,8 +60,10 @@ import {
 } from './forgeRecipes';
 import { AiOpponent, type Opponent } from './ai';
 import { AI_WALL_ID, orderedWallPlan, planGateSlots } from './aiWalls';
-import type { AiThinkHost } from './aiThink';
+import type { AiThinkHost, Board } from './aiThink';
 import { AiThinkMatch } from './aiThinkMatch';
+import { boardOf, boardToJson } from './battleRun';
+import type { SimConfig } from './simConfig';
 import { DEFAULT_AI_DIFFICULTY, DEFAULT_AI_PERSONALITY, resolvePersonality, type AiDifficulty, type AiStyle } from './aiProfile';
 import { recordBattle, type BattleRecord } from './aiThreat';
 import { applyFlags, changedFlags, orNone, packCells, snapshotFlags, type BattleCarry } from './battleCarry';
@@ -356,6 +358,7 @@ import {
 } from './seats';
 import { getAvatarDataUrl } from './avatar';
 import { HpBars } from '../ui/hpBars';
+import { SaleTags, type SaleTag } from '../ui/saleTags';
 import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SelectionInfo } from '../ui/hud';
 import { groupSteps, type GroupActionId, type GroupStep } from './groupActions';
 import type { YearProgress } from '../ui/yearTally';
@@ -664,6 +667,7 @@ export class Game {
     private readonly debug: DebugOverlay;
     private readonly cpuSampler = new CpuSampler();
     private readonly hpBars = new HpBars();
+    private saleTags: SaleTags | null = null;
     private readonly hpDrawFx: HpDrawFx;
     private readonly projectileRenderer: ProjectileRenderer;
     private readonly stuckBolts: StuckBoltRenderer;
@@ -2060,7 +2064,7 @@ export class Game {
         // always available: read-only look at this round's horde camps
         (window as unknown as { mechiliHorde?: () => unknown }).mechiliHorde = () => this.hordeDebugInfo();
         // dev server (or ?mechiliTest): the running match, for scripted checks (the tutorial walkthrough test)
-        if (import.meta.env.DEV || location.search.includes('mechiliTest')) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
+        if (scriptable()) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
         // console-callable graphics benchmark: mechiliBenchmark() or mechiliBenchmark({ stepMs: 3000 })
         (window as unknown as { mechiliBenchmark?: (opts?: BenchmarkOptions) => Promise<unknown> }).mechiliBenchmark =
             (opts) => {
@@ -4442,6 +4446,7 @@ export class Game {
         this.tutorial?.dispose();
         this.hud.destroy();
         this.hpBars.destroy();
+        this.saleTags?.destroy();
         this.hpDrawFx.destroy();
         clearScreenShake();
         this.debug.destroy();
@@ -10937,7 +10942,7 @@ export class Game {
             );
         }
         if (tacticId === SELL_UNIT_ID) {
-            return (!unit.type.structure || !!unit.type.extra) && !this.placement.hasPosts(unit);
+            return this.dispatcher.saleValue(this.humanSeat, unit) !== null;
         }
         return !unit.type.structure;
     }
@@ -12731,7 +12736,7 @@ export class Game {
         // Here, not in the BattleSim: other sims (fire-coverage probe, AI) share this terrain and
         // must never touch a running battle's ice.
         this.map.terrain.resetBattleIce();
-        this.sim = new BattleSim(this.placement.allUnits(), {
+        const config: SimConfig = {
             terrain: this.map.terrain,
             water: water.water,
             waterFrozen: water.frozen,
@@ -12765,7 +12770,9 @@ export class Game {
             loadoutOf: (seat: SeatId) => this.loadoutOf(seat),
             types: this.types,
             strongholdLifeline: this.settings.strongholdMode === 'lifeline',
-        });
+        };
+        if (scriptable()) this.battleBoard = boardOf(this.placement.allUnits(), config, this.seats.length, postedUnitsRules(this.settings.postedUnits).scores);
+        this.sim = new BattleSim(this.placement.allUnits(), config);
         const hashParts = this.stateHashParts();
         this.battleStartHash = hashParts.total;
         this.battleStartFlags = snapshotFlags(this.placement.allUnits());
@@ -12949,6 +12956,19 @@ export class Game {
             }
         }
         return { x: cx + ox, z: cz + oz };
+    }
+
+    /** the last battle as it began, to work out variations of (battleBatch); kept on the dev server only */
+    battleBoard: Board | null = null;
+
+    /** …as a file for `npm run batch -- … --board` (from the console: mechiliGame.saveBoard()) */
+    saveBoard(): void {
+        if (!this.battleBoard) throw new Error('no battle yet');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([boardToJson(this.battleBoard)], { type: 'application/json' }));
+        link.download = `board-round-${this.round}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
     }
 
     /**
@@ -15336,9 +15356,33 @@ export class Game {
         };
     }
 
+    /** the sell spell in hand: what each piece brings, over every piece it can take */
+    private syncSaleTags(): void {
+        const tags: SaleTag[] = [];
+        let hovered: number | null = null;
+        if (this.armedTactic === SELL_UNIT_ID && this.phase === 'build' && this.playerCanAct && !this.hud.isUiHidden) {
+            const { width, height } = this.wrapper.getBoundingClientRect();
+            for (const u of this.placement.allUnits()) {
+                // (a crew on its wall or tower can't be clicked on its own: no tag of its own either)
+                if (!this.placement.garrisonPickable(u)) continue;
+                const value = this.dispatcher.saleValue(this.humanSeat, u);
+                if (value === null) continue;
+                const { x, z } = u.view.position;
+                const feet = u.pinnedY ?? groundHeightAt(x, z) + (u.flightCeiling() > 0 ? u.memberBaseY() : 0);
+                const s = this.rig.worldToScreen(x, feet + getUnitVisualHeight(u.type.modelId ?? u.type.id) * u.visualHeightScale() + 1, z, width, height);
+                if (s && s.x > 0 && s.y > 0 && s.x < width && s.y < height + 20) tags.push({ id: u.id, value, x: s.x, y: s.y });
+            }
+            const pointer = this.placement.lastPointer;
+            hovered = (pointer && this.placement.unitAtPoint(pointer.x, pointer.y)?.id) ?? null;
+        }
+        if (tags.length > 0) this.saleTags ??= new SaleTags(this.wrapper);
+        this.saleTags?.sync(tags, hovered);
+    }
+
     private updateSelectionUi(): void {
         if (this.disposed) return;
         this.overlays.update();
+        this.syncSaleTags();
         if (this.phase === 'battle' && this.sim) {
             if (this.selectedActor && !this.selectedActor.alive) this.selectedActor = null;
             this.hpBars.update(
@@ -15657,6 +15701,9 @@ export class Game {
     }
 
 }
+
+/** the dev server (or ?mechiliTest): the match is there for scripts, as window.mechiliGame */
+const scriptable = () => import.meta.env.DEV || location.search.includes('mechiliTest');
 
 /** yaw so local +Z points from (ax,az) toward (bx,bz); 0 if the points coincide */
 function yawToward(ax: number, az: number, bx: number, bz: number): number {

@@ -33,6 +33,7 @@
     "check:correspondence": "node scripts/check-correspondence.mjs",
     "check:sim": "node scripts/check-sim.mjs",
     "lab": "node scripts/battle-lab.mjs",
+    "batch": "node scripts/battle-batch.mjs",
     "content:schema": "node scripts/gen-content-schema.mjs",
     "assets:manifest": "node scripts/gen-asset-manifest.mjs",
     "models:measure": "node scripts/measure-models.mjs",

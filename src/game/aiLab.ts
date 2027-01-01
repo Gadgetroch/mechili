@@ -124,7 +124,7 @@ const FRONT_Z = 30;
 const BACK_Z = 110;
 
 /** where each pack of `army` stands for `formation`, on the side whose z is `sign` × positive */
-function positions(army: readonly LabPack[], types: TypeRegistry, formation: LabFormation, sign: 1 | -1): { x: number; z: number }[] {
+export function labSpots(army: readonly LabPack[], types: TypeRegistry, formation: LabFormation, sign: 1 | -1): { x: number; z: number }[] {
     const size = (p: LabPack) => {
         const t = types.require(p.typeId);
         return Math.max(t.footprint.cols, t.footprint.rows) * CELL + 2;
@@ -208,7 +208,7 @@ export function labBattle(
     const sides: { unit: Unit; pack: LabPack; side: 'a' | 'b' }[] = [];
     const place = (army: readonly LabPack[], formation: LabFormation, side: 'a' | 'b') => {
         const sign = side === 'a' ? -1 : 1;
-        const spots = positions(army, types, formation, sign);
+        const spots = labSpots(army, types, formation, sign);
         army.forEach((pack, i) => {
             const type = types.require(pack.typeId);
             const at = spots[i]!;
