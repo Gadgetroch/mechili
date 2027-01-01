@@ -1135,7 +1135,7 @@ menu.innerHTML = `
                         <select class="cg-players"></select>
                     </label>
                     <!-- the kind of match: a preset writes its values over the settings below -->
-                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:preset"></span>
+                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:roomMode"></span>
                         <div class="m-segmented cg-preset" role="radiogroup">
                             ${ROOM_PRESETS.map((p) => `<button type="button" role="radio" data-preset="${p.id}"></button>`).join('')}
                         </div>
