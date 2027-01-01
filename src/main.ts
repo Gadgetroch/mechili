@@ -4521,15 +4521,17 @@ function wireHostedHub(
             let changed = false;
             for (const [key, value] of Object.entries(incoming)) {
                 // the player count goes by lobbyResize; nothing but what a setting can hold
-                if (key === 'mode' || value === undefined) continue;
+                if (key === 'mode' || value === undefined || (key === 'map' && value === null)) continue;
                 const was = target[key];
-                if (was !== undefined && typeof value !== typeof was) continue;
+                // (the fixed side HP is a number or null: either may follow the other)
+                const fits = key === 'fixedSideHp' ? value === null || typeof value === 'number' : was === undefined || typeof value === typeof was;
+                if (!fits) continue;
                 if (JSON.stringify(was) === JSON.stringify(value)) continue;
                 target[key] = value;
                 changed = true;
             }
-            // no scenario picked any more: the generated terrain
-            if (!('map' in incoming) && target.map !== undefined) {
+            // no scenario picked any more (left out, or null by the wire): the generated terrain
+            if (incoming.map == null && target.map !== undefined) {
                 delete target.map;
                 changed = true;
             }
