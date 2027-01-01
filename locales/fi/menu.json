@@ -301,6 +301,7 @@
   "terrainWallDesc": "mäkinen valli keskellä aukkoineen, muuten tasaista",
   "money": "Tarvikkeet",
   "startMoney": "Aloitustarvikkeet",
+  "packSize": "Pakan koko",
   "buysPerRound": "Ostoja per kierros",
   "walls": "Muurit",
   "postedUnits": "Vartioyksiköt",

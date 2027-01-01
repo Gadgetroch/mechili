@@ -301,6 +301,7 @@
   "terrainWallDesc": "una muraglia collinosa con varchi al centro, il resto piatto",
   "money": "Scorte",
   "startMoney": "Scorte iniziali",
+  "packSize": "Dimensione pack",
   "buysPerRound": "Acquisti per round",
   "walls": "Mura",
   "postedUnits": "Unità di presidio",

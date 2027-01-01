@@ -2234,7 +2234,7 @@ export class Game {
         );
         this.recruitLevel = this.seats.map(() => 1);
         this.unitLevel = this.seats.map(() => 1);
-        this.packSize = this.seats.map(() => 1);
+        this.packSize = this.seats.map(() => settings.packSize.start);
         this.creditUsed = this.seats.map(() => false);
         this.creditDebt = this.seats.map(() => false);
         this.starterPicked = this.seats.map(() => false);
@@ -4841,7 +4841,7 @@ export class Game {
                 this.boostState.attack[seat] = bought.attackBoost ?? 0;
                 this.boostState.hp[seat] = bought.hpBoost ?? 0;
                 this.unitLevel[seat] = bought.unitLevel ?? 1;
-                this.packSize[seat] = bought.packSize ?? 1;
+                this.packSize[seat] = bought.packSize ?? this.settings.packSize.start;
                 this.recruitLevel[seat] = this.lastingUnitLevel(seat);
             },
             place: (seat, p) => this.placeFromScenario(seat, p),
@@ -11747,20 +11747,32 @@ export class Game {
         return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
     }
 
-    /** the pack the player buys of a type: grown by the Church's pack size, as far as it goes for it */
+    /**
+     * The pack the player buys of a type: grown by its pack size, as far as it goes for it — and,
+     * while it may still buy a pack, as far as its supply goes (none within reach: the full size).
+     */
     private boughtPack(type: UnitType): UnitType {
-        return packSizeType(type, boughtPackSize(type, this.packSize[this.humanSeat]!, this.settings.packSize.maxPackCost));
+        const seat = this.humanSeat;
+        const most = boughtPackSize(type, this.packSize[seat]!, this.settings.packSize.maxPackCost);
+        const { limit, extra, used } = this.deployState;
+        if (limit[seat]! + extra[seat]! - used[seat]! > 0) {
+            for (let size = most; size >= 1; size--) {
+                const pack = packSizeType(type, size);
+                if (this.packCost(pack) <= this.economy.balance(seat)) return pack;
+            }
+        }
+        return packSizeType(type, most);
+    }
+
+    /** a pack's price with the premium of the level it is bought at */
+    private packCost(pack: UnitType): number {
+        return this.economy.costOf(pack) + (this.recruitLevel[this.humanSeat]! - 1) * levelCost(pack, this.settings.leveling);
     }
 
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
-        const pack = this.boughtPack(type);
-        const extra = this.recruitLevel[this.humanSeat]! - 1;
-        return (
-            this.economy.costOf(pack) +
-            extra * levelCost(pack, this.settings.leveling)
-        );
+        return this.packCost(this.boughtPack(type));
     }
 
     /** The Year so far, for the HUD: round winners, length, the local side's role */

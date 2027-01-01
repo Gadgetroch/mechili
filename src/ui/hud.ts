@@ -1053,7 +1053,8 @@ export class Hud {
             button.className = 'shop-tile';
             const name = unitName(type.id, type.name);
             button.innerHTML =
-                `<span class="title">${name}</span>` +
+                // (dir: the grid fills from the right, its tiles' names still read their own way)
+                `<span class="title" dir="auto">${name}</span>` +
                 `<span class="art"></span>` +
                 `<span class="cost">${costOf(type)}</span>` +
                 `<span class="rune-lvl"></span>`;
@@ -6260,6 +6261,7 @@ export class Hud {
         if (key === this.lastSupplyKey) return;
         this.lastSupplyKey = key;
         this.lastShopKey = '';
+        this.refreshCosts(); // (a bigger pack shrinks to what the supply buys)
         for (const { el, type } of this.buttons) {
             const cost = this.costOf(type);
             const blocked = type.extra

@@ -301,6 +301,7 @@
   "terrainWallDesc": "un rempart vallonné avec des brèches au centre, le reste plat",
   "money": "Ravitaillement",
   "startMoney": "Ravitaillement de départ",
+  "packSize": "Taille des packs",
   "buysPerRound": "Achats par manche",
   "walls": "Murs",
   "postedUnits": "Unités postées",

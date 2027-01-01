@@ -301,6 +301,7 @@
   "terrainWallDesc": "tembok perbukitan bercelah di tengah, sisanya datar",
   "money": "Persediaan",
   "startMoney": "Persediaan awal",
+  "packSize": "Ukuran pack",
   "buysPerRound": "Pembelian per ronde",
   "walls": "Tembok",
   "postedUnits": "Unit pos",

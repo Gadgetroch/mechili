@@ -301,6 +301,7 @@
   "terrainWallDesc": "中央に切れ目のある丘の壁、他は平ら",
   "money": "補給",
   "startMoney": "開始時の補給",
+  "packSize": "パックサイズ",
   "buysPerRound": "ラウンドごとの購入数",
   "walls": "城壁",
   "postedUnits": "配置ユニット",

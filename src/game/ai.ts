@@ -286,11 +286,12 @@ export class AiOpponent implements Opponent, ThinkingAi {
     private dispatchSnapped(action: Action): boolean {
         if (action.kind === 'buy' && action.packSize !== undefined) {
             // the plan may have swapped its type or lost the pack size bought before it: as big as
-            // it may be now, or a plain one where that is refused
+            // it may be now, or smaller where that is refused
             const { packSize: _, ...plain } = action;
             const base = this.ctx.types.byId(action.typeId);
-            const size = base && action.packSize > 1 ? packSizeOf(this.grownPack(base)) : 1;
-            return (size > 1 && this.snapTo({ ...plain, packSize: size })) || this.snapTo(plain);
+            const most = base ? Math.min(action.packSize, packSizeOf(this.grownPack(base))) : 1;
+            for (let size = most; size > 1; size--) if (this.snapTo({ ...plain, packSize: size })) return true;
+            return this.snapTo(plain);
         }
         return this.snapTo(action);
     }
@@ -435,8 +436,10 @@ export class AiOpponent implements Opponent, ThinkingAi {
             };
             // grown where supply still covers a plain one in every slot after it
             const big = this.grownPack(type);
-            const grows = big !== type && cost(big) + (this.ctx.deployCap() - 1) * cost(type) <= economy.balance(this.seat);
-            if (!(grows && buy(big)) && !buy(type)) break;
+            const free = economy.balance(this.seat) - (this.ctx.deployCap() - 1) * cost(type);
+            let size = packSizeOf(big);
+            while (size > 1 && cost(packSizeType(type, size)) > free) size--;
+            if (!(size > 1 && buy(packSizeType(type, size))) && !buy(type)) break;
         }
         // its old packs' levels, as far as XP and supply go
         for (const u of this.ownPacks().sort((a, b) => b.type.cost - a.type.cost)) {

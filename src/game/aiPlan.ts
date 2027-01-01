@@ -28,6 +28,8 @@ export interface RecordedStep {
 
 /** room for this many new units per step in a virtual id */
 const STRIDE = 64;
+/** a buy "as big as it goes": more than any pack size, the builder takes what the seat's allows */
+const BIGGEST = 99;
 
 /** the virtual id of the `k`-th unit step `step` made */
 export function virtualId(step: number, k: number): number {
@@ -337,7 +339,7 @@ export function mutatePlan(plan: Plan, ctx: MutationContext, rng: () => number, 
                 // the next pack size, and every pack as big as it goes (the builder sets how big)
                 if (!ctx.sellsPackSize || buys.length === 0 || work.some((w) => w.action.kind === 'buyPackSize')) return null;
                 work.unshift({ action: { kind: 'buyPackSize', ...ctx.actor } as Action, from: null });
-                for (const b of buys) replaceBuy(b, { packSize: 2 });
+                for (const b of buys) replaceBuy(b, { packSize: BIGGEST });
                 return 'bigger packs';
             },
             () => {
@@ -345,7 +347,7 @@ export function mutatePlan(plan: Plan, ctx: MutationContext, rng: () => number, 
                 const b = ctx.sellsPackSize ? pickOf(rng, buys) : undefined;
                 if (!b) return null;
                 const plain = (b.action.packSize ?? 1) > 1;
-                replaceBuy(b, { packSize: plain ? 1 : 2 });
+                replaceBuy(b, { packSize: plain ? 1 : BIGGEST });
                 return `${b.action.typeId} ${plain ? 'plain' : 'grown'}`;
             },
             () => {

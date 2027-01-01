@@ -150,6 +150,7 @@ import {
     type YearRoundWinner,
     type GameSettings,
 } from './game/settings';
+import { komturCardHtml } from './menu/komturCard';
 import { ROOM_PRESETS } from './menu/roomPresets';
 import { localizeRoster, type CanonicalSeatDef, type SeatId } from './game/seats';
 import {
@@ -1139,6 +1140,8 @@ menu.innerHTML = `
                             ${ROOM_PRESETS.map((p) => `<button type="button" role="radio" data-preset="${p.id}"></button>`).join('')}
                         </div>
                     </div>
+                    <!-- the Komtur: how strong his waves are -->
+                    ${komturCardHtml()}
                 </div>
                 <!-- the advanced toggle, and Reset whenever any setting (basic or advanced) is gold -->
                 <div class="m-lobby-settings-row">
@@ -1182,11 +1185,11 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:stronghold"></span>
                         <select class="cg-stronghold"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:horde"></span>
-                        <select class="cg-horde"></select>
-                    </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:pace"></span>
                         <select class="cg-pace"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:packSize"></span>
+                        <select class="cg-pack-size"></select>
                     </label>
                     <hr class="m-field-line">
                     <!-- the place -->

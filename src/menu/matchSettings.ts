@@ -21,6 +21,8 @@ import {
     wallsModeOption,
     postedUnitsModeOption,
     buysPerRoundOption,
+    startPackSizeOption,
+    DEFAULT_START_PACK_SIZE,
     resolveBuysPerRound,
     DEFAULT_SETTINGS,
     HORDE_ALGORITHMS,
@@ -117,6 +119,7 @@ export const DEFAULT_CUSTOM_GAME: CustomGameConfig = {
     moneyFactor: DEFAULT_ROOM_PRESET.values.moneyFactor,
     startMoney: DEFAULT_START_MONEY,
     buysPerRound: DEFAULT_BUYS_PER_ROUND,
+    startPackSize: DEFAULT_START_PACK_SIZE,
     walls: DEFAULT_ROOM_PRESET.values.walls,
     postedUnits: DEFAULT_ROOM_PRESET.values.postedUnits,
     seasons: DEFAULT_ROOM_PRESET.values.seasons,
@@ -195,6 +198,7 @@ export function loadCustomGameConfig(): CustomGameConfig {
             moneyFactor: moneyFactorOption(parsed.moneyFactor),
             startMoney: startMoneyOption(parsed.startMoney),
             buysPerRound: buysPerRoundOption(parsed.buysPerRound),
+            startPackSize: startPackSizeOption(parsed.startPackSize),
             walls: wallsModeOption(parsed.walls),
             postedUnits: postedUnitsModeOption(parsed.postedUnits),
             seasons: seasonsModeOption(parsed.seasons),
@@ -233,6 +237,7 @@ export function applyCustomGameConfig(settings: GameSettings, cfg: CustomGameCon
     settings.moneyFactor = resolveMoneyFactor(cfg.moneyFactor);
     settings.startMoney = resolveStartMoney(cfg.startMoney);
     settings.deploy = { ...settings.deploy, unitsPerRound: resolveBuysPerRound(cfg.buysPerRound) };
+    settings.packSize = { ...settings.packSize, start: startPackSizeOption(cfg.startPackSize) };
     settings.walls = wallsModeOption(cfg.walls);
     settings.postedUnits = postedUnitsModeOption(cfg.postedUnits);
     settings.seasons = seasonsModeOption(cfg.seasons);
@@ -334,7 +339,7 @@ export function localMatchSettings(opts: LocalMatchOpts = {}): GameSettings {
 
 export function defaultLobbySettings(): Pick<
     CustomGameConfig,
-    'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode' | 'terrainShape' | 'map' | 'boardSize'
+    'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode' | 'terrainShape' | 'map' | 'boardSize'
 > {
     return {
         map: undefined,
@@ -347,6 +352,7 @@ export function defaultLobbySettings(): Pick<
         moneyFactor: DEFAULT_ROOM_PRESET.values.moneyFactor,
         startMoney: DEFAULT_START_MONEY,
         buysPerRound: DEFAULT_BUYS_PER_ROUND,
+        startPackSize: DEFAULT_START_PACK_SIZE,
         walls: DEFAULT_ROOM_PRESET.values.walls,
         postedUnits: DEFAULT_ROOM_PRESET.values.postedUnits,
         seasons: DEFAULT_ROOM_PRESET.values.seasons,
@@ -365,6 +371,7 @@ export function isNonDefaultLobbySettings(cfg: CustomGameConfig, defaults = defa
         cfg.moneyFactor !== defaults.moneyFactor ||
         cfg.startMoney !== defaults.startMoney ||
         buysPerRoundOption(cfg.buysPerRound) !== defaults.buysPerRound ||
+        startPackSizeOption(cfg.startPackSize) !== defaults.startPackSize ||
         wallsModeOption(cfg.walls) !== defaults.walls ||
         postedUnitsModeOption(cfg.postedUnits) !== defaults.postedUnits ||
         seasonsModeOption(cfg.seasons) !== defaults.seasons ||
@@ -445,6 +452,7 @@ export function loadPracticeConfig(): CustomGameConfig {
             moneyFactor: moneyFactorOption(parsed.moneyFactor ?? defaults.moneyFactor),
             startMoney: startMoneyOption(parsed.startMoney ?? defaults.startMoney),
             buysPerRound: buysPerRoundOption(parsed.buysPerRound ?? defaults.buysPerRound),
+            startPackSize: startPackSizeOption(parsed.startPackSize ?? defaults.startPackSize),
             walls: wallsModeOption(parsed.walls ?? defaults.walls),
             postedUnits: postedUnitsModeOption(parsed.postedUnits ?? defaults.postedUnits),
             seasons: seasonsModeOption(parsed.seasons ?? defaults.seasons),

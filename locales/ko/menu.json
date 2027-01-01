@@ -301,6 +301,7 @@
   "terrainWallDesc": "중앙에 틈이 있는 언덕 방벽, 나머지는 평지",
   "money": "보급",
   "startMoney": "시작 보급",
+  "packSize": "팩 크기",
   "buysPerRound": "라운드당 구매",
   "walls": "성벽",
   "postedUnits": "배치 유닛",

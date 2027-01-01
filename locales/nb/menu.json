@@ -301,6 +301,7 @@
   "terrainWallDesc": "en kupert voll med åpninger i midten, resten flatt",
   "money": "Forsyninger",
   "startMoney": "Startforsyninger",
+  "packSize": "Pakkestørrelse",
   "buysPerRound": "Kjøp per runde",
   "walls": "Murer",
   "postedUnits": "Postede enheter",

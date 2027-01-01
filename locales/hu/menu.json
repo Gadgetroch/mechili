@@ -301,6 +301,7 @@
   "terrainWallDesc": "dombos sánc réseken át középen, a többi sík",
   "money": "Ellátmány",
   "startMoney": "Kezdő ellátmány",
+  "packSize": "Csomagméret",
   "buysPerRound": "Vásárlás körönként",
   "walls": "Falak",
   "postedUnits": "Őrhelyi egységek",

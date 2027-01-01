@@ -561,16 +561,20 @@ export class YearBrain {
     }
 
     /**
-     * The pack it buys of `type`: grown by its pack size when supply also covers a plain one in
+     * The pack it buys of `type`: grown by its pack size as far as supply also covers a plain one in
      * each of the `slotsAfter` and the levels its packs have ready — else the plain one.
      */
     private grown(type: UnitType, slotsAfter: number): UnitType {
         const own = this.host.packSizes?.();
         if (!own) return type;
-        const big = packSizeType(type, boughtPackSize(type, own.size, own.settings.maxPackCost));
-        if (big === type) return type;
-        const keep = slotsAfter * this.buyCost(type) + readyLevelsCost(this.host, this.seat);
-        return this.buyCost(big) + keep <= this.host.economy.balance(this.seat) ? big : type;
+        const most = boughtPackSize(type, own.size, own.settings.maxPackCost);
+        if (most === 1) return type;
+        const free = this.host.economy.balance(this.seat) - slotsAfter * this.buyCost(type) - readyLevelsCost(this.host, this.seat);
+        for (let size = most; size > 1; size--) {
+            const big = packSizeType(type, size);
+            if (this.buyCost(big) <= free) return big;
+        }
+        return type;
     }
 
     /**

@@ -728,7 +728,7 @@ export interface ActionContext {
     recruitLevel: number[];
     /** per-SEAT level bought units arrive at for the rest of the match (1 = none bought; see buyUnitLevel) */
     unitLevel: number[];
-    /** per-SEAT pack size, 1–4, for the rest of the match (1 = none bought; see buyPackSize) */
+    /** per-SEAT pack size, 1–4, for the rest of the match (packSizeSettings.start at first; see buyPackSize) */
     packSize: number[];
     packSizeSettings: PackSizeSettings;
     /** per-SEAT sell state (own Stronghold): `owned` is permanent, `used` resets each round */
@@ -1202,9 +1202,9 @@ export class ActionDispatcher {
             case 'buy': {
                 const base = this.ctx.types.byId(action.typeId);
                 if (!base) return false;
-                // the size the buyer names is a plain pack or what the seat's pack size makes of it
+                // the size the buyer names: up to what the seat's pack size makes of it
                 const size = action.packSize ?? 1;
-                if (size !== 1 && size !== boughtPackSize(base, this.ctx.packSize[seat]!, this.ctx.packSizeSettings.maxPackCost)) return false;
+                if (!Number.isInteger(size) || size < 1 || size > boughtPackSize(base, this.ctx.packSize[seat]!, this.ctx.packSizeSettings.maxPackCost)) return false;
                 const type = packSizeType(base, size);
                 const sandbox = this.ctx.editorSandbox === true;
                 // structures aren't buyable — except the board extras
