@@ -1,8 +1,10 @@
 /**
  * Sealed deployment (`GameSettings.sealedDeploy`, star matches): the players
  * facing the host send each build action as an envelope the host stores but
- * cannot read, and hand over the round's key once the host's side has committed
- * to its own deployment. Two allies share their secrets (`shareSecret`), so each
+ * cannot read. Once the host's side has locked in, its deployment goes out sealed
+ * too, as one box with its fingerprint (`sealLock`). Only when every seat has locked
+ * in does the host ask for the round's keys (`sealAsk`); its own follows at battle
+ * start (`sealReveal`), and each guest checks it. Two allies share their secrets (`shareSecret`), so each
  * reads the other's envelopes live. No DOM, no network — Game carries the messages.
  *
  * Nothing is ever held back by the sender, and every envelope keeps its place
@@ -19,6 +21,8 @@ import type { LoggedAction } from './actions';
 import type { NetMessage } from './net';
 import type { SeatId } from './seats';
 
+/** `t`: the sender's log time, for the replay */
+export type Opened = { msg: BuildMessage; t?: number };
 export type BuildMessage = Extract<NetMessage, { type: 'action' | 'undo' }>;
 
 export interface SealedEnvelope {
@@ -40,11 +44,17 @@ export interface SealedEntry {
 
 /** envelopes are padded, so their size says little about their content */
 const PAD = 256;
-/** how long the key may be missing before it is asked for again, then given up on */
-export const KEY_REMIND_S = 10;
-export const KEY_GIVE_UP_S = 20;
+const SIDE_PAD = 4096;
+/** a side's deployment stays far below this; more would only fill the guest's storage */
+const MAX_SIDE_BOX = 400_000;
 
-const isLock = (msg: BuildMessage): boolean => msg.type === 'action' && msg.action.kind === 'endDeployment';
+export const isPromise = (p: SidePromise): boolean => typeof p.digest === 'string' && p.digest.length === 64 && typeof p.box === 'string' && p.box.length <= MAX_SIDE_BOX;
+/** how often a missing key is asked for again, and when it is given up on: seconds on a live
+ *  connection (a dead one is dropped after 10 s, and the count starts again when the player is back) */
+export const KEY_REMIND_S = 5;
+export const KEY_GIVE_UP_S = 60;
+
+export const isLock = (msg: BuildMessage): boolean => msg.type === 'action' && msg.action.kind === 'endDeployment';
 const header = (round: number, seat: SeatId, seq: number, lock: boolean): Uint8Array => utf8ToBytes(`${round}:${seat}:${seq}:${lock ? 1 : 0}`);
 
 export const randomHex = (bytes: number): string => bytesToHex(randomBytes(bytes));
@@ -116,10 +126,44 @@ function canonical(value: unknown): unknown {
     return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, canonical(v)]));
 }
 
-/** what the host commits to: its side's actions of the round, seat by seat */
-export function sideDigest(salt: string, log: readonly LoggedAction[], seats: readonly SeatId[], round: number): string {
-    const of = (seat: SeatId) => log.filter((e) => e.round === round && e.action.seat === seat).map((e) => canonical(e.action));
-    return bytesToHex(sha256(utf8ToBytes(salt + JSON.stringify(seats.map(of)))));
+/** the actions of a side in one round, seat by seat, with the sender's log times */
+export type SideMoves = { t: number; a: unknown }[][];
+
+export function sideMoves(log: readonly LoggedAction[], seats: readonly SeatId[], round: number): SideMoves {
+    return seats.map((seat) => log.filter((e) => e.round === round && e.action.seat === seat).map((e) => ({ t: e.t, a: canonical(e.action) })));
+}
+
+/** what the host commits to (the times are no part of it: they decide nothing) */
+export function sideDigest(salt: string, moves: SideMoves): string {
+    return bytesToHex(sha256(utf8ToBytes(salt + JSON.stringify(moves.map((seat) => seat.map(({ a }) => a))))));
+}
+
+function sideCipher(salt: string) {
+    const key = (use: string, length: number) => hkdf(sha256, hexToBytes(salt), undefined, utf8ToBytes(`melodan.deploy.side.${use}`), length);
+    // one salt seals one box: the nonce may come from it
+    return xchacha20poly1305(key('key', 32), key('nonce', 24));
+}
+
+export function sealSide(salt: string, moves: SideMoves): string {
+    const json = JSON.stringify(moves);
+    const length = utf8ToBytes(json).length;
+    return bytesToHex(sideCipher(salt).encrypt(utf8ToBytes(json + ' '.repeat(Math.ceil(length / SIDE_PAD) * SIDE_PAD - length))));
+}
+
+/** null unless the box holds exactly what its fingerprint says */
+export function openSide(salt: string, { digest, box }: SidePromise): SideMoves | null {
+    try {
+        const moves = JSON.parse(new TextDecoder().decode(sideCipher(salt).decrypt(hexToBytes(box)))) as SideMoves;
+        return sideDigest(salt, moves) === digest ? moves : null;
+    } catch {
+        return null;
+    }
+}
+
+/** the host's side of a round, as it was when it locked in */
+export interface SidePromise {
+    digest: string;
+    box: string;
 }
 
 /** host: what has arrived from one sealed seat for one round and is not applied yet */
@@ -138,7 +182,7 @@ export class SealStore {
     private lockSeq: number | null = null;
     private lockGiven = false;
     private waited = 0;
-    private reminded = false;
+    private reminders = 0;
 
     constructor(readonly seat: SeatId) {}
 
@@ -153,8 +197,8 @@ export class SealStore {
         this.round = round;
         this.queue = [];
         this.commit = this.key = this.nextKey = this.lastSeq = this.lockSeq = null;
-        this.locked = this.broken = this.lockGiven = this.reminded = false;
-        this.waited = 0;
+        this.locked = this.broken = this.lockGiven = false;
+        this.restartWait();
     }
 
     /** `at`: its place among everything sealed on that side (allies depend on each other's order) */
@@ -217,8 +261,8 @@ export class SealStore {
     }
 
     /** what can be applied now, in order of arrival, up to the place `until` */
-    take(until = Infinity): BuildMessage[] {
-        const out: BuildMessage[] = [];
+    take(until = Infinity): Opened[] {
+        const out: Opened[] = [];
         // a key that came before the first envelope was not checked yet
         if (this.key !== null && this.commit !== null && keyCommit(this.key) !== this.commit) this.key = null;
         while (this.queue.length > 0 && this.queue[0]!.at < until) {
@@ -227,7 +271,7 @@ export class SealStore {
                 this.queue = [];
             } else if (!('box' in item)) {
                 this.queue.shift();
-                out.push(item);
+                out.push({ msg: item });
                 this.lastSeq = item.seq;
                 if (isLock(item)) this.lockGiven = true;
             } else if (this.key === null) {
@@ -239,12 +283,12 @@ export class SealStore {
                     continue;
                 }
                 this.queue.shift();
-                out.push(open.msg);
+                out.push(open);
                 this.lastSeq = item.seq;
                 if (item.lock) this.lockGiven = true;
             }
         }
-        if (this.broken && this.locked && !this.lockGiven) out.push(this.bareLock());
+        if (this.broken && this.locked && !this.lockGiven) out.push({ msg: this.bareLock() });
         return out;
     }
 
@@ -253,10 +297,10 @@ export class SealStore {
     }
 
     /** give up on the content: the round goes on with the lock-in alone */
-    abandon(): BuildMessage[] {
+    abandon(): Opened[] {
         this.queue = [];
         this.broken = this.locked = true;
-        return this.lockGiven ? [] : [this.bareLock()];
+        return this.lockGiven ? [] : [{ msg: this.bareLock() }];
     }
 
     private bareLock(): BuildMessage {
@@ -266,14 +310,19 @@ export class SealStore {
         return { type: 'action', round: this.round, seq, action: { kind: 'endDeployment', team: 'enemy', seat: this.seat } };
     }
 
-    /** the host's commitment is out: count how long the key is missing */
+    /** the player is back after a lost connection */
+    restartWait(): void {
+        this.waited = this.reminders = 0;
+    }
+
+    /** every seat has locked in and the keys were asked for: count how long this one is missing */
     wait(dtSeconds: number): 'remind' | 'give-up' | null {
         // (with the key here, it is the ally's envelopes that hold this seat up)
         if (!this.locked || !this.pending || this.key !== null) return null;
         this.waited += dtSeconds;
         if (this.waited >= KEY_GIVE_UP_S) return 'give-up';
-        if (this.waited < KEY_REMIND_S || this.reminded) return null;
-        this.reminded = true;
+        if (this.waited < KEY_REMIND_S * (this.reminders + 1)) return null;
+        this.reminders++;
         return 'remind';
     }
 }
@@ -292,6 +341,8 @@ interface SavedSeal {
     id: string;
     secret: string;
     allies?: Record<number, AllySeal>;
+    /** what the host committed to, by round: kept here, so that no rebuilt game can forget it */
+    promises?: Record<number, SidePromise & { checked?: boolean }>;
 }
 
 function savedSeal(id: string): SavedSeal | null {
@@ -316,9 +367,10 @@ function saveSeal(seal: SavedSeal): void {
 export class SealSecrets {
     private readonly seal: SavedSeal;
 
-    constructor(seed: number, seat: SeatId) {
+    /** `fresh`: a match from its start, not one that goes on (the same seed can be played again) */
+    constructor(seed: number, seat: SeatId, fresh = false) {
         const id = `${seed}:${seat}`;
-        this.seal = savedSeal(id) ?? { id, secret: randomHex(32) };
+        this.seal = (fresh ? null : savedSeal(id)) ?? { id, secret: randomHex(32) };
         saveSeal(this.seal);
     }
 
@@ -334,6 +386,26 @@ export class SealSecrets {
         if (this.seal.brokenRound) return;
         this.seal.brokenRound = round;
         saveSeal(this.seal);
+    }
+
+    /** the first one of a round counts, whatever the host says later */
+    keepPromise(round: number, promise: SidePromise): void {
+        if (this.seal.promises?.[round]) return;
+        const recent = Object.entries(this.seal.promises ?? {}).filter(([r]) => Number(r) >= round - 1);
+        this.seal.promises = { ...Object.fromEntries(recent), [round]: promise };
+        saveSeal(this.seal);
+    }
+
+    hasPromise(round: number): boolean {
+        return !!this.seal.promises?.[round];
+    }
+
+    /** the promises up to `round` that nobody has checked yet; they count as checked from now on */
+    takeUnchecked(round: number): { round: number; promise: SidePromise }[] {
+        const due = Object.entries(this.seal.promises ?? {}).filter(([r, p]) => Number(r) <= round && !p.checked);
+        for (const [r, p] of due) this.seal.promises![Number(r)] = { ...p, checked: true };
+        if (due.length > 0) saveSeal(this.seal);
+        return due.map(([r, promise]) => ({ round: Number(r), promise }));
     }
 
     ally(seat: SeatId): AllySeal | undefined {

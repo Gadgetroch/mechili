@@ -50,7 +50,8 @@ import { openPadKeyboard } from '../engine/padKeyboard';
 import { GamepadHints } from '../ui/gamepadHints';
 import { disposeScene } from '../engine/disposeScene';
 import { ActionDispatcher, buildingUpgradeFor, nextTacticId, spawnGarrisonPost, type ActionContext, garrisonFovYaw, postSize, postedLoad, prepareHazardPours, resetOilFieldToBaseline, levelCost, quantizeWorld, quantizeYaw, xpThresholdFor, type Action, type LoggedAction, type RuneWorksState, type TacticIdSource } from './actions';
-import { allyPublic, openEnvelope, openShare, randomHex, roundKey, sealMessage, SealSecrets, SealStore, shareSecret, sideDigest, type BuildMessage, type SealedEntry, type SealedEnvelope } from './sealedDeploy';
+import { allyPublic, isPromise, openEnvelope, openShare, openSide, randomHex, roundKey, sealMessage, SealSecrets, sealSide, SealStore, shareSecret, sideDigest, sideMoves, type BuildMessage, type SealedEntry, type SealedEnvelope, type SidePromise } from './sealedDeploy';
+import { byTime } from './replayOrder';
 import { isBuildMessage, remoteActionFault } from './actionCheck';
 import {
     emptyForgeSlots,
@@ -863,6 +864,8 @@ export class Game {
         action?: Action;
         undo?: boolean;
         seq: number;
+        /** sealed moves: when they were made, they get here all at once */
+        t?: number;
     }[] = [];
     /** spectator-only incoming queue — see drainSpectateQueue for why this
      *  can't reuse starRemoteQueue/drainStarRemoteQueue despite the
@@ -2007,6 +2010,7 @@ export class Game {
             /** star guest: the host's seq counters (see the matchCatchUp message) */
             seqs?: number[];
             seal?: Extract<NetMessage, { type: 'matchCatchUp' }>['seal'];
+            sealReveal?: { round: number; salt: string };
         } | null = null,
         /** 2v2+ star-topology connection — mutually exclusive with `net`.
          *  `settings.seats` must already be the LOCALIZED roster (via
@@ -2857,7 +2861,11 @@ export class Game {
         this.spawnTowers();
         this.placement.enabled = false;
         if (resume) {
+            this.sealGoesOn = true;
             this.hydrate(resume.actions, resume.battleElapsed, !resume.local, resume.seal);
+            // a battle of ours that began meanwhile: its commitment still has to hold
+            if (resume.sealReveal) this.sealSalts.set(resume.sealReveal.round, resume.sealReveal.salt);
+            this.checkSealCommitments();
             // replay always resets the round's clock to a fresh full timer
             // time from whoever exported, so a rebuild can't hand either
             // side extra deployment time
@@ -7778,6 +7786,7 @@ export class Game {
             viewer: { kind: 'seat', seat },
             seqs,
             ...seal,
+            ...(this.sealRevealed && this.sealedSeats().includes(seat) ? { sealReveal: this.sealRevealed } : {}),
         });
         // backfill whatever the snapshot just excluded (see
         // excludedActionsForSeatResume's own doc comment for why this is
@@ -9980,7 +9989,7 @@ export class Game {
             }
         } else if (msg.type === 'starBattleStart') {
             if (!isHost && msg.round === this.round && this.phase === 'build') {
-                this.checkSealCommitment();
+                this.checkSealCommitments(true);
                 this.startBattlePhase();
             }
         } else if (msg.type === 'starCheck') {
@@ -10117,6 +10126,7 @@ export class Game {
                 if (star.role === 'host') {
                     const battleStart = this.releaseHeld(fromSeat);
                     star.hub.releaseSeat(fromSeat, (side) => !this.fogOfWar || this.starSideLocked(side));
+                    this.sealStores.get(fromSeat)?.restartWait();
                     this.resendSealLock(fromSeat);
                     // only now: what was held above still belongs to the round before the battle
                     for (const held of battleStart) star.hub.send(fromSeat, held);
@@ -10202,7 +10212,10 @@ export class Game {
                         if (!accepted) continue;
                         resolved = accepted;
                     }
+                    const now = Math.max(0, this.phaseBudgetSeconds() - this.phaseRemaining);
+                    this.loggedTOverride = head.t === undefined ? null : Math.min(Math.max(0, head.t), now);
                     this.dispatcher.dispatch(resolved);
+                    this.loggedTOverride = null;
                     this.relayStarBuildMessage(
                         { type: 'action', round: head.round, action: resolved, seq: head.seq },
                         head.seat,
@@ -10355,9 +10368,13 @@ export class Game {
     /** host: seats whose rebuilt Game needs another catch-up as soon as it listens */
     private readonly catchUpAgain = new Set<SeatId>();
     /** host: our side's commitment of this round */
-    private sealLock: { round: number; salt: string; digest: string } | null = null;
-    /** guest: the host's commitment, checked at battle start */
-    private sealPromise: { round: number; digest: string; salt?: string } | null = null;
+    private sealLock: ({ round: number; salt: string; asked: boolean } & SidePromise) | null = null;
+    /** host: what opens our last commitment, once its battle has begun */
+    private sealRevealed: { round: number; salt: string } | null = null;
+    /** guest: the same from the host, by round */
+    private readonly sealSalts = new Map<number, string>();
+    /** this Game continues a match that runs (a reload, a resync) */
+    private sealGoesOn = false;
     /** guest: this match's secrets, its own and its ally's */
     private sealSecrets: SealSecrets | null = null;
     private sealGreeted = false;
@@ -10369,7 +10386,7 @@ export class Game {
     }
 
     private mySecrets(): SealSecrets {
-        return (this.sealSecrets ??= new SealSecrets(this.seed, this.humanSeat));
+        return (this.sealSecrets ??= new SealSecrets(this.seed, this.humanSeat, !this.sealGoesOn));
     }
 
     private isAlly(seat: SeatId | undefined): seat is SeatId {
@@ -10394,6 +10411,7 @@ export class Game {
                 else if (fromSeat !== undefined && this.sealedSeats().includes(fromSeat)) this.onSealFromGuest(msg, fromSeat);
                 return true;
             case 'sealLock':
+            case 'sealAsk':
             case 'sealReveal':
                 if (this.star?.role === 'guest') this.onSealFromHost(msg);
                 return true;
@@ -10405,12 +10423,13 @@ export class Game {
     private onSealFromHost(msg: NetMessage): void {
         if (!this.guestSeals || this.star?.role !== 'guest') return;
         const session = this.star.session;
-        // never a past round; for a round we have not reached, nothing is sealed yet
-        if (msg.type === 'sealLock' && msg.round >= this.round) {
-            if (this.sealPromise?.round !== msg.round) this.sealPromise = { round: msg.round, digest: msg.digest };
-            for (const { seat, key } of this.mySecrets().keys(msg.round, this.humanSeat)) session.send({ type: 'sealKey', round: msg.round, key, seat });
-        } else if (msg.type === 'sealReveal' && this.sealPromise?.round === msg.round) {
-            this.sealPromise.salt = msg.salt;
+        // the host may be one round ahead, while we still watch the battle
+        if (msg.type === 'sealLock' && (msg.round === this.round || msg.round === this.round + 1)) {
+            if (isPromise(msg)) this.mySecrets().keepPromise(msg.round, { digest: msg.digest, box: msg.box });
+        } else if (msg.type === 'sealAsk') {
+            this.handOverKeys(msg.round);
+        } else if (msg.type === 'sealReveal' && !this.sealSalts.has(msg.round)) {
+            this.sealSalts.set(msg.round, msg.salt);
         } else if (msg.type === 'sealHello' && this.isAlly(msg.seat)) {
             const secrets = this.mySecrets();
             const known = secrets.ally(msg.seat);
@@ -10439,12 +10458,20 @@ export class Game {
         }
     }
 
+    /** guest: only for the round being played, with our own deployment locked in and the host's side committed to its own */
+    private handOverKeys(round: number): void {
+        if (this.star?.role !== 'guest' || round !== this.round || this.phase !== 'build' || !this.seatReady[this.humanSeat]) return;
+        const secrets = this.mySecrets();
+        if (!secrets.hasPromise(round)) return;
+        for (const { seat, key } of secrets.keys(round, this.humanSeat)) this.star.session.send({ type: 'sealKey', round, key, seat });
+    }
+
     private openAllySealed(): void {
         this.allySealed = this.allySealed.filter(({ seat, env }) => {
             if (env.round < this.round) return false;
             const secret = this.mySecrets().ally(seat)?.secret;
             const open = secret ? openEnvelope(roundKey(secret, env.round), seat, env) : null;
-            if (open) this.queueRemote(seat, open.msg);
+            if (open) this.queueRemote(seat, open.msg, open.t);
             return !open;
         });
         this.drainStarRemoteQueue();
@@ -10463,10 +10490,10 @@ export class Game {
         return true;
     }
 
-    private queueRemote(seat: SeatId, m: BuildMessage): void {
+    private queueRemote(seat: SeatId, m: BuildMessage, t?: number): void {
         this.starRemoteQueue.push(
             m.type === 'action'
-                ? { round: m.round, seat, action: { ...m.action, seat }, seq: m.seq }
+                ? { round: m.round, seat, action: { ...m.action, seat }, seq: m.seq, t }
                 : { round: m.round, seat, undo: true, seq: m.seq },
         );
     }
@@ -10586,11 +10613,12 @@ export class Game {
             const [first, next] = stores.filter((s) => s.pending).sort((a, b) => a.head! - b.head!);
             if (!first) break;
             const head = first.head;
-            for (const m of first.take(next?.head ?? Infinity)) this.queueRemote(first.seat, m);
+            for (const { msg, t } of first.take(next?.head ?? Infinity)) this.queueRemote(first.seat, msg, t);
             if (first.isBroken) this.debugLog.log('seal.unreadable', { seat: first.seat, round: first.round });
             if (first.head === head) break;
         }
         this.drainStarRemoteQueue();
+        this.askForKeys();
     }
 
     /** host: once our whole side is locked in, commit to it and ask for the keys */
@@ -10600,19 +10628,32 @@ export class Game {
         const ours = seatIdsOf(this.seats, 'player');
         if (!ours.every((seat) => this.seatReady[seat])) return;
         const salt = randomHex(16);
-        const digest = sideDigest(salt, this.dispatcher.serializable(), ours, this.round);
-        this.sealLock = { round: this.round, salt, digest };
+        const moves = sideMoves(this.dispatcher.serializable(), ours, this.round);
+        this.sealLock = { round: this.round, salt, asked: false, digest: sideDigest(salt, moves), box: sealSide(salt, moves) };
         for (const seat of facing) this.resendSealLock(seat);
+        this.askForKeys();
+    }
+
+    /** host: both sides have locked in — only now may anybody's key go out */
+    private askForKeys(): void {
+        const lock = this.sealLock;
+        if (!lock || lock.asked || lock.round !== this.round || this.phase !== 'build') return;
+        if (!seatIdsOf(this.seats, 'enemy').every((seat) => this.seatReady[seat] || this.sealLockedIn(seat))) return;
+        lock.asked = true;
+        for (const seat of this.sealedSeats()) this.sendWhenCaughtUp(seat, { type: 'sealAsk', round: lock.round });
     }
 
     private resendSealLock(seat: SeatId): void {
         if (this.sealLock?.round !== this.round || !this.sealedSeats().includes(seat)) return;
-        this.sendWhenCaughtUp(seat, { type: 'sealLock', round: this.round, digest: this.sealLock.digest });
+        const { round, digest, box, asked } = this.sealLock;
+        this.sendWhenCaughtUp(seat, { type: 'sealLock', round, digest, box });
+        if (asked) this.sendWhenCaughtUp(seat, { type: 'sealAsk', round });
     }
 
     private revealSealLock(): void {
         if (this.sealLock?.round !== this.round) return;
-        for (const seat of this.sealedSeats()) this.sendWhenCaughtUp(seat, { type: 'sealReveal', round: this.round, salt: this.sealLock.salt });
+        this.sealRevealed = { round: this.round, salt: this.sealLock.salt };
+        for (const seat of this.sealedSeats()) this.sendWhenCaughtUp(seat, { type: 'sealReveal', ...this.sealRevealed });
     }
 
     /** guest: our public key, before anything we box for the ally */
@@ -10628,28 +10669,38 @@ export class Game {
         if (this.guestSeals) this.greetAlly();
         if (this.phase !== 'build' || this.star?.role !== 'host') return;
         this.syncSealLock();
-        if (this.sealLock?.round !== this.round) return;
+        this.askForKeys();
+        if (this.sealLock?.round !== this.round || !this.sealLock.asked) return;
         for (const [seat, store] of this.sealStores) {
             if (store.round !== this.round) continue;
             const due = store.wait(dtSeconds);
-            if (due === 'remind') for (const facing of this.sealedSeats()) this.resendSealLock(facing);
+            if (due === 'remind') for (const facing of this.sealedSeats()) this.sendWhenCaughtUp(facing, { type: 'sealAsk', round: this.round });
             else if (due === 'give-up') {
                 this.refuseRemote(seat, 'deploy key never came');
-                for (const m of store.abandon()) this.queueRemote(seat, m);
+                for (const { msg } of store.abandon()) this.queueRemote(seat, msg);
                 this.releaseSealed();
             }
         }
     }
 
-    /** guest: did the host's side play what it had committed to before reading our deployment? */
-    private checkSealCommitment(): void {
-        const promise = this.sealPromise;
-        if (!promise || promise.round !== this.round) return;
+    /** guest: did the host's side play what it had committed to before reading our deployment?
+     *  Every round whose battle has begun (or is about to), each one once. */
+    private checkSealCommitments(starting = false): void {
+        if (!this.guestSeals) return;
+        const begun = starting || this.phase !== 'build' ? this.round : this.round - 1;
         const theirs = seatIdsOf(this.seats, 'enemy');
-        if (promise.salt && sideDigest(promise.salt, this.dispatcher.serializable(), theirs, this.round) === promise.digest) return;
-        this.debugLog.log('seal.commitmentBroken', { round: this.round });
-        console.warn(`[seal] round ${this.round}: the host's deployment is not the one it committed to`);
-        this.mySecrets().markBroken(this.round);
+        for (const { round, promise } of this.mySecrets().takeUnchecked(begun)) {
+            const salt = this.sealSalts.get(round);
+            const moves = salt ? openSide(salt, promise) : null;
+            if (salt && moves && sideDigest(salt, sideMoves(this.dispatcher.serializable(), theirs, round)) === promise.digest) {
+                // they reached us at the lock-in: the replay shows them when they were made
+                theirs.forEach((seat, i) => this.dispatcher.retime(round, seat, moves[i]!.map(({ t }) => t)));
+                continue;
+            }
+            this.debugLog.log('seal.commitmentBroken', { round });
+            console.warn(`[seal] round ${round}: the host's deployment is not the one it committed to`);
+            this.mySecrets().markBroken(round);
+        }
     }
 
     /** the padlock of a guest facing the host; nobody else has anything to hide from it */
@@ -12705,7 +12756,7 @@ export class Game {
             // ~120KB data URLs, pure decoration, and this payload also goes
             // out as telemetry.
             settings: { ...this.settings, seats: this.seats.map(({ avatar: _a, ...s }) => s) },
-            actions: this.dispatcher.serializable(),
+            actions: byTime(this.dispatcher.serializable(), (seat) => this.seats[seat]?.team),
             battles: this.battleCarries,
         };
     }

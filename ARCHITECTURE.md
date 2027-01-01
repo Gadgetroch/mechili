@@ -111,9 +111,13 @@ clients:
    **Sealed deployment** (`GameSettings.sealedDeploy`, on by default, `?sealed=0`
    on the host turns it off; 1v1 and 2v2, `src/game/sealedDeploy.ts`): points 2 and 3
    above describe an older protocol — today every action is sent at once. With
-   the setting on, the players facing the host send it encrypted; the host
-   stores it, waits for its whole side to lock in, commits to it (`sealLock`)
-   and only then gets the round's keys (`sealKey`). Two allies exchange their
+   the setting on, nobody can read the other side before both have locked in:
+   the players facing the host send each action encrypted and the host stores
+   it; the host's side goes out as one sealed box with its fingerprint when it
+   locks in (`sealLock`). Once every seat has locked in, the host asks for the
+   round's keys (`sealAsk`, `sealKey`) and hands over its own at battle start
+   (`sealReveal`); each guest checks it against the first fingerprint of that
+   round, also after a resync. Two allies exchange their
    secrets through the host, which cannot open them (`sealHello`,
    `sealShare`), and read each other's envelopes live. What cannot be opened is played without — a
    round never stalls.

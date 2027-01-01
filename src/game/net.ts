@@ -710,6 +710,8 @@ export type NetMessage =
           seqs?: number[];
           /** its side's sealed actions the host could not open yet, in order of arrival */
           seal?: { round: number; entries: SealedEntry[] };
+          /** what opens the host side's last commitment, once its battle has begun */
+          sealReveal?: { round: number; salt: string };
       }
     /** host declines a starRejoin (seat not actually pending, version
      *  mismatch, or the seat was already reclaimed by a race winner) */
@@ -726,8 +728,10 @@ export type NetMessage =
     // ---- sealed deployment (sealedDeploy.ts; GameSettings.sealedDeploy) -----
     /** guest to host: a build message the host stores but cannot read yet; passed on to its ally with its `seat` */
     | { type: 'sealed'; envelope: SealedEnvelope; seat?: SeatId }
-    /** host to guest: our side of `round` is locked in, and this is its commitment */
-    | { type: 'sealLock'; round: number; digest: string }
+    /** host to guest: our side of `round` is locked in: its moves, sealed, and their fingerprint */
+    | { type: 'sealLock'; round: number; digest: string; box: string }
+    /** host to guest: every seat has locked in, the keys may go out */
+    | { type: 'sealAsk'; round: number }
     /** guest to host: the key of its envelopes of `round`, or of its ally's (`seat`) */
     | { type: 'sealKey'; round: number; key: string; seat?: SeatId }
     /** between allies, through the host: a public key, then a secret only the other can open */
@@ -735,7 +739,7 @@ export type NetMessage =
     | { type: 'sealShare'; to: SeatId; box: string; seat?: SeatId }
     /** guest to host, after a reload that lost its secret */
     | { type: 'sealReset'; round: number }
-    /** host to guest, at battle start: what opens the commitment */
+    /** host to guest, at battle start: what opens its box */
     | { type: 'sealReveal'; round: number; salt: string }
     /**
      * App-level liveness check — see {@link watchLiveness}. WebRTC's own

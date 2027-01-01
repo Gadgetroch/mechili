@@ -64,6 +64,8 @@ const SHAPES: Record<Exclude<Action['kind'], 'forfeitSide'>, Record<string, Chec
     buyRoundSpeedBoost: {},
     buyCredit: {},
     buyBoost: { boost: oneOf('attack', 'hp') },
+    buyUnitLevel: {},
+    buyPackSize: {},
     buyRuneSlot: {},
     setRuneSlot: { slot: num, itemId: text },
     upgradeRuneWorks: {},
