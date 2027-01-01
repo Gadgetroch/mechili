@@ -1,5 +1,5 @@
 import { MOAT_COST } from './moat';
-import { quantizeWorld, quantizeYaw, type Action } from './actions';
+import { levelCost, quantizeWorld, quantizeYaw, type Action } from './actions';
 import { detCos, detSin } from './detMath';
 import { unlockCostFor } from './cards';
 import type { RoundCard, SpecialityId, StartCard } from './cards';
@@ -104,6 +104,7 @@ const SPENDS: ReadonlySet<Action['kind']> = new Set<Action['kind']>([
     'buyDeploySlot',
     'buyBoost',
     'buyPackSize',
+    'buyUnitLevel',
     'buyRoundRangeBoost',
     'buyRoundSpeedBoost',
     'buyForgeSpell',
@@ -178,6 +179,8 @@ export class AiOpponent implements Opponent, ThinkingAi {
             roundRecruitLevel?: () => number;
             /** the seat's pack size (1–4, bought in the Church) and its rules */
             packSizes?: () => { size: number; settings: PackSizeSettings };
+            /** the level the seat's packs arrive at for good (its commander's, or bought in the Church) */
+            lastingUnitLevel?: () => number;
             /** what one more level of this base building costs it, or null when it can't level it */
             upgradeCostOf?: (building: Unit) => number | null;
             /** the seat's strength, set in the lobby (aiProfile) */
@@ -352,6 +355,7 @@ export class AiOpponent implements Opponent, ThinkingAi {
                 return t ? packSizeType(t, size).footprint : { cols: 1, rows: 1 };
             },
             sellsPackSize: this.owns('packSize'),
+            sellsUnitLevel: this.owns('unitLevel'),
         };
     }
 
@@ -395,7 +399,8 @@ export class AiOpponent implements Opponent, ThinkingAi {
         const pool = this.planTypes().filter(arch.pool);
         if (pool.length === 0) return;
         const zone = placement.aiZone(this.team, this.seat);
-        const cost = (t: UnitType) => economy.costOf(t);
+        // with the premium for the level it arrives at, as the buy charges it
+        const cost = (t: UnitType) => economy.costOf(t) + levelCost(t, this.ctx.leveling) * ((this.ctx.roundRecruitLevel?.() ?? 1) - 1);
         /** where the archetype wants a pack of `type` (its `nth` placed) */
         const aimFor = (type: UnitType, nth: number) => {
             const { side, depth } = arch.aim?.(type, nth) ?? arch;
@@ -418,6 +423,7 @@ export class AiOpponent implements Opponent, ThinkingAi {
         });
         if (arch.recruit) dispatch({ kind: 'recruitLevel', team: this.team, seat: this.seat });
         this.buyPackSize();
+        this.buyUnitLevel();
         for (let guard = 0; guard < 12 && this.ctx.deployCap() > 0; guard++) {
             let options = pool.filter((t) => unlockedUnits[this.seat]!.includes(t.id) && cost(t) <= economy.balance(this.seat));
             if (options.length === 0 && !unlockUsedThisRound[this.seat]) {
@@ -586,9 +592,10 @@ export class AiOpponent implements Opponent, ThinkingAi {
         const roundSupply = economy.balance(this.seat);
         // the defence this round wants: its wall slots are kept free of packs from now on
         const defence = this.planDefence(towers, danger, weak);
-        // the army's helpers before it buys: tutor charges, bigger packs
+        // the army's helpers before it buys: tutor charges, bigger packs, a higher level to arrive at
         this.useTutorCharges();
         this.buyPackSize();
+        this.buyUnitLevel();
         // 1) the army's packs by roles (aiRoles), where the personality wants them; the +1 buy
         //    after its levels, when a pack for it makes sense
         const brain = new YearBrain(
@@ -942,10 +949,32 @@ export class AiOpponent implements Opponent, ThinkingAi {
             const cost = settings.costs[size - 1];
             if (cost === undefined) return;
             if (!mine.some((t) => boughtPackSize(t, size + 1, settings.maxPackCost) > boughtPackSize(t, size, settings.maxPackCost))) return;
-            const army = Math.max(0, this.ctx.deployCap()) * settings.maxPackCost + readyLevelsCost(this.ctx, this.seat);
-            if (cost + army > this.ctx.economy.balance(this.seat)) return;
+            if (cost + this.armyReserve(this.ctx.roundRecruitLevel?.() ?? 1) > this.ctx.economy.balance(this.seat)) return;
             if (!this.ctx.dispatch({ kind: 'buyPackSize', team: this.team, seat: this.seat })) return;
         }
+    }
+
+    /**
+     * The Church's unit level, by the same rule: what is left after the price still covers the
+     * dearest pack at the new level in every slot and the levels ready to buy.
+     */
+    private buyUnitLevel(): void {
+        // Easy doesn't look that far ahead; no slots this round = nothing arrives at it
+        if (this.ctx.difficulty === 'easy' || !this.ctx.lastingUnitLevel || !this.owns('unitLevel') || this.ctx.deployCap() <= 0) return;
+        const { unitLevelCosts, maxLevel } = this.ctx.leveling;
+        for (let guard = 0; guard < unitLevelCosts.length; guard++) {
+            const next = this.ctx.lastingUnitLevel() + 1;
+            const cost = unitLevelCosts[next - 2];
+            if (cost === undefined || next > maxLevel) return;
+            if (cost + this.armyReserve(next) > this.ctx.economy.balance(this.seat)) return;
+            if (!this.ctx.dispatch({ kind: 'buyUnitLevel', team: this.team, seat: this.seat })) return;
+        }
+    }
+
+    /** supply kept for the round's army: the dearest pack in every slot, arriving at `level`, and the levels ready to buy */
+    private armyReserve(level: number): number {
+        const dearest = (this.ctx.packSizes?.().settings.maxPackCost ?? 0) * (1 + this.ctx.leveling.levelCostFactor * (level - 1));
+        return Math.max(0, this.ctx.deployCap()) * dearest + readyLevelsCost(this.ctx, this.seat);
     }
 
     /**

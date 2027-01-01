@@ -167,6 +167,8 @@ export interface MutationContext {
     packFootprint: (typeId: string, size: number) => { cols: number; rows: number };
     /** whether it may buy the Church's pack size */
     sellsPackSize: boolean;
+    /** whether it may buy the Church's unit level */
+    sellsUnitLevel: boolean;
 }
 
 /** big: a strategy apart; medium: one pack or step; small: a pack a tile over */
@@ -341,6 +343,12 @@ export function mutatePlan(plan: Plan, ctx: MutationContext, rng: () => number, 
                 work.unshift({ action: { kind: 'buyPackSize', ...ctx.actor } as Action, from: null });
                 for (const b of buys) replaceBuy(b, { packSize: BIGGEST });
                 return 'bigger packs';
+            },
+            () => {
+                // its packs arrive a level higher from now on
+                if (!ctx.sellsUnitLevel || buys.length === 0 || work.some((w) => w.action.kind === 'buyUnitLevel')) return null;
+                work.unshift({ action: { kind: 'buyUnitLevel', ...ctx.actor } as Action, from: null });
+                return 'packs a level higher';
             },
             () => {
                 // one pack grown, or plain again
