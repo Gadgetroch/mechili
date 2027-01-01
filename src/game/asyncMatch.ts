@@ -114,7 +114,7 @@ const POLL_MS = 5_000;
 const UNDO = 'asyncUndo';
 /** nobody is looking, or the match has ended */
 const IDLE_POLL_MS = 60_000;
-const isDesktop = location.protocol === 'file:';
+export const isDesktop = location.protocol === 'file:';
 
 export class AsyncError extends Error {}
 
@@ -153,7 +153,7 @@ export async function createAsyncMatch(seats: SeatWish[], config: CustomGameConf
     settings.buildTimeSeconds = WEEK_SECONDS;
     settings.specialistTimeSeconds = WEEK_SECONDS;
     settings.cardTimeSeconds = WEEK_SECONDS;
-    return call('create', { version: GAME_VERSION, contentHash: contentHashFor(settings.level), build: BUILD_ID, seed, settings, config, seats, seat: mySeatEntry(), rematch });
+    return call('create', { version: GAME_VERSION, contentHash: contentHashFor(settings.level), build: BUILD_ID, seed, settings, config, seats, seat: mySeatEntry(), rematch, blindStart: true });
 }
 
 /** The same seats and settings again. */
@@ -215,6 +215,7 @@ const lastRound = (messages: Stored[], test: (m: Stored) => boolean): number =>
 /** the game recounts the moves on each rebuild: start from its count */
 const lastSeqSeen = (game: Game | null): number[] => game?.['lastSeqSeen'] ?? [];
 const isMove = (m: Stored): m is Extract<Stored, { type: 'action' | 'undo' }> => m.type === 'action' || m.type === 'undo';
+const toMenu = (): void => location.assign(location.pathname);
 const isOver = (game: Game | null): boolean => game?.['matchOver'] ?? false;
 
 /** Presents itself to the game as a guest's link, and answers in the host's place. */
@@ -678,7 +679,7 @@ export class AsyncSession implements GuestSession {
         game.voluntaryQuit = () => {
             if (this.rewatching) return this.backToMatch();
             if (!isOver(game)) {
-                askLeave(() => this.quitGame(), () => location.assign(location.pathname), this.hasAlly);
+                askLeave(() => this.quitGame(), toMenu, this.hasAlly);
                 return;
             }
             history.replaceState(null, '', location.pathname);
@@ -784,7 +785,7 @@ export class AsyncSession implements GuestSession {
         else if (lastRound(this.mine, endsRound) > this.settledRound()) {
             const isThinking = this.aiSeats.some((at) => lastRound(this.logs[at]!, endsRound) <= this.settledRound());
             if (isThinking) setBadge(t('menu:correspondence.aiPlays'));
-            else setBadge(t('menu:correspondence.sent', { name: this.waitedNames }), 'good');
+            else setBadge(t('menu:correspondence.sent', { name: this.waitedNames }), 'good', { label: t('hud:backToMainMenu'), run: toMenu });
         } else setBadge(null);
     }
 }

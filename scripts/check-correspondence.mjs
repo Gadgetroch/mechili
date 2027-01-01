@@ -63,7 +63,7 @@ const duel = (kind) => [{ side: 'a', kind: 'me' }, { side: 'b', kind }];
 const build = { version: 1, contentHash: 'c0', build: 'b0' };
 const start = async (who, more = {}) => {
     rmSync(join(box, 'quota.json'), { force: true }); // the limits per address have their own check
-    const made = await who.ask('create', { ...build, seed: 5, settings: { a: [], b: {} }, seats: duel('friend'), seat: { name: who.name }, ...more });
+    const made = await who.ask('create', { ...build, seed: 5, settings: { a: [], b: {} }, seats: duel('friend'), seat: { name: who.name }, blindStart: true, ...more });
     if (!made.ok) return made;
     for (const { seat, token } of made.invites) seatOf.set(token, seat);
     return { ...made, invite: made.invites[0]?.token };
@@ -110,15 +110,15 @@ const checks = {
         const chosen = await bobs({ from: 0, messages: [pick] });
         assert.deepEqual([chosen.myTurn, chosen.round], [true, 1], 'he goes on with round 1, whoever he will face');
         assert.deepEqual((await alices({})).theirs, []);
-        assert.equal((await alices({ from: 0, messages: [pick] })).theirs.length, 1);
+        assert.deepEqual((await alices({ from: 0, messages: [pick] })).theirs, [], 'his commander stays hidden while round 1 runs');
         assert.equal((await bobs({ from: 1, messages: [buy, finish(1)] })).count, 3);
         assert.equal((await bobs({ from: 1, messages: [buy, finish(1)] })).count, 3, 'a repeated send counts once');
         assert.equal((await bobs({ from: 1, messages: [finish(1)] })).error, 'stale');
         assert.equal((await bobs({ from: 9, messages: [finish(1)] })).error, 'stale');
         assert.equal((await bobs({ from: 3, messages: [{ type: 'x', round: 1 }] })).error, 'bad-request');
-        assert.equal((await alices({})).theirs.length, 1);
-        const seen = await alices({ have: 1, from: 1, messages: [finish(1)] });
-        assert.deepEqual([seen.theirs.length, seen.round], [2, 2]);
+        assert.deepEqual((await alices({})).theirs, []);
+        const seen = await alices({ from: 1, messages: [finish(1)] });
+        assert.deepEqual([seen.theirs.length, seen.round], [3, 2]);
         await bobs({ from: 3, messages: [quit] });
         assert.equal((await alices({})).over, true);
     },
@@ -139,7 +139,7 @@ const checks = {
         assert.equal((await bobs(1, finish(1), finish(2), finish(3))).error, 'bad-request', 'nor two rounds ahead');
         assert.equal((await bobs(1, { type: 'battleEnd', round: 1 })).error, 'bad-request', 'nor a battle that was not fought');
         const { theirs, count } = await bob.ask('sync', { id, token });
-        assert.deepEqual([theirs, count], [[pick], 1], 'nothing seen, nothing kept');
+        assert.deepEqual([theirs, count], [[], 1], 'nothing seen, nothing kept');
         await bobs(1, finish(1));
         assert.equal((await bobs(2, { ...buy, round: 1 })).error, 'bad-request', 'a round already seen stays as it was');
         assert.equal((await bobs(2, { type: 'battleEnd', round: 1 }, { ...buy, round: 2 }, finish(2))).count, 5);
@@ -224,7 +224,7 @@ const checks = {
         await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
         const [told, ...more] = await bobs.received(1);
         assert.deepEqual([told, more], [{ match: id, title: 'Your turn', body: 'Round 2, Alice', link: `./?async=${id}.${token}` }, []]);
-        assert.deepEqual((await alices.received(1)).map((one) => one.body), [], 'nor is she told of her own turns: round 1 was hers since she chose');
+        assert.deepEqual((await alices.received(1)).map((one) => one.body), ['Round 1, Bob'], 'she had chosen and not placed: told once he has chosen');
         assert.equal((await gone.received(1)).length, 1);
         await new Promise((done) => setTimeout(done, 100));
         const kept = readdirSync(join(box, 'alerts')).map((name) => readFileSync(join(box, 'alerts', name), 'utf8')).join();
@@ -236,6 +236,31 @@ const checks = {
         await bob.ask('alertOff', bobs.subscription);
         await start(alice, { rematch: id });
         assert.equal((await bobs.received(3)).length, 2, 'turned off');
+    },
+    async 'who placed nothing yet hears that the other has chosen'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const bobs = browser('bob-waits');
+        await bob.ask('alertOn', bobs.subscription);
+        const { id, token, invite } = await start(bob);
+        await bob.ask('sync', { id, token, from: 0, messages: [pick] });
+        await enter(alice, id, invite);
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        assert.deepEqual((await bobs.received(1)).map((one) => one.body), ['Round 1, Alice']);
+        await alice.ask('sync', { id, token: invite, from: 1, messages: [buy, finish(1)] });
+        assert.equal((await bobs.received(2)).length, 1, 'once is enough');
+        await bob.ask('sync', { id, token, from: 1, messages: [finish(1)] });
+        const next = await start(bob);
+        await bob.ask('sync', { id: next.id, token: next.token, from: 0, messages: [pick, buy, finish(1)] });
+        await enter(alice, next.id, next.invite);
+        await alice.ask('sync', { id: next.id, token: next.invite, from: 0, messages: [pick] });
+        assert.equal((await bobs.received(2)).length, 1, 'nothing to tell who has finished round 1');
+    },
+    async 'a match from before the blind start goes on as it was'() {
+        const [bob, alice] = [player('Bob'), player('Alice')];
+        const { id, token, invite } = await start(bob, { blindStart: undefined });
+        await enter(alice, id, invite);
+        await bob.ask('sync', { id, token, from: 0, messages: [pick] });
+        assert.deepEqual((await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] })).theirs, [pick], 'its build waits for the commanders');
     },
     async 'somebody met before: the same one in every match, and never flooded'() {
         const [bob, alice, carol] = [player('Bob'), player('Alice'), player('Alice')];
@@ -314,7 +339,7 @@ const checks = {
         await plays(0, 1, buy, finish(1));
         await plays(2, 1, buy, finish(1));
         await plays(3, 1, finish(1));
-        assert.deepEqual([await seen(1), await seen(2)], [[3, 1, 1, 1], [1, 1, 3, 2]], 'one of the four is missing');
+        assert.deepEqual([await seen(1), await seen(2)], [[3, 1, 0, 0], [0, 0, 3, 2]], 'one of the four is missing');
         const [{ myTurn, opponent, seats, round }] = (await alice.ask('list')).matches;
         assert.deepEqual([myTurn, opponent, round, seats.map((one) => one.waited)], [true, 'Carol & Dave', 1, [false, true, false, false]]);
         assert.equal((await post('sync', { key: alice.key, id, token: at[1], sent: { 0: { from: 3, messages: [quit] } } })).error, 'stale', 'only her own seat');
@@ -342,11 +367,11 @@ const checks = {
         assert.deepEqual((await sends(carol, carols, { 2: moves(0, pick), 3: moves(0, pick) })).writes, [2, 3]);
         await sends(alice, alices, { 1: moves(1, finish(1)) });
         await sends(bob, token, { 0: moves(1, buy, quit) });
-        assert.deepEqual((await sends(carol, carols, {})).news[0], [pick], 'Carol does not learn what he did this round');
+        assert.deepEqual((await sends(carol, carols, {})).news[0], [], 'Carol does not learn what he did this round');
         const left = await sends(alice, alices, {});
         assert.deepEqual([left.writes, left.lost, left.myTurn, left.roster[0].controller], [[1, 0], null, true, 'ai'], 'an ally plays it, not the other side');
         const { news } = await sends(alice, alices, { 0: moves(3, finish(1)) });
-        assert.deepEqual(news.map((log) => log.length), [4, 2, 1, 1]);
+        assert.deepEqual(news.map((log) => log.length), [4, 2, 0, 0]);
         assert.deepEqual((await sends(carol, carols, { 2: moves(1, finish(1)), 3: moves(1, finish(1)) })).news[0], [pick, buy, quit, finish(1)], 'and gets all of it in order');
         const [his] = (await bob.ask('list')).matches;
         assert.deepEqual([his.over, his.lost], [true, null], 'over for Bob alone');

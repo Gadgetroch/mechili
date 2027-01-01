@@ -13,6 +13,13 @@ turnsButton.type = 'button';
 turnsButton.className = 'turns-waiting';
 turnsButton.hidden = true;
 
+/** Its place depends on how long "n online" is in this language. */
+export function placeBeside(online: HTMLElement): void {
+    new ResizeObserver(() => {
+        if (online.offsetWidth > 0) turnsButton.style.left = `calc(50% - ${Math.ceil(online.offsetWidth / 2) + 8}px)`;
+    }).observe(online);
+}
+
 function showCount(count: number): void {
     turnsButton.hidden = count === 0;
     const label = `${t('menu:correspondence.yourTurn')} (${count})`;

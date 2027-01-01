@@ -37,8 +37,10 @@ const STYLE = `
 .async-back .async-who { color: ${INK_MUTED}; font-weight: 600; }
 .async-badge { position: fixed; left: 50%; top: 96px; width: max-content; max-width: 92vw; transform: translateX(-50%); z-index: 9000; box-sizing: border-box; padding: 7px 16px; text-align: center; font-size: 14px; line-height: 1.3; color: ${INK}; background: ${PARCHMENT_FILL}; box-shadow: ${PARCHMENT_EDGE}; pointer-events: none; }
 @media (max-width: 600px) { .async-badge { top: 156px; } }
-.async-badge.good { color: #3d6e2a; animation: async-badge-leaves .6s 6s forwards; }
-@keyframes async-badge-leaves { to { opacity: 0; visibility: hidden; } }
+.async-badge.good { color: #3d6e2a; }
+.async-badge button { display: block; margin: 7px auto 2px; min-height: 36px; padding: 4px 16px; border-radius: 3px; font: inherit; font-weight: bold; cursor: pointer; pointer-events: auto; ${WOOD_BUTTON} }
+.async-badge button:hover, .async-badge button:focus-visible { outline: none; border-color: #6a6058; color: ${THEME.ui.brassLight}; }
+body:has(.overlay-open, .mechili-pause, .mechili-settings, .mechili-gameover) .async-badge button { visibility: hidden; }
 .async-badge.bad { color: #9a2a1a; }
 .async-turn { position: fixed; left: 4px; top: 70px; z-index: 9000; max-width: 96px; min-height: 44px; padding: 4px 8px; border-radius: 3px; font-family: inherit; font-size: 13px; font-weight: bold; line-height: 1.3; cursor: pointer; ${WOOD_BUTTON} }
 .async-turn:hover, .async-turn:focus-visible { outline: none; border-color: #6a6058; color: ${THEME.ui.brassLight}; }
@@ -391,7 +393,7 @@ export function askLeave(forfeit: () => void, leave: () => void, hasAlly = false
     }, t(hasAlly ? 'menu:correspondence.forfeitAlly' : 'menu:correspondence.forfeitHint'), false, 'flag');
 }
 
-export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'wait'): void {
+export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'wait', action?: { label: string; run: () => void }): void {
     let badge = document.querySelector<HTMLElement>('.async-badge');
     if (text === null) {
         badge?.remove();
@@ -403,5 +405,13 @@ export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'w
         document.body.append(badge);
     }
     badge.className = `async-badge ${kind}`;
+    // the same again: a button being pressed stays where it is
+    const shown = `${text}${action?.label ?? ''}`;
+    if (badge.textContent === shown) return;
     badge.textContent = text;
+    if (!action) return;
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: action.label });
+    button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('click', action.run);
+    badge.append(button);
 }

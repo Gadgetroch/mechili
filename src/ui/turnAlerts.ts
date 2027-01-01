@@ -1,5 +1,5 @@
 /** "It's your turn" notifications of correspondence matches (public/sw.js shows them, backend/push.php sends them). */
-import { call } from '../game/asyncMatch';
+import { call, isDesktop } from '../game/asyncMatch';
 import { t } from '../i18n';
 
 /** `install`: an iPhone, where only a game added to the Home Screen may notify */
@@ -13,6 +13,8 @@ async function subscription(): Promise<PushSubscription | null> {
 }
 
 export async function alertState(): Promise<AlertState> {
+    // Electron has the interfaces, but no push service behind them
+    if (isDesktop) return 'unsupported';
     if (!isSupported) return isApple ? 'install' : 'unsupported';
     if (Notification.permission === 'denied') return 'blocked';
     return Notification.permission === 'granted' && (await subscription()) ? 'on' : 'off';
