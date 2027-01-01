@@ -89,6 +89,8 @@
   "plusDeployDesc": "Ein zusätzlicher Einheitenkauf nur in dieser Runde.",
   "unitLevel": "Einheiten-Stufe {{level}}",
   "unitLevelDesc": "Für den Rest des Spiels kommen gekaufte Einheiten auf Stufe {{level}} und kosten {{pct}} mehr.",
+  "packSize": "Packgröße ×{{n}}",
+  "packSizeDesc": "Für den Rest des Spiels enthalten gekaufte Packs bis zu {{n}}× so viele Einheiten zum {{n}}-fachen Preis. Kein Pack wächst über einen Preis von {{max}} hinaus.",
   "recruitL2": "Rekrutierung auf Stufe 2",
   "recruitL2Desc": "Einheiten, die du diese Runde kaufst, starten auf Stufe 2.",
   "rangeBoost": "Reichweitenerhöhung",

@@ -15,6 +15,10 @@
     "name": "Birlik seviyesi 2",
     "description": "Maçın geri kalanında satın aldığın birlikler {{level}}. seviyede gelir; fiyat artışı: {{pct}}."
   },
+  "pack_size": {
+    "name": "Paket boyutu ×2",
+    "description": "Maçın geri kalanında satın aldığın paketlerde {{n}}× fiyata en fazla {{n}}× birlik olur. Hiçbir paket {{max}} fiyatını aşmaz."
+  },
   "hp_boost": {
     "name": "HP Güçlendirmesi",
     "description": "Ordu genelinde kalıcı HP artışı. İlk kademe +{{hpPct}}%; kademeleri sırayla satın alın ({{costs}} maliyetindedir)."

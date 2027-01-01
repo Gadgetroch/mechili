@@ -126,6 +126,8 @@
     "levelCostNote": "Ulepszanie to zakup, nigdy automatyczne.",
     "unitLevel": "Jednostki poziomu {{level}}",
     "unitLevelNote": "Do końca meczu kupowane jednostki przybywają na poziomie {{level}} i kosztują {{pct}} więcej",
+    "packSize": "Rozmiar paczki ×{{n}}",
+    "packSizeNote": "Do końca meczu kupowane paczki mają do {{n}}× więcej jednostek za {{n}}× cenę. Żadna paczka nie przekracza ceny {{max}}",
     "recruitAtLevel2": "Rekrutuj na poziomie 2",
     "recruitAtLevel2Note": "zmiana raz na rundę — nowi rekruci przybywają z wcześniejszym poziomem",
     "sellTitle": "Sprzedać",

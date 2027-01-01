@@ -270,6 +270,7 @@ export interface GameSettings {
     movePack: MovePackSettings;
     deploy: DeploySettings;
     boosts: BoostSettings;
+    packSize: PackSizeSettings;
     runeWorks: RuneWorksSettings;
     /**
      * Seeds all match randomness (enemy AI decisions). A replay of the same
@@ -429,6 +430,14 @@ export interface BoostSettings {
     attackTiers: number[];
     /** total hp bonus at each tier */
     hpTiers: number[];
+}
+
+/** the Church's pack size, for the rest of the match: bought packs hold more units, at as much more */
+export interface PackSizeSettings {
+    /** price of packs twice, three times, ... as big (also how far it goes) */
+    costs: number[];
+    /** no pack grows past this price (at level 1): 100 ones up to four times, 200 ones twice, dearer ones not at all */
+    maxPackCost: number;
 }
 
 /** the Stronghold's rune works: each slot a seat owns makes one base rune a round */
@@ -947,6 +956,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         attackTiers: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
         hpTiers: [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35],
     },
+    packSize: { costs: [100, 200, 300], maxPackCost: 400 },
     // the first slot is everyone's
     runeWorks: { slotCosts: [0, 300, 600], levelCostStep: 300 },
     leveling: {
@@ -955,7 +965,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         maxLevel: 9,
         levelCostFactor: 0.5,
         recruitLevel2Cost: 100,
-        unitLevelCosts: [200, 400, 600],
+        unitLevelCosts: [300, 600, 900, 1200],
     },
     hordePreset: DEFAULT_HORDE_PRESET_ID,
     roundCardPreset: DEFAULT_ROUND_CARD_PRESET_ID,
@@ -1023,6 +1033,7 @@ export function normalizeGameSettings(settings: GameSettings): GameSettings {
         movePack: { ...DEFAULT_SETTINGS.movePack, ...settings.movePack },
         deploy: { ...DEFAULT_SETTINGS.deploy, ...settings.deploy },
         boosts: { ...DEFAULT_SETTINGS.boosts, ...settings.boosts },
+        packSize: { ...DEFAULT_SETTINGS.packSize, ...settings.packSize },
         runeWorks: { ...DEFAULT_SETTINGS.runeWorks, ...settings.runeWorks },
         leveling: { ...DEFAULT_SETTINGS.leveling, ...settings.leveling },
         roundCardPreset: resolveRoundCardPreset(legacy),
@@ -1542,6 +1553,15 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                         defaultValue: 'once-per-round switch — new recruits arrive pre-leveled',
                     }),
                 },
+                ...settings.packSize.costs.map((cost, i) => ({
+                    label: t('settings:sheet.packSize', { n: i + 2, defaultValue: `Pack size ×${i + 2}` }),
+                    value: supply(cost),
+                    note: t('settings:sheet.packSizeNote', {
+                        n: i + 2,
+                        max: settings.packSize.maxPackCost,
+                        defaultValue: `For the rest of the match, packs you buy hold up to ${i + 2}× the units at ${i + 2}× the price. No pack grows past a price of ${settings.packSize.maxPackCost}`,
+                    }),
+                })),
                 ...settings.leveling.unitLevelCosts.map((cost, i) => ({
                     label: t('settings:sheet.unitLevel', { level: i + 2, defaultValue: `Unit level ${i + 2}` }),
                     value: supply(cost),

@@ -127,6 +127,8 @@
     "levelCostNote": "Aufwerten ist ein Kauf, niemals automatisch.",
     "unitLevel": "Einheiten-Stufe {{level}}",
     "unitLevelNote": "Für den Rest des Spiels kommen gekaufte Einheiten auf Stufe {{level}} und kosten {{pct}} mehr",
+    "packSize": "Packgröße ×{{n}}",
+    "packSizeNote": "Für den Rest des Spiels enthalten gekaufte Packs bis zu {{n}}× so viele Einheiten zum {{n}}-fachen Preis. Kein Pack wächst über einen Preis von {{max}} hinaus",
     "recruitAtLevel2": "Rekrutierung auf Stufe 2",
     "recruitAtLevel2Note": "Einmal pro Runde erfolgter Wechsel – neue Rekruten treffen bereits auf ihrem aktuellen Level ein.",
     "sellTitle": "Verkaufen",

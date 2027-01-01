@@ -15,6 +15,10 @@
     "name": "Unit level 2",
     "description": "Selama sisa pertandingan, unit yang dibeli tiba di level {{level}} dan harganya {{pct}} lebih mahal."
   },
+  "pack_size": {
+    "name": "Ukuran pack ×2",
+    "description": "Selama sisa pertandingan, pack yang dibeli berisi hingga {{n}}× unit dengan harga {{n}}×. Tidak ada pack yang melewati harga {{max}}."
+  },
   "hp_boost": {
     "name": "Peningkatan HP",
     "description": "Peningkatan HP permanen untuk seluruh pasukan. Tingkat pertama +{{hpPct}}%; beli tingkatan secara berurutan (biayanya {{costs}})."

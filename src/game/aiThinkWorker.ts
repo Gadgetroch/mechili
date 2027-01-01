@@ -28,7 +28,7 @@ function varied(job: ThinkJob, variant: ThinkVariant): ThinkUnit[] {
         return { ...t, world: [t.world[0] + dx, t.world[1], t.world[2] + dz] as [number, number, number] };
     });
     // its most valuable packs doubled, two tiles further back
-    const value = (t: ThinkUnit) => (BASE_TYPES.byId(t.typeId)?.cost ?? 0) * Math.max(1, Number(t.fields.level) || 1);
+    const value = (t: ThinkUnit) => (BASE_TYPES.byId(t.typeId)?.cost ?? 0) * t.packSize * Math.max(1, Number(t.fields.level) || 1);
     const best = out.filter((t) => movable(t, job.aiTeam)).sort((a, b) => value(b) - value(a)).slice(0, variant.reinforce);
     let id = (1 << 28) + variant.seed * 1000;
     for (const t of best) {

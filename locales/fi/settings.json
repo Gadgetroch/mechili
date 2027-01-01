@@ -126,6 +126,8 @@
     "levelCostNote": "Tasonnosto on osto, ei koskaan automaattinen.",
     "unitLevel": "Yksiköiden taso {{level}}",
     "unitLevelNote": "Loppuottelun ajan ostetut yksiköt saapuvat tasolla {{level}} ja maksavat {{pct}} enemmän",
+    "packSize": "Pakan koko ×{{n}}",
+    "packSizeNote": "Loppuottelun ajan ostetuissa pakoissa on jopa {{n}}× yksiköt {{n}}× hintaan. Mikään pakka ei kasva yli hinnan {{max}}",
     "recruitAtLevel2": "Rekrytoi tasolla 2",
     "recruitAtLevel2Note": "kerran kierrosta tapahtuva vaihto — uudet tulokkaat saapuvat tasoiltaan nousseina",
     "sellTitle": "Myydä",

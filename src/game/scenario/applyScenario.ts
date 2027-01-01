@@ -11,7 +11,7 @@ import type { TypeRegistry } from '../content/typeRegistry';
 import type { PlacementController } from '../placement';
 import type { SeatId } from '../seats';
 import type { TechTree } from '../tech';
-import type { Team, Unit, UnitType } from '../units';
+import { packSizeType, type Team, type Unit, type UnitType } from '../units';
 import type { ScenarioDef, ScenePlacement, SceneTeam, SceneUpgrades } from './scenarioDef';
 
 /** the only surface of the match a scenario touches */
@@ -78,8 +78,9 @@ export function applyScenario(host: ScenarioHost, def: ScenarioDef): AppliedScen
     for (const team of order) {
         for (const [index, placed] of scene.units.entries()) {
             if (placed.team !== team) continue;
-            const type = host.types.byId(placed.typeId);
-            if (!type) continue;
+            const base = host.types.byId(placed.typeId);
+            if (!base) continue;
+            const type = packSizeType(base, placed.packSize ?? 1);
             let unit: Unit | null;
             if (team === 'horde') {
                 const fp = placed.at.rotated

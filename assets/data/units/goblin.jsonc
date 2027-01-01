@@ -4,8 +4,16 @@
     "cost": 100,
     "unlockCost": 0,
     "footprint": { "cols": 5, "rows": 2 },
-    "formation": { "cols": 8, "rows": 3 }, // 24 — same headcount as dwarf, spread over the 5×2 pad
+    "formation": { "cols": 9, "rows": 3 },
+    "formationRows": [9, 8, 9], // 26, each row in the gaps of the one before
+    // bigger packs (Church): five rows in each other's gaps, closer together, no deeper than the plain one
+    "grownPacks": [
+        { "footprint": { "cols": 5, "rows": 2 }, "formationRows": [10, 11, 10, 11, 10] },
+        { "footprint": { "cols": 7, "rows": 2 }, "formationRows": [16, 15, 16, 15, 16] },
+        { "footprint": { "cols": 9, "rows": 2 }, "formationRows": [20, 21, 22, 21, 20] },
+    ],
     "meshScale": 1,
+    "sizeVariance": 0.07, // not all the same height: each ±7 %
     "walkAnimRate": 0.238, // walk playback at ground speed 1.0 — × the current speed (speed changes need no retune)
     "burn": { "takenMult": 1.05 },
     "targets": { "ground": true, "air": true },

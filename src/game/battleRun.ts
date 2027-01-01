@@ -15,7 +15,7 @@ import { BattleSim } from './sim';
 import type { SimConfig } from './simConfig';
 import type { ResolvedStats } from './tech';
 import { TerrainGrid } from './terrainGrid';
-import { mountSeatAt, Unit, type BattleTeam } from './units';
+import { mountSeatAt, packSizeOf, packSizeType, Unit, type BattleTeam } from './units';
 
 /** the battle steps it takes at a time (s) */
 const STEP = 0.25;
@@ -101,8 +101,10 @@ export function plainStats(type: Unit['type']): ResolvedStats {
 }
 
 function rebuild(t: ThinkUnit, types: TypeRegistry): Unit | null {
-    const type = types.byId(t.typeId);
-    if (!type) return null;
+    const base = types.byId(t.typeId);
+    if (!base) return null;
+    // (boards saved before there were pack sizes name none)
+    const type = packSizeType(base, t.packSize ?? 1);
     const u = new Unit(type, { ...t.cell }, t.team, new Vector3(...t.world), t.rotated);
     // (its own copies: the next battle starts from the same board)
     for (const [k, v] of Object.entries(t.fields)) (u as unknown as Record<string, unknown>)[k] = v && typeof v === 'object' ? structuredClone(v) : v;
@@ -205,7 +207,7 @@ export function fightBoard(board: Board, list: readonly ThinkUnit[], terrain: Te
         water: board.water,
         waterFrozen: board.waterFrozen,
         seatRank: (seat) => board.seatRanks[seat] ?? 0, // (the horde: 0, as in the match)
-        costOf: (type) => board.costs[type.id] ?? type.cost,
+        costOf: (type) => (board.costs[type.id] === undefined ? type.cost : board.costs[type.id]! * packSizeOf(type)),
         statsOf: (u) => stats.get(u.id) ?? bySeatType.get(`${u.seat}:${u.type.id}`) ?? plainStats(u.type),
         hasTech: (seat, typeId, techId) =>
             !!types.byId(typeId)?.innateTechs?.includes(techId) ||

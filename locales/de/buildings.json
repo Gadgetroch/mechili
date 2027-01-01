@@ -15,6 +15,10 @@
     "name": "Einheiten-Stufe 2",
     "description": "Für den Rest des Spiels kommen gekaufte Einheiten auf Stufe {{level}} und kosten {{pct}} mehr."
   },
+  "pack_size": {
+    "name": "Packgröße ×2",
+    "description": "Für den Rest des Spiels enthalten gekaufte Packs bis zu {{n}}× so viele Einheiten zum {{n}}-fachen Preis. Kein Pack wächst über einen Preis von {{max}} hinaus."
+  },
   "hp_boost": {
     "name": "HP-Boost",
     "description": "Permanenter HP-Bonus für die gesamte Armee. Erste Stufe +{{hpPct}}%; Stufen der Reihe nach kaufen (kostet {{costs}})."

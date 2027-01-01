@@ -379,7 +379,7 @@ import { testedSide, type TestBattleSummary } from '../ui/scenarioEditor';
 import { getUnitInstanceRenderer } from './unitInstances';
 import { simGeometryFingerprint, simGeometrySnapshot } from './simGeometry';
 import { nextEscortStep } from './escort';
-import { AIM_MODES, spawnLevel } from './units';
+import { AIM_MODES, boughtPackSize, packSizeOf, packSizeType, spawnLevel } from './units';
 
 /** scratch for hoofprint foot positions */
 const _domeAt = new Vector3();
@@ -1014,6 +1014,8 @@ export class Game {
     private readonly recruitLevel: number[]; // per seat
     /** per seat: the level bought units arrive at for the rest of the match (1 = none bought; the Church's unit level) */
     private readonly unitLevel: number[];
+    /** per seat: how many times as big its packs are bought for the rest of the match (1–4; the Church's pack size) */
+    private readonly packSize: number[];
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
     /** per-SEAT: how many Rally Route charges bought this match (see rallyRouteBuyMax) */
@@ -2236,6 +2238,7 @@ export class Game {
         );
         this.recruitLevel = this.seats.map(() => 1);
         this.unitLevel = this.seats.map(() => 1);
+        this.packSize = this.seats.map(() => 1);
         this.creditUsed = this.seats.map(() => false);
         this.creditDebt = this.seats.map(() => false);
         this.starterPicked = this.seats.map(() => false);
@@ -3014,6 +3017,8 @@ export class Game {
             boostSettings: settings.boosts,
             recruitLevel: this.recruitLevel,
             unitLevel: this.unitLevel,
+            packSize: this.packSize,
+            packSizeSettings: settings.packSize,
             sellState: this.sellState,
             rallyRouteBought: this.rallyRouteBought,
             forgeSpellOwned: this.forgeSpellOwned,
@@ -3141,6 +3146,8 @@ export class Game {
         this.hud.onTouchRotate = () => this.placement.rotateSelected();
         this.hud.onTouchPickUp = () => this.placement.pickUpSelected();
         this.hud.onUnlockPick = (typeId) => this.unlockUnit(typeId);
+        this.hud.buyLevelOf = () => this.recruitLevel[this.humanSeat]!;
+        this.hud.packTypeOf = (type) => this.boughtPack(type);
         this.hud.baseCostOf = (type) => this.economy.costOf(type);
         this.hud.unlockCostOf = (typeId) =>
             unlockCostFor(typeId, this.starterCardOfSeat(this.humanSeat), this.types);
@@ -3409,6 +3416,13 @@ export class Game {
             if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'armyBoosts') || unit.team !== 'player') return;
             if (this.tutorial?.blocksBuyBoost(boost)) return;
             this.dispatchPlayer({ kind: 'buyBoost', team: 'player', boost });
+        };
+        this.hud.onBuyPackSize = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'packSize') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyPackSize', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the bigger packs
+            }
         };
         this.hud.onBuyUnitLevel = () => {
             const unit = this.placement.selectedUnit;
@@ -4832,6 +4846,7 @@ export class Game {
                 this.boostState.attack[seat] = bought.attackBoost ?? 0;
                 this.boostState.hp[seat] = bought.hpBoost ?? 0;
                 this.unitLevel[seat] = bought.unitLevel ?? 1;
+                this.packSize[seat] = bought.packSize ?? 1;
                 this.recruitLevel[seat] = this.lastingUnitLevel(seat);
             },
             place: (seat, p) => this.placeFromScenario(seat, p),
@@ -4857,6 +4872,7 @@ export class Game {
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
             ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
+            ...(this.packSize[seat]! > 1 ? { packSize: this.packSize[seat]! } : {}),
         };
     }
 
@@ -5932,6 +5948,7 @@ export class Game {
         if (
             stamped.kind === 'buyBoost' ||
             stamped.kind === 'buyUnitLevel' ||
+            stamped.kind === 'buyPackSize' ||
             stamped.kind === 'buyRune' ||
             stamped.kind === 'applyItem' ||
             stamped.kind === 'removeItem' ||
@@ -11586,7 +11603,7 @@ export class Game {
     private levelablePacksOf(type: UnitType): Unit[] {
         return this.placement
             .allUnits()
-            .filter((u) => u.seat === this.humanSeat && u.type === type && this.canLevel(u))
+            .filter((u) => u.seat === this.humanSeat && u.type.id === type.id && this.canLevel(u))
             .sort((a, b) => a.id - b.id);
     }
 
@@ -11638,11 +11655,7 @@ export class Game {
             affordable: this.economy.balance(this.humanSeat) >= cost,
             all:
                 readyPacks.length >= 2
-                    ? {
-                          count: readyPacks.length,
-                          cost: cost * readyPacks.length,
-                          affordable: this.economy.balance(this.humanSeat) >= cost * readyPacks.length,
-                      }
+                    ? (this.levelSumOf(readyPacks) ?? undefined) // (packs of several sizes: each at its own price)
                     : undefined,
         };
     }
@@ -11737,13 +11750,19 @@ export class Game {
         return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
     }
 
+    /** the pack the player buys of a type: grown by the Church's pack size, as far as it goes for it */
+    private boughtPack(type: UnitType): UnitType {
+        return packSizeType(type, boughtPackSize(type, this.packSize[this.humanSeat]!, this.settings.packSize.maxPackCost));
+    }
+
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
+        const pack = this.boughtPack(type);
         const extra = this.recruitLevel[this.humanSeat]! - 1;
         return (
-            this.economy.costOf(type) +
-            extra * levelCost(type, this.settings.leveling)
+            this.economy.costOf(pack) +
+            extra * levelCost(pack, this.settings.leveling)
         );
     }
 
@@ -11834,7 +11853,8 @@ export class Game {
         // Drop the pack under a visible screen point (not the orbit target —
         // that sits behind the compact shop sheet on phone/small desktop).
         const aim = this.buyAimWorld();
-        const anchor = this.placement.findBuySpotNear(type, aim.x, aim.z);
+        const pack = this.boughtPack(type);
+        const anchor = this.placement.findBuySpotNear(pack, aim.x, aim.z);
         if (!anchor) return false;
         const ok = this.dispatchPlayer({
             kind: 'buy',
@@ -11842,6 +11862,7 @@ export class Game {
             typeId: type.id,
             anchor,
             rotated: false,
+            ...(packSizeOf(pack) > 1 ? { packSize: packSizeOf(pack) } : {}),
         });
         // buy already syncs the guide via dispatchPlayer
         return ok;
@@ -15527,6 +15548,7 @@ export class Game {
                 boostAttack: s.boostAttack[seat] ?? 0,
                 boostHp: s.boostHp[seat] ?? 0,
                 unitLevel: s.unitLevel[seat] ?? 1,
+                packSize: s.packSize[seat] ?? 1,
                 sellOwned: s.sellOwned[seat] ?? false,
                 rallyBought: s.rallyBought[seat] ?? 0,
                 movePackOwned: s.movePackOwned[seat] ?? false,
@@ -15541,6 +15563,7 @@ export class Game {
             boostAttack: this.boostState.attack[seat]!,
             boostHp: this.boostState.hp[seat]!,
             unitLevel: this.lastingUnitLevel(seat),
+            packSize: this.packSize[seat]!,
             sellOwned: this.sellState.owned[seat]!,
             rallyBought: this.rallyRouteBought[seat]!,
             movePackOwned: this.movePackOwned[seat]!,
@@ -15557,6 +15580,7 @@ export class Game {
             boostAttack: this.boostState.attack.slice(),
             boostHp: this.boostState.hp.slice(),
             unitLevel: this.seats.map((_, seat) => this.lastingUnitLevel(seat)),
+            packSize: this.packSize.slice(),
             sellOwned: this.sellState.owned.slice(),
             rallyBought: this.rallyRouteBought.slice(),
             movePackOwned: this.movePackOwned.slice(),

@@ -126,6 +126,8 @@
     "levelCostNote": "Seviye atlama bir satın almadır, asla otomatik değildir.",
     "unitLevel": "Birlik seviyesi {{level}}",
     "unitLevelNote": "Maçın geri kalanında satın aldığın birlikler {{level}}. seviyede gelir; fiyat artışı: {{pct}}",
+    "packSize": "Paket boyutu ×{{n}}",
+    "packSizeNote": "Maçın geri kalanında satın aldığın paketlerde {{n}}× fiyata en fazla {{n}}× birlik olur. Hiçbir paket {{max}} fiyatını aşmaz",
     "recruitAtLevel2": "2. seviyeden personel alımı yapın.",
     "recruitAtLevel2Note": "Tur başına bir kez değiştirme — yeni askerler önceden seviyelendirilmiş olarak gelir",
     "sellTitle": "Satmak",

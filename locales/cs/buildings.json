@@ -15,6 +15,10 @@
     "name": "Jednotky úrovně 2",
     "description": "Po zbytek zápasu přicházejí koupené jednotky na úrovni {{level}} a stojí o {{pct}} více."
   },
+  "pack_size": {
+    "name": "Velikost balíčku ×2",
+    "description": "Po zbytek zápasu mají koupené balíčky až {{n}}× tolik jednotek za {{n}}× cenu. Žádný balíček nepřekročí cenu {{max}}."
+  },
   "hp_boost": {
     "name": "Zvýšení HP",
     "description": "Trvalé zvýšení HP celé armády. První úroveň +{{hpPct}}%; kupujte úrovně v pořadí (cena {{costs}})."

@@ -80,6 +80,8 @@
   "plusDeployDesc": "Köp endast en extra enhet denna omgång.",
   "unitLevel": "Enheter på nivå {{level}}",
   "unitLevelDesc": "Resten av matchen anländer köpta enheter på nivå {{level}} och kostar {{pct}} mer.",
+  "packSize": "Packstorlek ×{{n}}",
+  "packSizeDesc": "Resten av matchen har köpta pack upp till {{n}}× så många enheter för {{n}}× priset. Inget pack växer över ett pris på {{max}}.",
   "recruitL2": "Rekrytera på nivå 2",
   "recruitL2Desc": "Enheter du köper den här rundan anländer till nivå 2.",
   "rangeBoost": "Räckviddsökning",
