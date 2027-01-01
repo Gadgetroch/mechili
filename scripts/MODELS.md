@@ -18,8 +18,13 @@ with `"instancedSkin": true` and an `animation` block in `assets/data/models/<id
    See the example at the top of `glb-prep-clips.mjs`.
 5. **Compress**: `python3 scripts/glb-textures-webp.py --quality 80 out.glb`, then Draco
    with the settings in `compress-glb-draco.sh`.
-6. **Config**: `yawDeg` from the rig's facing (the game wants −Z forward; Tripo
+6. **Lighter triangles for far away**: `node scripts/glb-far-triangles.mjs` rewrites the shared
+   `far-triangles.bin` (the .glb stays as it is). Skipped, the unit is drawn in full at any distance.
+7. **Config**: `yawDeg` from the rig's facing (the game wants −Z forward; Tripo
    models face +X by default), `death.fallLocal` from where the clip lays the body.
+8. **Measure**: `npm run models:measure` — the sim fights with the numbers in
+   `assets/data/modelGeometry.json` (height, width, muzzle, standing spots), not with the model.
+   After every change to a model or its config; `npm run check:content` fails when it is missing.
 
 A rig nobody can animate by hand can be keyframed by script —
 `glb-animate-crow.mjs` is how the crow rider's clips were made. A static model with no

@@ -141,6 +141,12 @@
   "play": "Bermain",
   "inviteFriend": "+ Undang Teman",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur menjaga keseimbangan: ia menyerang siapa pun yang unggul",
+    "medium": "Pohon ek masih kurang, dan Komtur menghitungnya",
+    "high": "Komtur murka, kalian berdua dalam masalah",
+    "ultra": "Komtur ingin kalian semua mati"
+  },
   "advancedSettingsClosed": "Pengaturan lanjutan ▸",
   "advancedSettingsOpen": "Pengaturan lanjutan ▾",
   "imReady": "Aku siap",
@@ -151,7 +157,6 @@
   "cancel": "Membatalkan",
   "ok": "OKE",
   "roomMode": "Mode",
-  "preset": "Prasetel",
   "presets": {
     "standard": "Standar",
     "classic": "Klasik",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "tembok perbukitan bercelah di tengah, sisanya datar",
   "money": "Persediaan",
   "startMoney": "Persediaan awal",
+  "packSize": "Ukuran pack",
   "buysPerRound": "Pembelian per ronde",
   "walls": "Tembok",
   "postedUnits": "Unit pos",

@@ -3,7 +3,7 @@
  * piece takes ONE step of an action, the pieces that can't take it are left
  * out — level up (packs with the XP banked, walls / gates / towers below their
  * top level), make gate (plain walls without archers), archers (one each on a
- * walkway or a carrier with a free post), what stands in for archers (the wall
+ * walkway, a tower or a carrier with a free post), what stands in for archers (the wall
  * ballista, on each with room for it), walkway (walls without one).
  *
  * Only the plan lives here: the actions themselves are the ordinary single
@@ -87,25 +87,32 @@ export function groupSteps(units: readonly Unit[], ctx: GroupContext): GroupStep
             if (ctx.packReady(u)) level.push({ action: { kind: 'buyLevel', team: 'player', unitId: u.id }, cost: ctx.levelCost(u) });
             continue;
         }
-        // base buildings and walls level for supply; the other extras (Ward Stone, Fire Bolt) don't level
-        if (u.type.extra && !u.type.wall) continue;
+        // base buildings and walls level for supply; so does the tower; the other extras (Ward Stone, Fire Bolt) don't level
+        if (u.type.extra && !u.type.wall && !u.type.garrison) continue;
         const up = buildingUpgradeFor(u, ctx.seat, ctx.towers);
         if (up && !up.maxed) level.push({ action: { kind: 'upgradeTower', team: 'player', unitId: u.id }, cost: up.cost });
     }
     add('level', level);
 
     const walls = own.filter((u) => !!u.type.wall);
-    // what posts can be bought onto: walls with a walkway, carriers (the oliphant's basket);
+    // what posts can be bought onto: walls with a walkway, carriers (the oliphant's basket),
+    // towers (a garrison of their owner's alone; the shared Stronghold is manned from its own panel);
     // how many posts each has
     const room = (u: Unit): number =>
-        u.type.mount ? u.type.mount.seats.length : u.type.wall?.posts && u.wallWalk ? u.type.wall.posts.count : 0;
+        u.type.garrison?.ownerOnly ? Math.min(u.type.garrison.slots.length, u.type.garrison.perSeat) : u.type.mount ? u.type.mount.seats.length : u.type.wall?.posts && u.wallWalk ? u.type.wall.posts.count : 0;
     const hosts = own.filter((u) => room(u) > 0);
+    const buyPost = (h: Unit, postTypeId?: string): Action => ({
+        kind: h.type.garrison ? 'buyStrongholdArcher' : 'buyWallPost',
+        team: 'player',
+        unitId: h.id,
+        ...(postTypeId ? { postTypeId } : {}),
+    });
     // no 'walkway' step any more: every wall comes with its walkway (autoWalk), a gate never has one
     add(
         'archers',
         hosts
             .filter((h) => ctx.postedLoad(h) + 1 <= room(h))
-            .map((h) => ({ action: { kind: 'buyWallPost', team: 'player', unitId: h.id } as Action, cost: ctx.postCost(h.type), buys: ctx.postTakesBuy ? 1 : 0 })),
+            .map((h) => ({ action: buyPost(h), cost: ctx.postCost(h.type), buys: ctx.postTakesBuy ? 1 : 0 })),
     );
     // one of what may stand in for archers (the wall ballista) onto each host with room for it
     const alts = new Map<string, UnitType>();
@@ -117,7 +124,7 @@ export function groupSteps(units: readonly Unit[], ctx: GroupContext): GroupStep
             hosts
                 .filter((h) => ctx.postAlternatives(h.type).includes(t) && ctx.postedLoad(h) + size <= room(h))
                 .map((h) => ({
-                    action: { kind: 'buyWallPost', team: 'player', unitId: h.id, postTypeId: t.id } as Action,
+                    action: buyPost(h, t.id),
                     cost: ctx.postCost(h.type, t.id),
                     buys: ctx.postTakesBuy ? 1 : 0,
                 })),

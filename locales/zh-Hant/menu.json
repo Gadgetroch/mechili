@@ -141,6 +141,12 @@
   "play": "開始",
   "inviteFriend": "+ 邀請好友",
   "horde": "騎士團長",
+  "komturMood": {
+    "low": "騎士團長維持平衡：誰領先就攻打誰",
+    "medium": "橡樹不夠數，騎士團長正在清點",
+    "high": "騎士團長暴怒，你們倆都有麻煩了",
+    "ultra": "騎士團長要你們全都死"
+  },
   "advancedSettingsClosed": "進階設定 ▸",
   "advancedSettingsOpen": "進階設定 ▾",
   "imReady": "我準備好了",
@@ -151,7 +157,6 @@
   "cancel": "取消",
   "ok": "確定",
   "roomMode": "模式",
-  "preset": "預設",
   "presets": {
     "standard": "標準",
     "classic": "經典",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "中央一道帶缺口的丘陵牆，其餘平坦",
   "money": "補給",
   "startMoney": "初始補給",
+  "packSize": "部隊規模",
   "buysPerRound": "每回合購買次數",
   "walls": "城牆",
   "postedUnits": "駐守單位",

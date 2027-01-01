@@ -20,7 +20,7 @@ import { loadoutShowsAll } from './loadouts';
 import type { MatchRules } from './matchRules';
 import type { PlacementController } from './placement';
 import { type SeatDef, type SeatId, seatIdsOf } from './seats';
-import { isSiege, postPrice, postedUnitsRules, rallyRouteBuyMax, type Economy, type GameSettings } from './settings';
+import { isSiege, postPrice, postedUnitsRules, rallyRouteBuyMax, rallyRouteCost, type Economy, type GameSettings } from './settings';
 import { actorSeat, actorTeam, chargeMult, type Actor, type BattleSim } from './sim';
 import { TechTree, effectiveTargets, type ResolvedStats } from './tech';
 import { type Loadout, allowedTechIds, techSlotLimit, techsForUnit } from './techCatalog';
@@ -36,6 +36,8 @@ export interface BuildingIntelSnapshot {
     creditUsed: boolean[];
     boostAttack: number[];
     boostHp: number[];
+    unitLevel: number[];
+    packSize: number[];
     sellOwned: boolean[];
     rallyBought: number[];
     movePackOwned: boolean[];
@@ -60,6 +62,10 @@ export interface BuildingIntelSeat {
     creditUsed: boolean;
     boostAttack: number;
     boostHp: number;
+    /** the level its buys arrive at for the rest of the match (the commander's included) */
+    unitLevel: number;
+    /** its pack size (1–4) */
+    packSize: number;
     sellOwned: boolean;
     rallyBought: number;
     movePackOwned: boolean;
@@ -492,10 +498,10 @@ export class SelectionInfoBuilder {
         u: Unit,
     ): Pick<
         SelectionInfo,
-        'boosts' | 'sellAbility' | 'rallyRouteAbility' | 'movePackAbility' | 'forgeSpells'
+        'boosts' | 'unitLevel' | 'packSize' | 'sellAbility' | 'rallyRouteAbility' | 'movePackAbility' | 'forgeSpells'
     > {
         const has = (a: BuildingAbilityId) => hasAbility(u.type, a);
-        if (!(['armyBoosts', 'selling', 'rallyRoute', 'movePack', 'vanguardSpells'] as const).some(has)) return {};
+        if (!(['armyBoosts', 'unitLevel', 'packSize', 'selling', 'rallyRoute', 'movePack', 'vanguardSpells'] as const).some(has)) return {};
         const seat = this.panelSeatOf(u);
         const canBuy = seat === this.host.humanSeat && this.host.playerCanAct;
         const bal = this.host.economy.balance(seat);
@@ -532,20 +538,39 @@ export class SelectionInfoBuilder {
         if (this.host.tutorial?.allowedGarrisonOffers()) {
             return {};
         }
+        const { unitLevelCosts, levelCostFactor } = this.host.settings.leveling;
+        const levelCost = unitLevelCosts[intel.unitLevel - 1];
+        const level = levelCost === undefined ? intel.unitLevel : intel.unitLevel + 1;
+        const { costs: sizeCosts, maxPackCost } = this.host.settings.packSize;
+        const sizeCost = sizeCosts[intel.packSize - 1];
         const all = {
+            packSize: {
+                size: sizeCost === undefined ? intel.packSize : intel.packSize + 1,
+                max: maxPackCost,
+                cost: sizeCost ?? 0,
+                affordable: canBuy && sizeCost !== undefined && bal >= sizeCost,
+                maxed: sizeCost === undefined,
+            },
+            unitLevel: {
+                level,
+                pct: Math.round(levelCostFactor * (level - 1) * 100),
+                cost: levelCost ?? 0,
+                affordable: canBuy && levelCost !== undefined && bal >= levelCost,
+                maxed: levelCost === undefined,
+            },
             sellAbility: {
                 cost: this.host.settings.sell.abilityCost,
                 owned: intel.sellOwned,
                 affordable: canBuy && bal >= this.host.settings.sell.abilityCost,
             },
             rallyRouteAbility: {
-                cost: this.host.settings.rallyRoute.abilityCost,
+                cost: rallyRouteCost(this.host.settings.rallyRoute, intel.rallyBought),
                 owned: intel.rallyBought,
                 max: rallyRouteBuyMax(
                     isSiege(this.host.settings) ? this.host.yearAttackerTeam() : null,
                     u.team === 'horde' ? 'player' : u.team,
                 ),
-                affordable: canBuy && bal >= this.host.settings.rallyRoute.abilityCost,
+                affordable: canBuy && bal >= rallyRouteCost(this.host.settings.rallyRoute, intel.rallyBought),
             },
             movePackAbility: {
                 cost: this.host.settings.movePack.abilityCost,
@@ -578,6 +603,8 @@ export class SelectionInfoBuilder {
             : undefined;
         return {
             boosts: has('armyBoosts') ? boosts : undefined,
+            unitLevel: has('unitLevel') ? all.unitLevel : undefined,
+            packSize: has('packSize') ? all.packSize : undefined,
             sellAbility: has('selling') ? all.sellAbility : undefined,
             rallyRouteAbility: has('rallyRoute') ? all.rallyRouteAbility : undefined,
             movePackAbility: has('movePack') ? all.movePackAbility : undefined,
@@ -857,7 +884,7 @@ export class SelectionInfoBuilder {
 
 /**
  * The details pane's "Hits" line, after the layers: what the unit is especially strong
- * against, joined (only buildings and walls so far — ResolvedStats.buildingDamageMult, talents included).
+ * against, joined (only walls and towers so far — ResolvedStats.buildingDamageMult, talents included).
  */
 function strengthsLabel(walls: number): string {
     const parts: string[] = [];

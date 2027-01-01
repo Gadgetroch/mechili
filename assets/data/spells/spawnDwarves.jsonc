@@ -8,7 +8,7 @@
     "radius": 16, // 4 cells
     "respectsSafeZone": true,
     "strongholdCost": 100,
-    // count = PACKS (a dwarf pack is 24 fighters — 2 packs ≈ 48 dwarves)
+    // count = PACKS (a dwarf pack is 20 fighters — 2 packs = 40 dwarves)
     "spell": {
         "delaySeconds": 2,
         "spawn": { "typeId": "dwarf", "count": 2 },

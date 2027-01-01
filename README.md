@@ -55,7 +55,7 @@ Default values from `src/game/settings.ts` (`DEFAULT_SETTINGS` / `DEFAULT_HORDE`
 
 **Sell** — one-time 100-supply Research Center purchase; once owned, sell up to 1 deployed pack per round for a 100% base-cost refund.
 
-**Rally Route** — one-time 100-supply Research Center purchase granting one rally-route spell charge (route new deploys to a rally point automatically).
+**Rally Route** — Stronghold purchase granting one rally-route spell charge, up to 3 times a match (100, 200, then 300 supply) (route new deploys to a rally point automatically).
 
 **Boosts** — Research Center army-wide stat tiers, one bought after the other: Tier 1 100 supply → +10% damage/+15% hp; Tier 2 300 supply → +20% damage/+30% hp (totals, not stacked on top of the previous tier).
 
@@ -86,6 +86,18 @@ npm run build:mac    # depot-ready build (mac | win | linux)
 
 Dev URL params: `?hp=100&build=20` overrides starting HP / build timer.  
 Localhost matchmaking defaults to [play.melodan.com](https://play.melodan.com); use `?branch=<name>` for a branch preview backend.
+
+### Hosting your own copy
+
+Upload `dist/`. Built files carry a hash of their content in their name, so browsers may keep them:
+on Apache the build brings the rule along (`assets/.htaccess`, needs `mod_headers` and `AllowOverride`).
+nginx ignores that file; add this to the site:
+
+```nginx
+location ~ "^/assets/.+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$" {
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+```
 
 ### Branches & deployment
 

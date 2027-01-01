@@ -126,6 +126,12 @@ export interface TacticDef {
         /** one strike: damage to everything in the circle not under a ward */
         strike?: {
             damage: number;
+            /**
+             * × the damage against walls, gates and bought towers (hammer). Without it a
+             * strike hits walls and gates at its plain damage and spares the towers; base
+             * buildings take nothing either way.
+             */
+            buildingDamageMult?: number;
             radius: number;
             /**
              * Rectangular footprint instead of the circle, oriented by the
@@ -464,6 +470,14 @@ export function formatTacticStats(tactic: TacticDef): string[] {
 export const RALLY_ROUTE_REACH = CELL * 0.5;
 /** if a mech cannot get closer for this long, treat the route as complete */
 export const RALLY_ROUTE_STUCK_SEC = 3;
+
+/** a body of this radius at (x, z) marches with a route starting at (startX, startZ): its circle touches the start's — the sim and the deployment's highlight ask the same */
+export function rallyStartTakes(x: number, z: number, radius: number, startX: number, startZ: number): boolean {
+    const dx = x - startX;
+    const dz = z - startZ;
+    const reach = RALLY_ROUTE_RADIUS + radius;
+    return dx * dx + dz * dz <= reach * reach;
+}
 
 export interface RallyRoute {
     id: number;

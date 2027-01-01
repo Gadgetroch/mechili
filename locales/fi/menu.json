@@ -141,6 +141,12 @@
   "play": "Pelata",
   "inviteFriend": "+ Kutsu ystävä",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur pitää tasapainon: hän käy johtajan kimppuun",
+    "medium": "Tammia puuttuu, ja Komtur laskee niitä",
+    "high": "Komtur on raivoissaan, olette molemmat pulassa",
+    "ultra": "Komtur haluaa teidät kaikki hengiltä"
+  },
   "advancedSettingsClosed": "Lisäasetukset ▸",
   "advancedSettingsOpen": "Lisäasetukset ▾",
   "imReady": "Olen valmis",
@@ -151,7 +157,6 @@
   "cancel": "Peruuttaa",
   "ok": "OK",
   "roomMode": "Tila",
-  "preset": "Esiasetus",
   "presets": {
     "standard": "Tavallinen",
     "classic": "Klassinen",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "mäkinen valli keskellä aukkoineen, muuten tasaista",
   "money": "Tarvikkeet",
   "startMoney": "Aloitustarvikkeet",
+  "packSize": "Pakan koko",
   "buysPerRound": "Ostoja per kierros",
   "walls": "Muurit",
   "postedUnits": "Vartioyksiköt",

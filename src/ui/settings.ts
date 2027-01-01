@@ -15,6 +15,7 @@ import {
     updatePrefs,
     VOICE_LANGUAGES,
     type GraphicsPreset,
+    type PackPickup,
     type Prefs,
     type VoiceLanguage,
 } from '../game/prefs';
@@ -32,6 +33,10 @@ import { applyLanguageFont } from '../theme';
 import { removeWithDialogFade, withDialogFade } from './dialogFade';
 import { audio, LOGO_LINE_COUNT } from '../game/audio';
 import { escapeHtml as esc } from './escapeHtml';
+
+/** the two Move a pack choices (Settings → Input): the game's, the editor's */
+const PICKUP_PREFS = ['packPickup', 'packPickupEditor'] as const;
+type PickupPref = (typeof PICKUP_PREFS)[number];
 
 const STEAM_URL = 'https://steam.melodan.com';
 
@@ -73,6 +78,8 @@ export function openSettings(parent: HTMLElement): void {
         input: 'settings:input',
     };
 
+    const GRAPHICS_GROUPS = ['picture', 'world', 'battle', 'interface'] as const;
+
     const paintChrome = (): void => {
         overlay.querySelector('.s-title')!.textContent = t('settings:title');
         for (const button of overlay.querySelectorAll<HTMLButtonElement>('.s-tab[data-tab]')) {
@@ -92,7 +99,12 @@ export function openSettings(parent: HTMLElement): void {
             opt.textContent = t(`settings:smoothing.${opt.value}`);
         }
         overlay.querySelector('[data-act="controls-help"]')!.textContent = t('settings:controlsHelp');
-        overlay.querySelector('.s-pickup-label')!.textContent = t('settings:packPickup', { defaultValue: 'Move a pack' });
+        for (const label of overlay.querySelectorAll<HTMLElement>('.s-pickup-label')) {
+            label.textContent =
+                label.dataset.pref === 'packPickupEditor'
+                    ? t('settings:packPickupEditor', { defaultValue: 'Move a pack (Editor)' })
+                    : t('settings:packPickup', { defaultValue: 'Move a pack' });
+        }
         for (const opt of overlay.querySelectorAll<HTMLOptionElement>('.s-pickup option')) {
             opt.textContent = t(`settings:packPickupMode.${opt.value}`, {
                 defaultValue:
@@ -141,7 +153,12 @@ export function openSettings(parent: HTMLElement): void {
                 id === 'custom' ? t('settings:gfx.presetCustom') : t(`settings:gfx.preset${id.charAt(0).toUpperCase()}${id.slice(1)}`);
         }
         overlay.querySelector('.s-preset-label')!.textContent = t('settings:gfx.presetLabel');
-        overlay.querySelector('.s-advanced > summary')!.textContent = t('settings:gfx.advanced');
+        overlay.querySelector('.s-group-tabs')!.setAttribute('aria-label', t('settings:gfx.advanced'));
+        for (const id of GRAPHICS_GROUPS) {
+            const name = t(`settings:gfx.group.${id}`);
+            overlay.querySelector(`.s-tab[data-group="${id}"]`)!.textContent = name;
+            overlay.querySelector(`.s-group[data-group="${id}"] > .s-section-head`)!.textContent = name;
+        }
         const setLabel = (sel: string, key: string) => {
             const el = overlay.querySelector<HTMLElement>(sel);
             if (el) el.textContent = t(key);
@@ -280,6 +297,8 @@ export function openSettings(parent: HTMLElement): void {
         `<label class="s-row"><input type="checkbox" class="s-voices" /> <span class="s-voices-text"></span></label>` +
         `<label class="s-row"><input type="checkbox" class="s-mute-bg" /> <span class="s-mute-bg-text"></span></label>` +
         `<label class="s-row"><span class="s-voice-lang-label"></span> <select class="s-voice-lang">${voiceLangOptions}</select></label>` +
+        `</section>` +
+        `<section class="s-section">` +
         `<label class="s-row s-audio-slider"><span class="s-master-vol-label"></span> <input type="range" class="s-master-vol" min="0" max="100" step="1" /></label>` +
         `<label class="s-row s-audio-slider"><span class="s-sfx-vol-label"></span> <input type="range" class="s-sfx-vol" min="0" max="100" step="1" /></label>` +
         `<label class="s-row s-audio-slider"><span class="s-music-vol-label"></span> <input type="range" class="s-music-vol" min="0" max="100" step="1" /></label>` +
@@ -288,32 +307,58 @@ export function openSettings(parent: HTMLElement): void {
         `</div>` +
         `<div class="s-panel" data-panel="input" role="tabpanel" hidden>` +
         `<section class="s-section">` +
-        `<label class="s-row"><span class="s-pickup-label"></span> <select class="s-pickup">` +
-        PACK_PICKUPS.map((id) => `<option value="${id}"></option>`).join('') +
-        `</select></label>` +
+        PICKUP_PREFS.map(
+            (pref) =>
+                `<label class="s-row"><span class="s-pickup-label" data-pref="${pref}"></span> <select class="s-pickup" data-pref="${pref}">` +
+                PACK_PICKUPS.map((id) => `<option value="${id}"></option>`).join('') +
+                `</select></label>`,
+        ).join('') +
         `</section>` +
         `</div>` +
         `<div class="s-panel" data-panel="graphics" role="tabpanel" hidden>` +
-        `<section class="s-section">` +
+        // the resolution stands apart from the presets, above them: how many pixels a machine manages
+        // depends on its screen and window, not on how pretty the picture is
+        `<label class="s-row s-resolution"><span class="s-dpr-label"></span> <select class="s-dpr">` +
+        MAX_RESOLUTIONS.map((step) => `<option value="${step}"></option>`).join('') +
+        `</select></label>` +
+        // one frame round the preset and everything it sets
+        `<div class="s-preset-box">` +
+        `<label class="s-row s-preset"><span class="s-preset-label"></span><span class="s-busy" role="status"></span> <select class="s-preset-select">` +
+        GRAPHICS_PRESET_IDS.map((id) => `<option value="${id}"></option>`).join('') +
+        // not a choice: it only reports that the options below match no preset
+        `<option value="custom" disabled></option>` +
+        `</select></label>` +
+        // a large window shows every group at once; a small one shows the group picked here
+        `<div class="s-tabs s-group-tabs" role="tablist">` +
+        GRAPHICS_GROUPS.map(
+            (id, i) =>
+                `<button type="button" class="s-tab${i ? '' : ' active'}" role="tab" data-group="${id}" aria-selected="${!i}"></button>`,
+        ).join('') +
+        `</div>` +
+        `<section class="s-section s-group active" data-group="picture">` +
+        `<div class="s-section-head"></div>` +
+        `<label class="s-row"><input type="checkbox" class="s-aa" /> <span class="s-aa-text"></span> <span class="s-hint s-aa-hint"></span></label>` +
+        `<label class="s-row"><span class="s-bloom-label"></span> <select class="s-bloom">` +
+        `<option value="ultra"></option>` +
+        `<option value="high"></option>` +
+        `<option value="off"></option>` +
+        `</select> <span class="s-hint s-bloom-hint"></span></label>` +
         // Desktop only: browsers refuse fullscreen without a user gesture, and
         // the window mode is remembered by the app (window-state.json), not prefs.
         (isElectron()
             ? `<label class="s-row"><input type="checkbox" class="s-fullscreen" /> <span class="s-fullscreen-text"></span> <span class="s-hint s-fullscreen-hint"></span></label>`
             : '') +
-        // the resolution stands apart from the presets: how many pixels a machine manages
-        // depends on its screen and window, not on how pretty the picture is
-        `<label class="s-row"><span class="s-dpr-label"></span> <select class="s-dpr">` +
-        MAX_RESOLUTIONS.map((step) => `<option value="${step}"></option>`).join('') +
-        `</select></label>` +
-        `<label class="s-row"><span class="s-preset-label"></span> <select class="s-preset-select">` +
-        GRAPHICS_PRESET_IDS.map((id) => `<option value="${id}"></option>`).join('') +
-        // not a choice: it only reports that the options below match no preset
-        `<option value="custom" disabled></option>` +
-        `</select></label>` +
-        // Collapsed by default — the presets are the intended control. Opens by
-        // itself once values diverge, so a custom setup is never hidden.
-        `<details class="s-advanced">` +
-        `<summary></summary>` +
+        // Desktop only, and not part of the presets. A Chromium launch switch: the
+        // app reads launch.json at start, so it applies after a restart. On unless
+        // launch.json says vsync:false. Browsers always sync to the monitor.
+        // Not on macOS: the switches crash the GPU process there (blank white
+        // window), so the runtime ignores the option and the row would do nothing.
+        (isElectron() && !/Mac/i.test(navigator.platform)
+            ? `<label class="s-row"><input type="checkbox" class="s-vsync" /> <span class="s-vsync-text"></span> <span class="s-hint s-vsync-hint"></span></label>`
+            : '') +
+        `</section>` +
+        `<section class="s-section s-group" data-group="world">` +
+        `<div class="s-section-head"></div>` +
         `<label class="s-row"><span class="s-scenery-label"></span> <select class="s-scenery">` +
         `<option value="ultra"></option>` +
         `<option value="high"></option>` +
@@ -321,12 +366,21 @@ export function openSettings(parent: HTMLElement): void {
         `<option value="low"></option>` +
         `<option value="off"></option>` +
         `</select> <span class="s-hint s-scenery-hint"></span></label>` +
-        `<label class="s-row"><span class="s-ground-label"></span> <select class="s-ground">` +
+        `<label class="s-row"><span class="s-shadows-label"></span> <select class="s-shadows">` +
+        `<option value="ultra"></option>` +
         `<option value="high"></option>` +
         `<option value="medium"></option>` +
         `<option value="low"></option>` +
         `<option value="off"></option>` +
-        `</select> <span class="s-hint s-ground-hint"></span></label>` +
+        `</select> <span class="s-hint s-shadows-hint"></span></label>` +
+        `<label class="s-row"><span class="s-ao-label"></span> <select class="s-ao">` +
+        `<option value="ultra"></option>` +
+        `<option value="high"></option>` +
+        `<option value="off"></option>` +
+        `</select> <span class="s-hint s-ao-hint"></span></label>` +
+        `</section>` +
+        `<section class="s-section s-group" data-group="battle">` +
+        `<div class="s-section-head"></div>` +
         `<label class="s-row"><span class="s-fire-label"></span> <select class="s-fire">` +
         `<option value="ultra"></option>` +
         `<option value="high"></option>` +
@@ -341,6 +395,20 @@ export function openSettings(parent: HTMLElement): void {
         `<option value="low"></option>` +
         `<option value="off"></option>` +
         `</select> <span class="s-hint s-blood-hint"></span></label>` +
+        `<label class="s-row"><span class="s-ground-label"></span> <select class="s-ground">` +
+        `<option value="high"></option>` +
+        `<option value="medium"></option>` +
+        `<option value="low"></option>` +
+        `<option value="off"></option>` +
+        `</select> <span class="s-hint s-ground-hint"></span></label>` +
+        `</section>` +
+        `<section class="s-section s-group" data-group="interface">` +
+        `<div class="s-section-head"></div>` +
+        `<label class="s-row"><span class="s-uifx-label"></span> <select class="s-uifx">` +
+        `<option value="high"></option>` +
+        `<option value="low"></option>` +
+        `<option value="off"></option>` +
+        `</select> <span class="s-hint s-uifx-hint"></span></label>` +
         // Electron only: a browser has no page zoom we may drive, and the OS
         // already applies display scaling there.
         (isElectron()
@@ -354,39 +422,8 @@ export function openSettings(parent: HTMLElement): void {
               `<option value="2">200%</option>` +
               `</select> <span class="s-hint s-uiscale-hint"></span></label>`
             : '') +
-        `<label class="s-row"><span class="s-shadows-label"></span> <select class="s-shadows">` +
-        `<option value="ultra"></option>` +
-        `<option value="high"></option>` +
-        `<option value="medium"></option>` +
-        `<option value="low"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-shadows-hint"></span></label>` +
-        `<label class="s-row"><input type="checkbox" class="s-aa" /> <span class="s-aa-text"></span> <span class="s-hint s-aa-hint"></span></label>` +
-        `<label class="s-row"><span class="s-bloom-label"></span> <select class="s-bloom">` +
-        `<option value="ultra"></option>` +
-        `<option value="high"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-bloom-hint"></span></label>` +
-        `<label class="s-row"><span class="s-ao-label"></span> <select class="s-ao">` +
-        `<option value="ultra"></option>` +
-        `<option value="high"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-ao-hint"></span></label>` +
-        `<label class="s-row"><span class="s-uifx-label"></span> <select class="s-uifx">` +
-        `<option value="high"></option>` +
-        `<option value="low"></option>` +
-        `<option value="off"></option>` +
-        `</select> <span class="s-hint s-uifx-hint"></span></label>` +
-        // Desktop only, and not part of the presets. A Chromium launch switch: the
-        // app reads launch.json at start, so it applies after a restart. On unless
-        // launch.json says vsync:false. Browsers always sync to the monitor.
-        // Not on macOS: the switches crash the GPU process there (blank white
-        // window), so the runtime ignores the option and the row would do nothing.
-        (isElectron() && !/Mac/i.test(navigator.platform)
-            ? `<label class="s-row"><input type="checkbox" class="s-vsync" /> <span class="s-vsync-text"></span> <span class="s-hint s-vsync-hint"></span></label>`
-            : '') +
-        `</details>` +
         `</section>` +
+        `</div>` +
         `</div>` +
         `</div>` +
         `<div class="actions">` +
@@ -413,6 +450,15 @@ export function openSettings(parent: HTMLElement): void {
             if (tab) showTab(tab);
         });
     }
+    for (const button of overlay.querySelectorAll<HTMLButtonElement>('.s-tab[data-group]')) {
+        button.addEventListener('click', () => {
+            for (const el of overlay.querySelectorAll<HTMLElement>('[data-group]')) {
+                const on = el.dataset.group === button.dataset.group;
+                el.classList.toggle('active', on);
+                if (el.classList.contains('s-tab')) el.setAttribute('aria-selected', on ? 'true' : 'false');
+            }
+        });
+    }
 
     const fullscreen = overlay.querySelector<HTMLInputElement>('.s-fullscreen');
     const vsync = overlay.querySelector<HTMLInputElement>('.s-vsync');
@@ -432,7 +478,7 @@ export function openSettings(parent: HTMLElement): void {
     const langSel = overlay.querySelector<HTMLSelectElement>('.s-lang')!;
     const shakeSel = overlay.querySelector<HTMLSelectElement>('.s-shake')!;
     const smoothSel = overlay.querySelector<HTMLSelectElement>('.s-smooth')!;
-    const pickupSel = overlay.querySelector<HTMLSelectElement>('.s-pickup')!;
+    const pickupSels = [...overlay.querySelectorAll<HTMLSelectElement>('.s-pickup')];
     const scenery = overlay.querySelector<HTMLSelectElement>('.s-scenery')!;
     const ground = overlay.querySelector<HTMLSelectElement>('.s-ground')!;
     const fire = overlay.querySelector<HTMLSelectElement>('.s-fire')!;
@@ -445,7 +491,8 @@ export function openSettings(parent: HTMLElement): void {
     const ao = overlay.querySelector<HTMLSelectElement>('.s-ao')!;
     const uiFxSel = overlay.querySelector<HTMLSelectElement>('.s-uifx')!;
     const presetSel = overlay.querySelector<HTMLSelectElement>('.s-preset-select')!;
-    const advanced = overlay.querySelector<HTMLDetailsElement>('.s-advanced')!;
+    const body = overlay.querySelector<HTMLElement>('.s-body')!;
+    const busy = overlay.querySelector<HTMLElement>('.s-busy')!;
 
     const mpHintKeys: Record<Prefs['multiplayerTransport'], string> = {
         steam: 'settings:mpHintSteam',
@@ -472,7 +519,7 @@ export function openSettings(parent: HTMLElement): void {
         langSel.value = p.language;
         shakeSel.value = p.cameraShake;
         smoothSel.value = p.cameraSmoothing;
-        pickupSel.value = p.packPickup;
+        for (const sel of pickupSels) sel.value = p[sel.dataset.pref as PickupPref];
         scenery.value = p.scenery;
         ground.value = p.groundEffects;
         fire.value = p.fireVfx;
@@ -487,9 +534,7 @@ export function openSettings(parent: HTMLElement): void {
         uiFxSel.value = p.uiEffects;
         const active = detectGraphicsPreset(p);
         presetSel.value = active ?? 'custom';
-        // Only ever open it: closing on a preset click would yank the panel away
-        // while the player is still working in it.
-        if (active === null) advanced.open = true;
+        presetSel.classList.toggle('custom', active === null);
         paintChrome();
     };
 
@@ -562,9 +607,9 @@ export function openSettings(parent: HTMLElement): void {
     shakeSel.addEventListener('change', () => {
         updatePrefs({ cameraShake: shakeSel.value as Prefs['cameraShake'] });
     });
-    pickupSel.addEventListener('change', () => {
-        updatePrefs({ packPickup: pickupSel.value as Prefs['packPickup'] });
-    });
+    for (const sel of pickupSels) {
+        sel.addEventListener('change', () => updatePrefs({ [sel.dataset.pref as PickupPref]: sel.value as PackPickup }));
+    }
     smoothSel.addEventListener('change', () => {
         updatePrefs({ cameraSmoothing: smoothSel.value as Prefs['cameraSmoothing'] });
     });
@@ -605,19 +650,41 @@ export function openSettings(parent: HTMLElement): void {
         })();
     });
 
+    const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+    /**
+     * A change that can rebuild the running match: seconds of work, part of it blocking the
+     * page. The notice is painted first (hence the two frames), and stays until the match is done.
+     */
+    const applyGraphics = async (change: () => Promise<void>): Promise<void> => {
+        const focused = document.activeElement as HTMLElement | null;
+        busy.textContent = t('menu:bootWarming');
+        body.classList.add('busy');
+        body.inert = true;
+        // long enough to be read when there is nothing to rebuild (the main menu)
+        const shown = new Promise<void>((done) => setTimeout(done, 400));
+        await nextFrame();
+        await nextFrame();
+        try {
+            await Promise.all([change(), shown]);
+        } finally {
+            body.inert = false;
+            body.classList.remove('busy');
+            busy.textContent = '';
+            syncFromPrefs();
+            if (focused && body.contains(focused)) focused.focus();
+        }
+    };
+
     scenery.addEventListener('change', () => {
-        updatePrefs({ scenery: scenery.value as Prefs['scenery'] });
-        syncFromPrefs();
+        void applyGraphics(() => updatePrefs({ scenery: scenery.value as Prefs['scenery'] }));
     });
     ground.addEventListener('change', () => {
-        updatePrefs({ groundEffects: ground.value as Prefs['groundEffects'] });
-        syncFromPrefs();
+        void applyGraphics(() => updatePrefs({ groundEffects: ground.value as Prefs['groundEffects'] }));
     });
     fire.addEventListener('change', () => {
         // the buildings' damage follows the fire, as the presets pair them
         const fireVfx = fire.value as Prefs['fireVfx'];
-        updatePrefs({ fireVfx, buildingDamage: buildingDamageBeside(fireVfx) });
-        syncFromPrefs();
+        void applyGraphics(() => updatePrefs({ fireVfx, buildingDamage: buildingDamageBeside(fireVfx) }));
     });
     blood.addEventListener('change', () => {
         // battle marks: blood, stuck shafts and the fallen together (as the presets set them)
@@ -625,8 +692,7 @@ export function openSettings(parent: HTMLElement): void {
         syncFromPrefs();
     });
     dpr.addEventListener('change', () => {
-        updatePrefs({ maxResolution: dpr.value as Prefs['maxResolution'] });
-        syncFromPrefs();
+        void applyGraphics(() => updatePrefs({ maxResolution: dpr.value as Prefs['maxResolution'] }));
     });
     uiScaleSel?.addEventListener('change', () => {
         const factor = Number(uiScaleSel.value) as Prefs['uiScale'];
@@ -635,8 +701,7 @@ export function openSettings(parent: HTMLElement): void {
         syncFromPrefs();
     });
     shadows.addEventListener('change', () => {
-        updatePrefs({ shadows: shadows.value as Prefs['shadows'] });
-        syncFromPrefs();
+        void applyGraphics(() => updatePrefs({ shadows: shadows.value as Prefs['shadows'] }));
     });
     aa.addEventListener('change', () => {
         updatePrefs({ antialias: aa.checked });
@@ -660,8 +725,7 @@ export function openSettings(parent: HTMLElement): void {
     presetSel.addEventListener('change', () => {
         const preset = presetSel.value as GraphicsPreset | 'custom';
         if (preset === 'custom') return;
-        applyGraphicsPreset(preset);
-        syncFromPrefs();
+        void applyGraphics(() => applyGraphicsPreset(preset));
     });
 
     // Prefer the game wrapper over #match-ui-root (pointer-events:none shell).

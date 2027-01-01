@@ -12,6 +12,7 @@
     "formation": { "cols": 1, "rows": 1 },
     "meshScale": 3,
     "structure": true,
+    "noSiegeBonus": true, // no extra damage from siege weapons (buildingDamageMult): that is for walls and towers
     "baseAnchor": "command",
     "burn": { "takenMult": 0.35 }, // stone / masonry resists
     "targets": { "ground": false, "air": false }, // towers don't shoot
@@ -31,5 +32,5 @@
     "onDestroyed": { "seatDebuff": true },
     // the Church (was the Vanguard): everything it did but the archers — those stand on the
     // towers bought at the walls now (units/tower.jsonc). Its model: the chapel (models/command-tower.jsonc).
-    "abilities": ["armyBoosts", "selling", "rallyRoute", "vanguardSpells"],
+    "abilities": ["armyBoosts", "unitLevel", "packSize", "vanguardSpells"],
 }

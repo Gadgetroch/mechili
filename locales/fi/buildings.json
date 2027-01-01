@@ -11,6 +11,14 @@
     "name": "Hyökkäystehostus",
     "description": "Pysyvä armeijanlaajuinen vaurionlisäys. Ensimmäinen taso +{{attackPct}}%; osta tasot järjestyksessä (hinta {{costs}})."
   },
+  "unit_level": {
+    "name": "Yksiköiden taso 2",
+    "description": "Loppuottelun ajan ostetut yksiköt saapuvat tasolla {{level}} ja maksavat {{pct}} enemmän."
+  },
+  "pack_size": {
+    "name": "Pakan koko ×2",
+    "description": "Loppuottelun ajan ostetuissa pakoissa on jopa {{n}}× yksiköt {{n}}× hintaan. Mikään pakka ei kasva yli hinnan {{max}}."
+  },
   "hp_boost": {
     "name": "HP-tehostus",
     "description": "Pysyvä armeijanlaajuinen HP:n lisäys. Ensimmäinen taso +{{hpPct}}%; osta tasot järjestyksessä (hinta {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Kokoontumisreitti",
-    "description": "Lisää yksi kokoontumisreitin lataus loitsunauhaasi. Kerran ottelua kohden."
+    "description": "Lisää yksi kokoontumisreitin lataus loitsunauhaasi."
   },
   "move_pack": {
     "name": "Siirrä Pack",

@@ -1,3 +1,4 @@
+import { CLIP_VARIANTS } from './clipVariants';
 import type { GroundConformSpec } from './groundConform';
 import {
     AnimationMixer,
@@ -19,6 +20,7 @@ import { buildWall, type WallBuildSpec } from './wallBuild';
 import { attachWallStone } from './wallStoneShader';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { getGltfLoader } from '../engine/gltfLoader';
+import { loadFarTriangles } from './farTriangles';
 import { detCos, detSin } from './detMath';
 import { applyTextureBudget, modelTextureBudget } from './textureBudget';
 import { touchFirstDevice } from './inputCapabilities';
@@ -31,6 +33,7 @@ import { assetUrl, hasAsset, onAssetOverlaySwitch } from './assets';
 import { disposeScene } from '../engine/disposeScene';
 import { bakeInstancedSkin, poseInstancedSkinRest, type InstancedSkinData } from './instancedSkin';
 import { BASE_PACK } from './content/basePack';
+import { baseGeometry, setLevelGeometry, type ModelGeometry, type Point } from './simGeometry';
 
 /**
  * Units backed by a generated GLB model instead of procedural primitives.
@@ -351,10 +354,8 @@ const attackNodes = new Map<string, { x: number; y: number; z: number }>();
 const flagNodes = new Map<string, { x: number; y: number; z: number }>();
 /**
  * `Unit1`, `Unit2`, … empties: standing spots authored into a building (the
- * Stronghold's battlements carry five archer posts). Stronghold archers stand
- * and SHOOT from these, so the sim reads them and they ride in {@link
- * modelGeometryFingerprint} — a peer whose stronghold GLB failed would
- * otherwise stand somewhere else and fight a different battle.
+ * Stronghold's battlements carry five archer posts), as drawn. The sim has its own
+ * (simGeometry.ts), like every other number it needs of a model.
  */
 const slotNodes = new Map<string, { x: number; y: number; z: number }[]>();
 
@@ -390,79 +391,6 @@ export function getUnitSlotLocal(
     return slotNodes.get(id)?.[slot - 1] ?? null;
 }
 
-
-/**
- * Fingerprint of the model-derived geometry the SIM reads — {@link
- * getUnitVisualHeight} feeds `projectileAimY`, {@link getUnitAttackNodeLocal}
- * feeds the muzzle in `fire()`, and both plus {@link getUnitVisualHalfWidth}
- * size the archer scatter in `aimSpread` — so they decide where projectiles
- * spawn and fly, i.e. what they hit.
- *
- * Everything the sim reads out of a model belongs in here. Adding a sim read
- * of model data without adding it below re-opens the hole this closes.
- *
- * Model loading is fault-tolerant per model: a failed GLB logs and keeps the
- * procedural probe height with no AttackNode. That is fine for looks and fatal
- * for lockstep — one peer would compute different muzzles from the same action
- * log and desync silently, surfacing a round later as a position mismatch. A
- * deterministic fallback can't fix that on its own (the failure is asymmetric:
- * the healthy peer never takes the fallback), so the values ride in the
- * battle-start state hash instead. A mismatch is then caught on the first
- * check, and the guest's resync reload re-fetches the model it missed.
- */
-export function modelGeometryFingerprint(): number {
-    let h = 0x811c9dc5;
-    const buffer = new DataView(new ArrayBuffer(8));
-    const mix = (v: number) => {
-        buffer.setFloat64(0, v);
-        h = Math.imul(h ^ buffer.getUint32(0), 0x9e3779b1);
-        h = Math.imul(h ^ buffer.getUint32(4), 0x9e3779b1);
-    };
-    const mixStr = (s: string) => {
-        for (let i = 0; i < s.length; i++) mix(s.charCodeAt(i));
-    };
-    // sorted so map insertion order (load completion order) can't shift the hash
-    for (const id of [...visualHeights.keys()].sort()) {
-        mixStr(id);
-        mix(visualHeights.get(id)!);
-    }
-    for (const id of [...visualHalfWidths.keys()].sort()) {
-        mixStr(id);
-        mix(visualHalfWidths.get(id)!);
-    }
-    for (const id of [...slotNodes.keys()].sort()) {
-        const slots = slotNodes.get(id)!;
-        mixStr(id);
-        mix(slots.length);
-        for (const s of slots) {
-            mix(s.x);
-            mix(s.y);
-            mix(s.z);
-        }
-    }
-    for (const id of [...attackNodes.keys()].sort()) {
-        const n = attackNodes.get(id)!;
-        mixStr(id);
-        mix(n.x);
-        mix(n.y);
-        mix(n.z);
-    }
-    return h >>> 0;
-}
-
-/**
- * The raw values {@link modelGeometryFingerprint} hashes, for a diagnostics report: when two
- * clients' `models` hash sections differ, this names the unit whose geometry disagreed.
- */
-export function modelGeometrySnapshot(): Record<string, unknown> {
-    const sorted = <T>(m: Map<string, T>) => Object.fromEntries([...m.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
-    return {
-        visualHeights: sorted(visualHeights),
-        visualHalfWidths: sorted(visualHalfWidths),
-        slotNodes: sorted(slotNodes),
-        attackNodes: sorted(attackNodes),
-    };
-}
 
 /**
  * Transform a rest-local AttackNode into world space.
@@ -540,8 +468,7 @@ export function seedUnitVisualHeight(id: string, height: number): void {
 /**
  * The procedural heights of the types a match plays with (type id → local
  * height). Types without a loaded model get it as their visual height; ids no
- * type or model uses any more are dropped, so a level played earlier can't
- * leave entries in {@link modelGeometryFingerprint} that a peer doesn't have.
+ * type or model uses any more are dropped.
  */
 export function setProceduralModelHeights(heights: Readonly<Record<string, number>>): void {
     lastHeights = { ...heights };
@@ -551,7 +478,22 @@ export function setProceduralModelHeights(heights: Readonly<Record<string, numbe
     for (const [id, h] of Object.entries(heights)) {
         if (!templates.has(id)) seedUnitVisualHeight(id, h);
     }
+    // a level's types without a model: the sim knows their height from here
+    for (const id of levelHeights) setLevelGeometry(id, null);
+    levelHeights.clear();
+    for (const [id, h] of Object.entries(heights)) {
+        if (id in MODEL_SPECS || sameSize(baseGeometry(id), h)) continue;
+        setLevelGeometry(id, { sizedTo: h, height: Math.max(h, 0.05) });
+        levelHeights.add(id);
+    }
 }
+
+const levelHeights = new Set<string>();
+
+const sameSize = (base: ModelGeometry | null, height: number): boolean => base !== null && Math.abs(base.sizedTo - height) < 1e-6;
+
+/** the base game's specs, files resolved: a model built from anything else is a level's */
+const BASE_SPEC_KEYS = new Map(Object.entries(MODEL_SPECS).map(([id, spec]) => [id, JSON.stringify(spec)]));
 
 /** Heights the models were (or will be) sized to; null before the first load. */
 export function proceduralModelHeights(): Readonly<Record<string, number>> | null {
@@ -901,14 +843,10 @@ function dequantizeGeometry(source: BufferGeometry): BufferGeometry {
 /**
  * Models that failed to load, and how to try them again.
  *
- * A failed GLB is not just a looks problem: its measured height, half-width
- * and AttackNode feed the sim and ride in {@link modelGeometryFingerprint}, so
- * the peer missing one disagrees with everyone at every battle-start barrier.
- * The host resyncs it — and a resync rebuilds the Game in the same page, where
- * the memoized preload never reloads anything, so it disagreed again, every
- * round, for the whole session. Failures now retry: in the background with a
- * backoff, and again whenever a star guest is resynced. The moment a retry
- * lands, the fingerprint matches and the loop ends.
+ * For the base game that is only a looks problem: the sim has the models' measures from a file
+ * (simGeometry.ts). A level's own models are measured as they load, so the peer missing one
+ * disagrees with everyone at every battle-start barrier, until a retry lands. Failures retry in
+ * the background with a backoff, and again whenever a star guest is resynced.
  */
 const failedModels = new Set<string>();
 let lastHeights: Record<string, number> | null = null;
@@ -939,6 +877,70 @@ function scheduleModelRetry(): void {
     setTimeout(() => void retryFailedUnitModels().then(scheduleModelRetry), delay);
 }
 
+/** The GLB's scene sized, turned and posed as the game shows it. */
+function fitModel(id: string, spec: ModelSpec, scene: Object3D, clips: AnimationClip[], sizedTo: number | undefined): Group {
+    const clone = prepareClone(scene);
+    if (BREAKABLE_MODELS.has(id)) {
+        clone.traverse((o) => {
+            const m = (o as Mesh).material;
+            if (m) for (const mat of Array.isArray(m) ? m : [m]) markBreakable(mat, THIN_MODELS.has(id));
+        });
+    }
+    const h = (sizedTo || 1) * (spec.scale ?? 1);
+    const root = normalize(clone, h, spec.yaw, spec.pitch, spec.roll, spec.offset, spec.stretch);
+    // after the height is fitted, so the merlons stand on top without shrinking the wall
+    if (spec.wallBuild) buildWall(clone, spec.wallBuild);
+    if (spec.bakePose && !spec.skinned) bakeSkinnedPose(root, clips, spec.bakePose);
+    return root;
+}
+
+/** Measure a fitted model, in the pose it is in. */
+function measureModel(root: Group, spec: ModelSpec, clips: AnimationClip[], sizedTo: number | undefined): ModelGeometry {
+    // measure after normalize+offset — real top relative to member origin
+    const box = new Box3().setFromObject(root);
+    const geometry: ModelGeometry = {
+        sizedTo: sizedTo || 1,
+        height: Math.max(box.max.y, 0.05),
+        // widest horizontal half-extent (x or z) — wings, siege frames, etc.
+        halfWidth: Math.max(Math.abs(box.max.x), Math.abs(box.min.x), Math.abs(box.max.z), Math.abs(box.min.z), 0.05),
+    };
+    root.updateMatrixWorld(true);
+    const firePick = spec.animation?.fire?.clip;
+    const attack = measureAttackNode(root, clips, typeof firePick === 'number' ? undefined : firePick, spec.animation?.fire?.hitAt);
+    if (attack) geometry.attack = attack;
+    // Unit1, Unit2, … — consecutive from 1, stop at the first gap
+    const slots: Point[] = [];
+    for (let n = 1; ; n++) {
+        const node = root.getObjectByName(`Unit${n}`);
+        if (!node) break;
+        const p = node.getWorldPosition(new Vector3());
+        slots.push({ x: p.x, y: p.y, z: p.z });
+    }
+    // more spots between the authored ones (ModelSpec.extraSlots)
+    const authored = slots.length;
+    for (const e of spec.extraSlots ?? []) {
+        const a = slots[e.between[0] - 1];
+        const b = slots[e.between[1] - 1];
+        if (!a || !b || e.between[0] > authored || e.between[1] > authored) continue;
+        slots.push({ x: a.x + (b.x - a.x) * e.t, y: a.y + (b.y - a.y) * e.t, z: a.z + (b.z - a.z) * e.t });
+    }
+    if (slots.length > 0) geometry.slots = slots;
+    return geometry;
+}
+
+/** One of the current models measured as the loader does it — for scripts/measure-models.mjs. */
+export function measureModelFile(id: string, scene: Object3D, clips: AnimationClip[], sizedTo: number | undefined): ModelGeometry {
+    const spec = MODEL_SPECS[id]!;
+    const root = fitModel(id, spec, scene, clips, sizedTo);
+    const release = spec.instancedSkin && spec.animation ? poseInstancedSkinRest(root, clips, spec.animation) : null;
+    const geometry = measureModel(root, spec, clips, sizedTo);
+    release?.();
+    if (spec.groundConform && spec.instancedSkin && spec.animation) {
+        geometry.rootPerModel = bakeInstancedSkin(root, clips, spec.animation)?.skin.rootPerModel;
+    }
+    return geometry;
+}
+
 /**
  * Load every spec'd model and bake untinted, normalized templates.
  * Level tint is applied live per pack. `heights` gives each unit's procedural
@@ -966,6 +968,7 @@ async function loadUnitModelsNow(
     const entries = Object.entries(MODEL_SPECS).filter(([id]) => !only || only.has(id));
     const total = entries.length;
     const textureBudget = modelTextureBudget();
+    const farTriangles = loadFarTriangles();
     let done = 0;
     const loadEntry = async ([id, spec]: (typeof entries)[number]): Promise<void> => {
         loadedKeys.set(id, staticModelKey(id, spec, heights));
@@ -974,83 +977,16 @@ async function loadUnitModelsNow(
             const gltf = await loader.loadAsync(spec.url);
             // shrink BEFORE cloning: clones share texture instances
             if (textureBudget) applyTextureBudget(gltf.scene, textureBudget);
-            const h = (heights[id] || 1) * (spec.scale ?? 1);
-            const clone = prepareClone(gltf.scene);
-            if (BREAKABLE_MODELS.has(id)) {
-                clone.traverse((o) => {
-                    const m = (o as Mesh).material;
-                    if (m) for (const mat of Array.isArray(m) ? m : [m]) markBreakable(mat, THIN_MODELS.has(id));
-                });
-            }
-            const root = normalize(
-                clone,
-                h,
-                spec.yaw,
-                spec.pitch,
-                spec.roll,
-                spec.offset,
-                spec.stretch,
-            );
-            // after the height is fitted, so the merlons stand on top without shrinking the wall
-            if (spec.wallBuild) buildWall(clone, spec.wallBuild);
-            if (spec.bakePose && !spec.skinned) {
-                bakeSkinnedPose(root, gltf.animations ?? [], spec.bakePose);
-            }
+            const clips = gltf.animations ?? [];
+            const root = fitModel(id, spec, gltf.scene, clips, heights[id]);
             // GPU-skinned units are measured standing in their idle, not in the rig's T-pose
             const releaseRestPose =
-                spec.instancedSkin && spec.animation
-                    ? poseInstancedSkinRest(root, gltf.animations ?? [], spec.animation)
-                    : null;
-            // measure after normalize+offset — real top relative to member origin
-            const box = new Box3().setFromObject(root);
-            visualHeights.set(id, Math.max(box.max.y, 0.05));
-            // widest horizontal half-extent (x or z) — wings, siege frames, etc.
-            visualHalfWidths.set(
-                id,
-                Math.max(
-                    Math.abs(box.max.x),
-                    Math.abs(box.min.x),
-                    Math.abs(box.max.z),
-                    Math.abs(box.min.z),
-                    0.05,
-                ),
-            );
-            root.updateMatrixWorld(true);
-            const firePick = spec.animation?.fire?.clip;
-            const attackLocal = measureAttackNode(
-                root,
-                gltf.animations ?? [],
-                typeof firePick === 'number' ? undefined : firePick,
-                spec.animation?.fire?.hitAt,
-            );
-            if (attackLocal) {
-                attackNodes.set(id, attackLocal);
-                console.info(
-                    `[unitModels] AttackNode '${id}' @ (${attackLocal.x.toFixed(3)}, ${attackLocal.y.toFixed(3)}, ${attackLocal.z.toFixed(3)})` +
-                        (spec.animation?.fire?.clip ? ' (fire-pose sample)' : ''),
-                );
-            }
-            // Unit1, Unit2, … — consecutive from 1, stop at the first gap
-            const slots: { x: number; y: number; z: number }[] = [];
-            for (let n = 1; ; n++) {
-                const node = root.getObjectByName(`Unit${n}`);
-                if (!node) break;
-                const p = new Vector3();
-                node.getWorldPosition(p);
-                slots.push({ x: p.x, y: p.y, z: p.z });
-            }
-            // more spots between the authored ones (ModelSpec.extraSlots)
-            const authored = slots.length;
-            for (const e of spec.extraSlots ?? []) {
-                const a = slots[e.between[0] - 1];
-                const b = slots[e.between[1] - 1];
-                if (!a || !b || e.between[0] > authored || e.between[1] > authored) continue;
-                slots.push({ x: a.x + (b.x - a.x) * e.t, y: a.y + (b.y - a.y) * e.t, z: a.z + (b.z - a.z) * e.t });
-            }
-            if (slots.length > 0) {
-                slotNodes.set(id, slots);
-                console.info(`[unitModels] ${slots.length} unit slots on '${id}'`);
-            }
+                spec.instancedSkin && spec.animation ? poseInstancedSkinRest(root, clips, spec.animation) : null;
+            const geometry = measureModel(root, spec, clips, heights[id]);
+            visualHeights.set(id, geometry.height);
+            visualHalfWidths.set(id, geometry.halfWidth!);
+            if (geometry.attack) attackNodes.set(id, geometry.attack);
+            if (geometry.slots) slotNodes.set(id, geometry.slots);
             const flag = root.getObjectByName('Flag');
             if (flag) {
                 const p = new Vector3();
@@ -1068,7 +1004,7 @@ async function loadUnitModelsNow(
             if (!spec.skinned) {
                 const skinned =
                     spec.instancedSkin && spec.animation
-                        ? bakeInstancedSkin(root, gltf.animations ?? [], spec.animation, spec.hoofprints, spec.stickBones, spec.turret, spec.beamBones, spec.altLoad, spec.goreBone, spec.clutchBones, spec.shieldBone)
+                        ? bakeInstancedSkin(root, gltf.animations ?? [], spec.animation, spec.hoofprints, spec.stickBones, spec.turret, spec.beamBones, spec.altLoad, spec.goreBone, spec.clutchBones, spec.shieldBone, CLIP_VARIANTS[id])
                         : null;
                 const baked: InstanceAsset = skinned ? { parts: [skinned] } : bakeInstanceAsset(root);
                 if (isStructureModel(id)) {
@@ -1079,9 +1015,13 @@ async function loadUnitModelsNow(
                     for (const part of baked.parts) markCrowWingFlapMaterial(part.material);
                 }
                 instanceAssets.set(id, baked);
+                if (skinned && spec.groundConform) geometry.rootPerModel = skinned.skin.rootPerModel;
             } else if (isStructureModel(id)) {
                 attachBuildingSnowToObject(root);
             }
+            // the sim has the base game's models from a file; a level's it only gets from here
+            const isBase = BASE_SPEC_KEYS.get(id) === JSON.stringify(spec) && sameSize(baseGeometry(id), heights[id] || 1);
+            setLevelGeometry(id, isBase ? null : geometry);
             console.info(
                 `[unitModels] loaded '${id}' from ${spec.url} (height ${visualHeights.get(id)!.toFixed(2)}` +
                     (spec.skinned
@@ -1111,6 +1051,7 @@ async function loadUnitModelsNow(
     } else {
         await Promise.all(entries.map(loadEntry));
     }
+    await farTriangles;
     console.info(`[unitModels] ready: ${[...templates.keys()].join(', ') || '(none)'}`);
     if (!only) scheduleModelRetry();
 }
@@ -1136,6 +1077,7 @@ function unloadUnitModel(id: string): void {
     attackNodes.delete(id);
     flagNodes.delete(id);
     slotNodes.delete(id);
+    setLevelGeometry(id, null);
     failedModels.delete(id);
     loadedKeys.delete(id);
     const seed = lastHeights?.[id];

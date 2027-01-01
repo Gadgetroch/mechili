@@ -30,7 +30,16 @@ class FakePush implements ArrayAccess {
 stream_wrapper_unregister('https');
 stream_wrapper_register('https', 'FakePush');
 `);
-const php = spawn('php', ['-d', `auto_prepend_file=${join(box, 'fake-push.php')}`, '-S', `127.0.0.1:${port}`, '-t', join(import.meta.dirname, '../backend')], { stdio: 'ignore', env: { ...process.env, CORRESPONDENCE_DIR: box, SENT_FILE: sentFile, PHP_CLI_SERVER_WORKERS: '4' } });
+const php = spawn('php', ['-d', `auto_prepend_file=${join(box, 'fake-push.php')}`, '-S', `127.0.0.1:${port}`, '-t', join(import.meta.dirname, '../backend')], { stdio: 'ignore', detached: true, env: { ...process.env, CORRESPONDENCE_DIR: box, SENT_FILE: sentFile, PHP_CLI_SERVER_WORKERS: '4' } });
+// the server's workers outlive it when it alone is stopped, and answer a later run on the same port: the whole group goes
+const stopServer = () => {
+    try {
+        if (process.platform === 'win32') php.kill();
+        else process.kill(-php.pid);
+    } catch { /* gone already */ }
+};
+process.on('exit', stopServer);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 const post = async (action, body) => (await fetch(`http://127.0.0.1:${port}/correspondence.php?action=${action}`, { method: 'POST', body: JSON.stringify(body) })).json();
 const player = (name) => {
     const key = randomBytes(32).toString('hex');
@@ -427,7 +436,7 @@ try {
         await run().then(() => console.log(`ok   ${label}`), (error) => { failed++; console.error(`FAIL ${label}\n${error.stack}`); });
     }
 } finally {
-    php.kill();
+    stopServer();
     rmSync(box, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;

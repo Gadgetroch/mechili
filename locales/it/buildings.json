@@ -11,6 +11,14 @@
     "name": "Potenziamento dell'attacco",
     "description": "Aumento permanente dei danni per tutto l'esercito. Primo livello +{{attackPct}}%; acquista i livelli in ordine (costo {{costs}})."
   },
+  "unit_level": {
+    "name": "Unità di livello 2",
+    "description": "Per il resto della partita, le unità acquistate arrivano al livello {{level}} e costano il {{pct}} in più."
+  },
+  "pack_size": {
+    "name": "Dimensione pack ×2",
+    "description": "Per il resto della partita, i pack acquistati contengono fino a {{n}}× le unità a {{n}}× il prezzo. Nessun pack supera il prezzo di {{max}}."
+  },
   "hp_boost": {
     "name": "Potenziamento HP",
     "description": "Aumento permanente dei Punti Vita per tutto l'esercito. Primo livello +{{hpPct}}%; acquista i livelli in ordine (costo {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Percorso di raduno",
-    "description": "Aggiungi una carica di percorso di raduno alla tua striscia di magie. Una volta per partita."
+    "description": "Aggiungi una carica di percorso di raduno alla tua striscia di magie."
   },
   "move_pack": {
     "name": "Muovi Pack",

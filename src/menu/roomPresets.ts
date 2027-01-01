@@ -4,9 +4,10 @@
  * other setting keeps what the host picked. All presets set the SAME keys,
  * so switching from one to another never leaves a value of the last behind.
  *
- * A room "is" a preset while its preset keys hold that preset's values — the
- * lobby highlights it, and judges the other settings (the gold "changed"
- * boxes) against it. First tuning; adjust the values here.
+ * A room keeps the preset it was set up from (`preset`) while its settings are
+ * tuned: the lobby goes on showing it, marked as adjusted, and judges the
+ * settings (the gold "changed" boxes) against it. Only a mix that is exactly
+ * another preset's becomes that one. First tuning; adjust the values here.
  */
 import type { CustomGameConfig } from '../game/net';
 import { hordeAlgorithmById } from '../game/hordeAlgorithms';
@@ -162,12 +163,14 @@ function presetValuesOf(cfg: Partial<CustomGameConfig>): RoomPresetValues {
     };
 }
 
-/** the preset the room's settings match, if any */
-export function matchingRoomPreset(cfg: Partial<CustomGameConfig>): RoomPreset | null {
+/**
+ * The preset a room goes by: the one its settings match exactly, else the one
+ * it was set up from, else (a room stored before that was kept) the nearest —
+ * the fewest settings apart, the first of equals.
+ */
+export function roomPresetOf(cfg: Partial<CustomGameConfig>): RoomPreset {
     const v = presetValuesOf(cfg);
-    return (
-        ROOM_PRESETS.find((p) =>
-            (Object.keys(p.values) as (keyof RoomPresetValues)[]).every((k) => p.values[k] === v[k]),
-        ) ?? null
-    );
+    const apart = (p: RoomPreset) => (Object.keys(p.values) as (keyof RoomPresetValues)[]).filter((k) => p.values[k] !== v[k]).length;
+    const nearest = ROOM_PRESETS.reduce((best, p) => (apart(p) < apart(best) ? p : best));
+    return apart(nearest) === 0 ? nearest : (ROOM_PRESETS.find((p) => p.id === cfg.preset) ?? nearest);
 }

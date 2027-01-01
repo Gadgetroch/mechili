@@ -21,6 +21,8 @@ import {
     wallsModeOption,
     postedUnitsModeOption,
     buysPerRoundOption,
+    startPackSizeOption,
+    DEFAULT_START_PACK_SIZE,
     resolveBuysPerRound,
     DEFAULT_SETTINGS,
     HORDE_ALGORITHMS,
@@ -38,7 +40,7 @@ import {
 import { applyTutorialMode } from '../game/tutorial';
 import { seasonsModeOption } from '../game/seasons';
 // a room's defaults are the Standard preset's (roomPresets.ts)
-import { DEFAULT_ROOM_PRESET } from './roomPresets';
+import { DEFAULT_ROOM_PRESET, roomPresetOf } from './roomPresets';
 import { DEFAULT_ROUND_CARD_PRESET_ID, roundCardAlgorithmById } from '../game/roundCardAlgorithms';
 import { isLevelAvailable } from '../game/level';
 import { duoSeats, type CanonicalSeatDef } from '../game/seats';
@@ -117,6 +119,7 @@ export const DEFAULT_CUSTOM_GAME: CustomGameConfig = {
     moneyFactor: DEFAULT_ROOM_PRESET.values.moneyFactor,
     startMoney: DEFAULT_START_MONEY,
     buysPerRound: DEFAULT_BUYS_PER_ROUND,
+    startPackSize: DEFAULT_START_PACK_SIZE,
     walls: DEFAULT_ROOM_PRESET.values.walls,
     postedUnits: DEFAULT_ROOM_PRESET.values.postedUnits,
     seasons: DEFAULT_ROOM_PRESET.values.seasons,
@@ -147,9 +150,9 @@ export function roomConfig<T extends CustomGameConfig>(cfg: T): T {
         postedUnits: 'passive',
         walls: cfg.walls === 'off' ? 'off' : 'normal',
     } as const;
-    if (cfg.mode === 'year') return { ...cfg, mode: '1v1', ...fixed };
-    if (cfg.mode === '2v2ai') return { ...cfg, mode: '2v2', ...fixed };
-    return { ...cfg, ...fixed };
+    const mode = cfg.mode === 'year' ? '1v1' : cfg.mode === '2v2ai' ? '2v2' : cfg.mode;
+    const room = { ...cfg, mode, ...fixed };
+    return { ...room, preset: roomPresetOf(room).id };
 }
 
 
@@ -187,6 +190,7 @@ export function loadCustomGameConfig(): CustomGameConfig {
             // "Start with AI" is the same thing, so a stored one lands on 1v1
             // rather than a mode with no button behind it.
             mode: normalizeCustomGameMode(parsed.mode),
+            preset: parsed.preset,
             pace: customGamePaceById(pace).id,
             hordePreset: hordeAlgorithmById(hordePreset).id,
             roundCardPreset: roundCardAlgorithmById(roundCardPreset).id,
@@ -195,6 +199,7 @@ export function loadCustomGameConfig(): CustomGameConfig {
             moneyFactor: moneyFactorOption(parsed.moneyFactor),
             startMoney: startMoneyOption(parsed.startMoney),
             buysPerRound: buysPerRoundOption(parsed.buysPerRound),
+            startPackSize: startPackSizeOption(parsed.startPackSize),
             walls: wallsModeOption(parsed.walls),
             postedUnits: postedUnitsModeOption(parsed.postedUnits),
             seasons: seasonsModeOption(parsed.seasons),
@@ -233,6 +238,7 @@ export function applyCustomGameConfig(settings: GameSettings, cfg: CustomGameCon
     settings.moneyFactor = resolveMoneyFactor(cfg.moneyFactor);
     settings.startMoney = resolveStartMoney(cfg.startMoney);
     settings.deploy = { ...settings.deploy, unitsPerRound: resolveBuysPerRound(cfg.buysPerRound) };
+    settings.packSize = { ...settings.packSize, start: startPackSizeOption(cfg.startPackSize) };
     settings.walls = wallsModeOption(cfg.walls);
     settings.postedUnits = postedUnitsModeOption(cfg.postedUnits);
     settings.seasons = seasonsModeOption(cfg.seasons);
@@ -336,7 +342,7 @@ export function localMatchSettings(opts: LocalMatchOpts = {}): GameSettings {
 
 export function defaultLobbySettings(): Pick<
     CustomGameConfig,
-    'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode' | 'terrainShape' | 'map' | 'boardSize'
+    'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode' | 'terrainShape' | 'map' | 'boardSize'
 > {
     return {
         map: undefined,
@@ -349,6 +355,7 @@ export function defaultLobbySettings(): Pick<
         moneyFactor: DEFAULT_ROOM_PRESET.values.moneyFactor,
         startMoney: DEFAULT_START_MONEY,
         buysPerRound: DEFAULT_BUYS_PER_ROUND,
+        startPackSize: DEFAULT_START_PACK_SIZE,
         walls: DEFAULT_ROOM_PRESET.values.walls,
         postedUnits: DEFAULT_ROOM_PRESET.values.postedUnits,
         seasons: DEFAULT_ROOM_PRESET.values.seasons,
@@ -367,6 +374,7 @@ export function isNonDefaultLobbySettings(cfg: CustomGameConfig, defaults = defa
         cfg.moneyFactor !== defaults.moneyFactor ||
         cfg.startMoney !== defaults.startMoney ||
         buysPerRoundOption(cfg.buysPerRound) !== defaults.buysPerRound ||
+        startPackSizeOption(cfg.startPackSize) !== defaults.startPackSize ||
         wallsModeOption(cfg.walls) !== defaults.walls ||
         postedUnitsModeOption(cfg.postedUnits) !== defaults.postedUnits ||
         seasonsModeOption(cfg.seasons) !== defaults.seasons ||
@@ -436,6 +444,7 @@ export function loadPracticeConfig(): CustomGameConfig {
         const defaults = defaultPracticeSettings();
         return roomConfig({
             mode: parsed.mode === '2v2' || parsed.mode === 'year' || parsed.mode === '2v2ai' ? parsed.mode : '1v1',
+            preset: parsed.preset,
             siege: parsed.siege === true,
             victory: parsed.victory === 'rounds' ? 'rounds' : 'hp',
             fog: parsed.fog !== false,
@@ -447,6 +456,7 @@ export function loadPracticeConfig(): CustomGameConfig {
             moneyFactor: moneyFactorOption(parsed.moneyFactor ?? defaults.moneyFactor),
             startMoney: startMoneyOption(parsed.startMoney ?? defaults.startMoney),
             buysPerRound: buysPerRoundOption(parsed.buysPerRound ?? defaults.buysPerRound),
+            startPackSize: startPackSizeOption(parsed.startPackSize ?? defaults.startPackSize),
             walls: wallsModeOption(parsed.walls ?? defaults.walls),
             postedUnits: postedUnitsModeOption(parsed.postedUnits ?? defaults.postedUnits),
             seasons: seasonsModeOption(parsed.seasons ?? defaults.seasons),

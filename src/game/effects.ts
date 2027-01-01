@@ -34,12 +34,12 @@ import {
     SphereGeometry,
     Vector2,
     Vector3,
-    type Intersection,
     type Material,
     type Object3D,
     type Scene,
     type Texture,
 } from 'three';
+import { rayTriangles } from './rayTriangles';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGltfLoader } from '../engine/gltfLoader';
 import type { Projectile, SimEvent } from './sim';
@@ -766,6 +766,8 @@ export class Particles {
     private readonly darkBlood = new Color();
     /** feathers and fur tufts: slow, drifting down (a crow's or a bat's death) */
     private readonly flakes: SoftParticlePool;
+    /** earth kicked up by hooves, running feet and heavy steps */
+    private readonly footDust: SoftParticlePool;
     /** heavy bodies still falling: their dust ring goes up when they land */
     private readonly thuds: { at: number; x: number; z: number; r: number }[] = [];
     private clock = 0;
@@ -791,6 +793,23 @@ export class Particles {
             fadeStart: 0.25,
             maxParticles: 384,
         });
+        this.footDust = new SoftParticlePool(scene, {
+            blending: NormalBlending,
+            size: 3,
+            opacity: 0.42,
+            gravity: 0.15, // hangs in the air
+            drag: 2.4,
+            fadeIn: 0.12,
+            fadeStart: 0.8,
+            sizeGrowth: 1.3,
+            maxParticles: 768,
+        });
+    }
+
+    /** a puff of earth at a foot; `size` 1 = a man running */
+    kickDust(x: number, y: number, z: number, size: number): void {
+        if (waterGroundAt(x, z) < y - 0.2) return;
+        this.footDust.burst(x, y + 0.2 * size, z, { count: 1, color: 0x9a8a68, colorEnd: 0xb3a483, speed: 1.1 * size, life: 0.9 + 0.35 * size, up: 0.5, sizeMul: size });
     }
 
     /**
@@ -940,6 +959,7 @@ export class Particles {
         this.blood.update(dt);
         this.healMotes.update(dt);
         this.flakes.update(dt);
+        this.footDust.update(dt);
     }
 
     /** one glowing ember drifting up off the ground (a fire dying down): small, slow, rising */
@@ -1805,11 +1825,6 @@ export type StuckAttachRef = {
 
 const _seatRay = new Raycaster();
 _seatRay.layers.enable(BATCHED_LAYER);
-const _seatProbe = new Mesh(
-    undefined,
-    new MeshBasicMaterial({ side: DoubleSide }),
-);
-const _seatHits: Intersection[] = [];
 const _seatOrigin = new Vector3();
 const _seatDir = new Vector3();
 const _seatLocalO = new Vector3();
@@ -1879,13 +1894,7 @@ function visualSeatDistance(
     if (asset) {
         attach.updateMatrixWorld(true);
         for (const part of asset.parts) {
-            _seatHits.length = 0;
-            _seatProbe.geometry = part.geometry;
-            _seatProbe.matrixWorld.copy(attach.matrixWorld);
-            _seatProbe.raycast(_seatRay, _seatHits);
-            for (const h of _seatHits) {
-                if (h.point) consider(h.distance, h.point);
-            }
+            rayTriangles(part.geometry, attach.matrixWorld, _seatRay.ray, consider);
         }
         if (bestDist < Infinity) return bestDist;
     } else {
@@ -2163,6 +2172,7 @@ export class StoneChipRenderer {
             mesh.frustumCulled = false;
             mesh.castShadow = false;
             mesh.count = 0;
+            mesh.setColorAt(0, this.tmpColor.set(0xffffff)); // tinted from the start: the first chip would switch shaders
             mesh.renderOrder = 1;
             scene.add(mesh);
         }

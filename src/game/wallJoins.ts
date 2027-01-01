@@ -37,6 +37,9 @@ const END_PARTS = [
 ] as const;
 const SECTION_PREFIX = 'center';
 
+/** per wall (its member's mesh): its towers that may carry a flag, and whether a gate stands there */
+export const flagTowersOf = new WeakMap<Object3D, readonly { tower: Object3D; gate: boolean }[]>();
+
 const _p = new Vector3();
 const _a = new Vector3();
 const _q = new Quaternion();
@@ -61,6 +64,8 @@ export class WallJoins {
     private keyed = false;
     /** this update's walls and where they are seen */
     private readonly poses = new Map<Unit, WallPose>();
+    /** the wall being applied: which of its ends may carry a flag, and at a gate or not */
+    private flagEnds: ('gate' | 'end' | null)[] = [];
 
     constructor(private readonly map: BattleMap) {}
 
@@ -72,18 +77,26 @@ export class WallJoins {
      */
     update(units: readonly Unit[], seenPose: (u: Unit) => WallPose | null = livePose): void {
         this.poses.clear();
+        const fallen: Unit[] = [];
+        let fallenKey = 0;
         for (const u of units) {
-            if (!u.type.wall || u.destroyed) continue;
+            if (!u.type.wall) continue;
+            if (u.destroyed) {
+                fallen.push(u);
+                fallenKey += u.id;
+                continue;
+            }
             const pose = seenPose(u);
             if (pose) this.poses.set(u, pose);
         }
         const key = this.key;
-        let unchanged = this.keyed && key.length === this.poses.size * 5;
+        let unchanged = this.keyed && key.length === this.poses.size * 5 + 1;
         let k = 0;
         const put = (v: number) => {
             if (unchanged && key[k] !== v) unchanged = false;
             key[k++] = v;
         };
+        put(fallenKey);
         for (const [u, p] of this.poses) {
             put(u.id);
             put(p.cell.col);
@@ -163,7 +176,19 @@ export class WallJoins {
                 setMeet(w, end, { wall: w.visualHeightScale(), walk: walkTopScale(w.wallLevelScale()), walkStop });
             }
         }
+        // the free ends of the lines and the towers beside a gate carry flags (strongholdFlags.ts). A
+        // fallen wall still counts, no flag goes up beside a breach; so does a wooden gate, whose
+        // towers in a line were the walls' (a stone gate's own fell with it)
+        const atGate = new Set<string>();
+        const onTile = new Map<string, number>();
+        const tileOf = (u: Unit, cell: Cell) => `${u.team}:${cellKey(cell)}`;
+        for (const u of [...walls, ...fallen]) for (const c of this.endsOf(u)) onTile.set(tileOf(u, c), (onTile.get(tileOf(u, c)) ?? 0) + 1);
+        for (const u of [...walls, ...fallen]) if (u.type.wall?.gate && !(u.destroyed && u.stoneGateShown)) for (const c of this.endsOf(u)) atGate.add(tileOf(u, c));
         for (const w of walls) {
+            const ends = this.endsOf(w).map((c) => tileOf(w, c));
+            // (a wall standing alone carries none: it takes two in a line)
+            const joined = ends.some((t) => onTile.get(t)! > 1);
+            this.flagEnds = ends.map((t) => (atGate.has(t) ? 'gate' : joined && onTile.get(t) === 1 ? 'end' : null));
             const shifted = this.apply(w, hidden.get(w) ?? new Set(), openWalks.get(w) ?? new Set(), nudged.has(w), moved.get(w) ?? {});
             w.setWallEndHeights(meet.get(w) ?? [null, null]);
             // its tower stands elsewhere: onto the ground there
@@ -344,6 +369,8 @@ export class WallJoins {
         const ends = this.endsOf(u).map((c) => this.map.areaCenter(c, 1, 1));
         for (const m of u.members) {
             m.mesh.updateMatrixWorld(true);
+            const flagTowers: { tower: Object3D; gate: boolean }[] = [];
+            flagTowersOf.set(m.mesh, flagTowers);
             for (const parts of END_PARTS) {
                 const tower = m.mesh.getObjectByName(parts[0]);
                 if (!tower) continue;
@@ -377,6 +404,7 @@ export class WallJoins {
                 if (tower.position.distanceToSquared(was) > 1e-8) changed = true;
                 tower.updateMatrixWorld(true);
                 const show = !hiddenEnds.has(end);
+                if (show && this.flagEnds[end]) flagTowers.push({ tower, gate: this.flagEnds[end] === 'gate' });
                 for (const name of parts) {
                     const part = m.mesh.getObjectByName(name);
                     if (part) part.visible = show;

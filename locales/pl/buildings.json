@@ -11,6 +11,14 @@
     "name": "Wzmocnienie ataku",
     "description": "Stały wzrost obrażeń dla całej armii. Pierwszy poziom +{{attackPct}}%; kupuj poziomy w kolejności (koszt {{costs}})."
   },
+  "unit_level": {
+    "name": "Jednostki poziomu 2",
+    "description": "Do końca meczu kupowane jednostki przybywają na poziomie {{level}} i kosztują {{pct}} więcej."
+  },
+  "pack_size": {
+    "name": "Rozmiar paczki ×2",
+    "description": "Do końca meczu kupowane paczki mają do {{n}}× więcej jednostek za {{n}}× cenę. Żadna paczka nie przekracza ceny {{max}}."
+  },
   "hp_boost": {
     "name": "Wzmocnienie HP",
     "description": "Stały wzrost punktów zdrowia całej armii. Pierwszy poziom +{{hpPct}}%; kupuj poziomy w kolejności (koszt {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Trasa zbiórki",
-    "description": "Dodaj jedno naładowanie trasy zbiórki do paska zaklęć. Raz na mecz."
+    "description": "Dodaj jedno naładowanie trasy zbiórki do paska zaklęć."
   },
   "move_pack": {
     "name": "Przeniesienie Packa",

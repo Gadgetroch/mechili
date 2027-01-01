@@ -6,6 +6,7 @@ import {
     Mesh,
     MeshBasicMaterial,
     PerspectiveCamera,
+    Quaternion,
     Raycaster,
     Sprite,
     SpriteMaterial,
@@ -54,6 +55,8 @@ const FINISH_TOP_BAND_X = 0.18;
  * so sizeAttenuation doesn’t blow the soul across the whole HUD.
  */
 const SOUL_REF_CAM_DIST = 36;
+/** In flight a ghost turns its side to the camera within this long (s), nose toward the portrait it flies to. */
+const PROFILE_TURN_SECONDS = 0.3;
 /** Below this approach fraction, hide the unit mesh ghost (too chunky near cam). */
 const GHOST_HIDE_APPROACH = 0.4;
 
@@ -77,6 +80,10 @@ const SOUL_SPRITE_MULT: Record<HpDrawWaveTier, number> = {
     medium: 1.25,
     high: 1.45,
 };
+
+const UP = new Vector3(0, 1, 0);
+const NOSE_LEFT = new Quaternion().setFromAxisAngle(UP, Math.PI / 2);
+const NOSE_RIGHT = new Quaternion().setFromAxisAngle(UP, -Math.PI / 2);
 
 const GHOST_TINT = 0xd0f8ff;
 /** Ghost mesh opacity — additive, so keep low for a glassy silhouette. */
@@ -198,6 +205,9 @@ export class HpDrawFx {
     private readonly cornerPlayer = new Vector3();
     private readonly cornerEnemy = new Vector3();
     private readonly proj = new Vector3();
+    /** seen from the side, nose to the left / to the right of the screen (models look down −Z) */
+    private readonly noseLeft = new Quaternion();
+    private readonly noseRight = new Quaternion();
     private particles: LiveProjectile[] = [];
     private elapsed = 0;
     private readonly pendingMatBinds: SpriteMaterial[] = [];
@@ -286,6 +296,9 @@ export class HpDrawFx {
         }
 
         camera.updateMatrixWorld();
+        camera.getWorldQuaternion(this.noseLeft);
+        this.noseRight.copy(this.noseLeft).multiply(NOSE_RIGHT);
+        this.noseLeft.multiply(NOSE_LEFT);
 
         const playerAim =
             portraitScreenNorm(PORTRAIT_SEL.player, viewW, viewH) ?? HP_CORNER_SCREEN.player;
@@ -444,9 +457,13 @@ export class HpDrawFx {
                 const showGhost = approach > GHOST_HIDE_APPROACH;
                 p.meshGhost.visible = showGhost;
                 if (showGhost) {
-                    // Mesh origin is at the feet — same pose as the living unit
+                    // Mesh origin is at the feet — same pose as the living unit until it takes off
                     p.meshGhost.position.copy(p.pos);
                     p.meshGhost.rotation.set(0, p.yaw, 0);
+                    if (p.flying) {
+                        const turned = MathUtils.smoothstep(this.elapsed - p.launchTime, 0, PROFILE_TURN_SECONDS);
+                        p.meshGhost.quaternion.slerp(aim.x < 0.5 ? this.noseLeft : this.noseRight, turned);
+                    }
                     p.meshGhost.scale.setScalar(p.meshScale * sizeMul);
                 }
             }

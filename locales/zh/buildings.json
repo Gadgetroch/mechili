@@ -11,6 +11,14 @@
     "name": "攻击强化",
     "description": "永久全军伤害提升。第一层 +{{attackPct}}%；按顺序购买层级（费用 {{costs}}）。"
   },
+  "unit_level": {
+    "name": "单位等级 2",
+    "description": "本场对局剩余时间内，购买的单位以 {{level}} 级到场，价格提高 {{pct}}。"
+  },
+  "pack_size": {
+    "name": "部队规模 ×2",
+    "description": "本场对局剩余时间内，购买的部队最多拥有 {{n}} 倍单位，价格为 {{n}} 倍。任何部队的价格都不会超过 {{max}}。"
+  },
   "hp_boost": {
     "name": "生命强化",
     "description": "永久全军生命提升。第一层 +{{hpPct}}%；按顺序购买层级（费用 {{costs}}）。"
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "集结路线",
-    "description": "向法术栏添加一次集结路线充能。每场对局一次。"
+    "description": "向法术栏添加一次集结路线充能。"
   },
   "move_pack": {
     "name": "移动编队",

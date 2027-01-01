@@ -94,6 +94,8 @@ export interface Prefs {
     audioMuted: boolean;
     /** replays (and their films): the camera follows the fighting by itself (battleCamera.ts) */
     autoBattleCamera: boolean;
+    /** a replay's preview is taken from all its cameras at once, to cut between them (replayFilm.ts) */
+    multiCameraPreview: boolean;
     /** camera shake on big hits (stronghold collapse, tower blasts, …) — scales its strength (screenShake.ts) */
     cameraShake: CameraShake;
     /** keys / edge scrolling / Q-E run up and coast, the wheel zoom glides (dragging stays direct) */
@@ -115,6 +117,8 @@ export interface Prefs {
     /** moving a pack: 'fast' — one click selects and picks it up; 'classic' — click to select, click again to pick up;
      *  'mixed' — units fast, buildings (walls, towers, …) classic */
     packPickup: PackPickup;
+    /** the same in the scenario editor (its test battles too): by default one click only selects */
+    packPickupEditor: PackPickup;
     /** saved since 'mixed' exists: a stored 'fast' without it was only the old default (see prefs()) */
     packPickupMixed: true;
     /** Language of the spoken lines, independent of the UI language (English until the dubs match its variety). */
@@ -408,8 +412,8 @@ function probedGraphics(preset: GraphicsPreset): Partial<Prefs> {
     return { ...GRAPHICS_PRESETS[preset], maxResolution: PRESET_MAX_RESOLUTION[preset] };
 }
 
-export function applyGraphicsPreset(preset: GraphicsPreset): void {
-    updatePrefs(GRAPHICS_PRESETS[preset]);
+export function applyGraphicsPreset(preset: GraphicsPreset): Promise<void> {
+    return updatePrefs(GRAPHICS_PRESETS[preset]);
 }
 
 const KEY = 'mechili-prefs';
@@ -433,6 +437,7 @@ const DEFAULTS: Prefs = {
     hallNotices: true,
     audioMuted: false,
     autoBattleCamera: true,
+    multiCameraPreview: false,
     cameraShake: 'normal',
     cameraSmoothing: 'normal',
     masterVolume: 1,
@@ -443,6 +448,7 @@ const DEFAULTS: Prefs = {
     muteInBackground: true,
     swapTrackpads: false,
     packPickup: 'mixed',
+    packPickupEditor: 'classic',
     packPickupMixed: true,
     voiceLanguage: 'en',
     ...GRAPHICS_PRESETS.medium,
@@ -461,7 +467,7 @@ const DEFAULTS: Prefs = {
 };
 
 let cached: Prefs | null = null;
-const listeners: (() => void)[] = [];
+const listeners: (() => void | Promise<void>)[] = [];
 
 function migrateScenery(raw: unknown): SceneryQuality {
     if (raw === 'ultra' || raw === 'high' || raw === 'medium' || raw === 'low' || raw === 'off') {
@@ -825,6 +831,7 @@ const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     hallNotices: asBool,
     audioMuted: asBool,
     autoBattleCamera: asBool,
+    multiCameraPreview: asBool,
     cameraShake: asWord(CAMERA_SHAKE_LEVELS),
     cameraSmoothing: asWord(CAMERA_SMOOTHING_LEVELS),
     masterVolume: asUnitInterval(),
@@ -835,6 +842,7 @@ const SANITIZERS: Partial<Record<keyof Prefs, Sanitizer>> = {
     muteInBackground: asBool,
     swapTrackpads: asBool,
     packPickup: asWord(PACK_PICKUPS),
+    packPickupEditor: asWord(PACK_PICKUPS),
     voiceLanguage: asWord(VOICE_LANGUAGES),
     debugOverlay: asBool,
     renderDeadUnits: asBool,
@@ -997,7 +1005,8 @@ export function overridePrefs(patch: Partial<Prefs>): () => void {
     return () => updatePrefs(before);
 }
 
-export function updatePrefs(patch: Partial<Prefs>): void {
+/** Settles once every listener is done with the change (a running match rebuilds its scenery). */
+export function updatePrefs(patch: Partial<Prefs>): Promise<void> {
     Object.assign(prefs(), patch);
     normalizePrefs(prefs());
     if (patch.language !== undefined && isLanguageId(prefs().language)) {
@@ -1008,7 +1017,7 @@ export function updatePrefs(patch: Partial<Prefs>): void {
     } catch {
         /* ignore */
     }
-    for (const listener of [...listeners]) listener();
+    return Promise.all([...listeners].map((listener) => listener())).then(() => {});
 }
 
 /**
@@ -1082,7 +1091,7 @@ export function resetSettingsStorage(): void {
 }
 
 /** notified after every change; returns the unsubscribe function */
-export function onPrefsChange(listener: () => void): () => void {
+export function onPrefsChange(listener: () => void | Promise<void>): () => void {
     listeners.push(listener);
     return () => {
         const i = listeners.indexOf(listener);

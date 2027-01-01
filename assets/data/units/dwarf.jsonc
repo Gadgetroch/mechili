@@ -4,8 +4,16 @@
     "cost": 100,
     "unlockCost": 0,
     "footprint": { "cols": 5, "rows": 2 },
-    "formation": { "cols": 8, "rows": 3 }, // a pack of 24 fighters
+    "formation": { "cols": 7, "rows": 3 },
+    "formationRows": [7, 6, 7], // 20, each row in the gaps of the one before
+    // bigger packs (Church): five rows in each other's gaps, closer together, no deeper than the plain one
+    "grownPacks": [
+        { "footprint": { "cols": 5, "rows": 2 }, "formationRows": [8, 9, 8, 7, 8] },
+        { "footprint": { "cols": 6, "rows": 2 }, "formationRows": [12, 13, 12, 11, 12] },
+        { "footprint": { "cols": 8, "rows": 2 }, "formationRows": [16, 17, 16, 15, 16] },
+    ],
     "meshScale": 1,
+    "sizeVariance": 0.07, // not all the same height: each ±7 %
     "walkAnimRate": 0.167, // walk playback at ground speed 1.0 — × the current speed (speed changes need no retune)
     "burn": { "takenMult": 0.5 }, // tough infantry — resists fire better
     "targets": { "ground": true, "air": false }, // can't reach the sky

@@ -19,6 +19,10 @@ import {
     Scene,
     SRGBColorSpace,
     WebGLRenderer,
+    type Camera,
+    type Material,
+    type Object3D,
+    type WebGLRenderTarget,
 } from 'three';
 import { BlobShadows } from './blobShadows';
 import { Particles, ProjectileRenderer } from './effects';
@@ -31,6 +35,40 @@ import { t } from '../i18n';
 import { THEME } from '../theme';
 
 let prewarmed: WebGLRenderer | null = null;
+
+/**
+ * Compile for the target the frame is drawn into. A program made for the canvas carries its tone
+ * mapping and colour space: with the post passes on it is never used, and the right one was then
+ * compiled in the middle of the first frame that needed it.
+ */
+export function compileFor(
+    renderer: WebGLRenderer,
+    target: WebGLRenderTarget | null,
+    what: Object3D,
+    camera: Camera,
+    scene: Scene | null = null,
+): Promise<Object3D> {
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    let waiting: Set<Material>;
+    try {
+        waiting = renderer.compile(what, camera, scene);
+    } finally {
+        renderer.setRenderTarget(before);
+    }
+    // (not compileAsync: a material disposed while it waits, by a settings change, makes it throw and never resolve)
+    return new Promise((resolve) => {
+        const check = () => {
+            for (const material of waiting) {
+                const program = (renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+                if (!program || program.isReady()) waiting.delete(material);
+            }
+            if (waiting.size) setTimeout(check, 10);
+            else resolve(what);
+        };
+        setTimeout(check, 10);
+    });
+}
 
 /** Hand the boot-warmed renderer to Game (once). Null if none / already taken. */
 export function takePrewarmedRenderer(): WebGLRenderer | null {

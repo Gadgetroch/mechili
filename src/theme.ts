@@ -571,7 +571,6 @@ html .mechili-controls-help .ch-head { border-bottom-color: rgba(90, 55, 20, 0.3
 html .mechili-settings .s-section-head,
 html .mechili-settings .s-lang-globe,
 html .mechili-settings .s-hint a,
-html .mechili-settings .s-advanced > summary::before,
 html .mechili-controls-help .ch-section h2 { color: ${INK_RUST}; }
 html .mechili-settings .s-hint a { border-bottom-color: rgba(106, 52, 16, 0.4); }
 /* About window on parchment, like the controls help */
@@ -591,13 +590,11 @@ html .mechili-controls-help .ch-row,
 html .mechili-controls-help .ch-desc { color: ${INK}; }
 html .mechili-controls-help .ch-row { border-bottom-color: rgba(90, 55, 20, 0.18); }
 html .mechili-settings .s-hint,
-html .mechili-settings .s-advanced > summary,
 html .mechili-controls-help .ch-note { color: ${INK_MUTED}; }
-html .mechili-settings .s-advanced > summary:hover,
 html .mechili-settings .s-hint a:hover,
 html .mechili-settings .s-lang-row:hover .s-lang-globe { color: ${INK}; }
-html .mechili-settings .s-advanced { border-top-color: rgba(90, 55, 20, 0.3); }
 html .mechili-settings .s-audio-slider input[type="range"] { accent-color: ${INK_RUST}; }
+html .mechili-settings .s-preset { border-color: rgba(106, 52, 16, 0.6); }
 html .mechili-settings .s-reset { border-color: rgba(106, 52, 16, 0.6); color: ${INK_RUST}; }
 html .mechili-settings .s-reset:hover { border-color: ${INK_RUST}; background: rgba(140, 40, 24, 0.12); }
 /* the inventory strips at the screen edges: parchment, captions in ink; the tactic
@@ -718,7 +715,6 @@ html .mechili-test-battle {
 }
 html .mechili-scenario-editor :is(.se-head, .se-section) { border-color: rgba(90, 55, 20, 0.3); }
 html .mechili-scenario-editor :is(.se-title, .te-status, .se-status, .se-rules > summary, .se-grants > summary),
-html .mechili-test-battle .tb-title { color: ${INK_RUST}; }
 html .mechili-scenario-editor :is(.se-muted, .se-hint, .se-label, .se-rule > span),
 html .mechili-test-battle :is(.tb-earlier-head, .tb-earlier.other) { color: ${INK_MUTED}; }
 html .mechili-test-battle .tb-earlier { color: ${INK}; }

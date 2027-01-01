@@ -15,7 +15,7 @@ export interface ResolvedStats {
     projectileCount: number;
     /** projectile splash radius (0 = single-target); tech can multiply the type base */
     splashRadius: number;
-    /** × damage against buildings and walls (UnitType.buildingDamageMult × talent `buildingDamage`; 1 = none) */
+    /** × damage against walls and towers (UnitType.buildingDamageMult × talent `buildingDamage`; 1 = none) */
     buildingDamageMult: number;
     /** aim scatter (UnitType.aimSpread × talent `aimSpread`); undefined = the type has none */
     aimSpread: number | undefined;

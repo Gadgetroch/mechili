@@ -141,6 +141,12 @@
   "play": "Oyna",
   "inviteFriend": "+ Bir Arkadaşını Davet Et",
   "horde": "Komtur",
+  "komturMood": {
+    "low": "Komtur dengeyi korur: önde olanın üzerine yürür",
+    "medium": "Meşeler eksik ve Komtur sayıyor",
+    "high": "Komtur çileden çıktı, ikinizin de başı dertte",
+    "ultra": "Komtur hepinizin ölmesini istiyor"
+  },
   "advancedSettingsClosed": "Gelişmiş ayarlar ▸",
   "advancedSettingsOpen": "Gelişmiş ayarlar ▾",
   "imReady": "Ben hazırım",
@@ -151,7 +157,6 @@
   "cancel": "İptal etmek",
   "ok": "TAMAM",
   "roomMode": "Mod",
-  "preset": "Hazır ayar",
   "presets": {
     "standard": "Standart",
     "classic": "Klasik",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "ortada geçitli tepelik bir sur, gerisi düz",
   "money": "Tedarik",
   "startMoney": "Başlangıç tedariki",
+  "packSize": "Paket boyutu",
   "buysPerRound": "Tur başına alım",
   "walls": "Surlar",
   "postedUnits": "Mevzi birimleri",

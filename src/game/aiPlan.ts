@@ -28,6 +28,8 @@ export interface RecordedStep {
 
 /** room for this many new units per step in a virtual id */
 const STRIDE = 64;
+/** a buy "as big as it goes": more than any pack size, the builder takes what the seat's allows */
+const BIGGEST = 99;
 
 /** the virtual id of the `k`-th unit step `step` made */
 export function virtualId(step: number, k: number): number {
@@ -161,6 +163,12 @@ export interface MutationContext {
     ownPacks: readonly number[];
     /** the fields every action of the seat carries */
     actor: { team: Action['team']; seat?: number };
+    /** the unturned ground of a pack `size` times its type's own */
+    packFootprint: (typeId: string, size: number) => { cols: number; rows: number };
+    /** whether it may buy the Church's pack size */
+    sellsPackSize: boolean;
+    /** whether it may buy the Church's unit level */
+    sellsUnitLevel: boolean;
 }
 
 /** big: a strategy apart; medium: one pack or step; small: a pack a tile over */
@@ -239,10 +247,10 @@ export function mutatePlan(plan: Plan, ctx: MutationContext, rng: () => number, 
     /** everything the plan places: its buys and the movable packs (a move added in front when it has none) */
     const placed = (): { typeId: string; width: number; anchor: Spot; set: (anchor: Spot) => void }[] => [
         ...buys.map((b) => {
-            const o = optionOf(b.action.typeId);
+            const o = ctx.packFootprint(b.action.typeId, b.action.packSize ?? 1);
             return {
                 typeId: b.action.typeId,
-                width: o ? (b.action.rotated ? o.rows : o.cols) : 1,
+                width: b.action.rotated ? o.rows : o.cols,
                 anchor: b.action.anchor,
                 set: (anchor: Spot) => replaceBuy(b, { anchor: { col: Math.round(anchor.col), row: Math.round(anchor.row) } }),
             };
@@ -328,6 +336,27 @@ export function mutatePlan(plan: Plan, ctx: MutationContext, rng: () => number, 
                 }
                 work.unshift({ action: { kind: 'recruitLevel', ...ctx.actor } as Action, from: null });
                 return 'recruits at level 2';
+            },
+            () => {
+                // the next pack size, and every pack as big as it goes (the builder sets how big)
+                if (!ctx.sellsPackSize || buys.length === 0 || work.some((w) => w.action.kind === 'buyPackSize')) return null;
+                work.unshift({ action: { kind: 'buyPackSize', ...ctx.actor } as Action, from: null });
+                for (const b of buys) replaceBuy(b, { packSize: BIGGEST });
+                return 'bigger packs';
+            },
+            () => {
+                // its packs arrive a level higher from now on
+                if (!ctx.sellsUnitLevel || buys.length === 0 || work.some((w) => w.action.kind === 'buyUnitLevel')) return null;
+                work.unshift({ action: { kind: 'buyUnitLevel', ...ctx.actor } as Action, from: null });
+                return 'packs a level higher';
+            },
+            () => {
+                // one pack grown, or plain again
+                const b = ctx.sellsPackSize ? pickOf(rng, buys) : undefined;
+                if (!b) return null;
+                const plain = (b.action.packSize ?? 1) > 1;
+                replaceBuy(b, { packSize: plain ? 1 : BIGGEST });
+                return `${b.action.typeId} ${plain ? 'plain' : 'grown'}`;
             },
             () => {
                 const typeId = pickOf(rng, [...new Set(buys.map((b) => b.action.typeId))]);
@@ -418,11 +447,12 @@ export function placementsOf(plan: Plan, ctx: MutationContext): Placed[] {
         if (s.kind !== 'buy') return;
         const o = ctx.options.find((x) => x.id === s.typeId);
         if (!o) return;
+        const fp = ctx.packFootprint(s.typeId, s.packSize ?? 1);
         out.push({
             ref: { kind: 'buy', step },
             typeId: s.typeId,
-            width: s.rotated ? o.rows : o.cols,
-            depth: s.rotated ? o.cols : o.rows,
+            width: s.rotated ? fp.rows : fp.cols,
+            depth: s.rotated ? fp.cols : fp.rows,
             range: o.range,
             rotated: s.rotated,
             anchor: s.anchor,

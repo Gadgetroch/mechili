@@ -55,11 +55,12 @@ import type {
     Economy,
     LevelingSettings,
     MovePackSettings,
+    PackSizeSettings,
     RallyRouteSettings,
     SellSettings,
     TowerSettings,
 } from './settings';
-import { postPrice, postedUnitsRules, yearBoardExtraAllowed, rallyRouteBuyMax, type PostedUnitsMode, type WallsMode } from './settings';
+import { postPrice, postedUnitsRules, yearBoardExtraAllowed, rallyRouteBuyMax, rallyRouteCost, type PostedUnitsMode, type WallsMode } from './settings';
 import type { TechTree } from './tech';
 import { isSecondarySeat, primarySeatOf, seatIdsOf, type SeatDef, type SeatId } from './seats';
 import { colorForUnit } from './colors';
@@ -69,6 +70,8 @@ import { GROUND_UNIT_Y } from './groundQuality';
 import {
     isFixture,
     mountSeatAt,
+    boughtPackSize,
+    packSizeType,
     postSoloType,
     strongholdArcherSlotWorld,
     wallPostWorld,
@@ -100,6 +103,8 @@ export interface BuyAction {
     rotated: boolean;
     /** a wall turned the other way round (see Unit.flipped) */
     flipped?: boolean;
+    /** the pack this many times its type's own (the Church's pack size, see boughtPackSize); omitted = 1 */
+    packSize?: number;
 }
 /** buys a base rune into the seat's bag — unlimited; only supply (and escalating price) gates it */
 export interface BuyRuneAction {
@@ -264,7 +269,7 @@ export interface BuySellAbilityAction {
     kind: 'buySellAbility';
     team: Team;
 }
-/** grants one rally-route charge (Research Center, once per match) */
+/** grants one rally-route charge (Stronghold / Tent, up to rallyRouteBuyMax times a match) */
 export interface BuyRallyRouteAbilityAction {
     kind: 'buyRallyRouteAbility';
     team: Team;
@@ -370,6 +375,16 @@ export interface BuyBoostAction {
     kind: 'buyBoost';
     team: Team;
     boost: 'attack' | 'hp';
+}
+/** Church: every unit bought from now on arrives one level higher (and pays for it), for the rest of the match */
+export interface BuyUnitLevelAction {
+    kind: 'buyUnitLevel';
+    team: Team;
+}
+/** Church: the packs bought from now on hold more units (and cost as much more), for the rest of the match */
+export interface BuyPackSizeAction {
+    kind: 'buyPackSize';
+    team: Team;
 }
 /**
  * Gift supply to an ally seat (team modes only). Deducted from the sender
@@ -541,6 +556,8 @@ type ActionVariant =
     | BuyRoundSpeedBoostAction
     | BuyCreditAction
     | BuyBoostAction
+    | BuyUnitLevelAction
+    | BuyPackSizeAction
     | BuyRuneSlotAction
     | SetRuneSlotAction
     | UpgradeRuneWorksAction
@@ -644,6 +661,8 @@ interface LogEntry extends LoggedAction {
     deployedRoundBefore?: number;
     /** applyItem / removeItem / forgeInsert: slot index on the pack or oven */
     itemSlot?: number;
+    /** buyUnitLevel: the levels before (for undo) */
+    levelsBefore?: { unit: number; recruit: number };
     /** setRuneSlot: what the slot made before */
     runeBefore?: string;
     /** forgeFill: oven slots written (for undo) */
@@ -707,9 +726,14 @@ export interface ActionContext {
     seats: SeatDef[];
     /** per-SEAT recruit level for the running round (reset to 1 each round) */
     recruitLevel: number[];
-    /** per-SEAT sell state (own Command Tower): `owned` is permanent, `used` resets each round */
+    /** per-SEAT level bought units arrive at for the rest of the match (1 = none bought; see buyUnitLevel) */
+    unitLevel: number[];
+    /** per-SEAT pack size, 1–4, for the rest of the match (packSizeSettings.start at first; see buyPackSize) */
+    packSize: number[];
+    packSizeSettings: PackSizeSettings;
+    /** per-SEAT sell state (own Stronghold): `owned` is permanent, `used` resets each round */
     sellState: { owned: boolean[]; used: number[] };
-    /** per-SEAT Research Center: one-time rally-route purchase (permanent flag) */
+    /** per-SEAT: rally-route charges bought this match (see rallyRouteBuyMax) */
     rallyRouteBought: number[];
     /** per-SEAT Vanguard: one-time move-pack purchase (permanent flag) */
     movePackOwned: boolean[];
@@ -985,6 +1009,23 @@ export class ActionDispatcher {
         return this.boughtParts(unit)?.reduce((sum, p) => sum + p.refund, 0) ?? null;
     }
 
+    /**
+     * What an older piece pays back when a sell charge takes it: its price and every level / upgrade
+     * bought on top, at the sell factor. Null: it can't go — the base buildings a side starts with
+     * (bought extras can), a fixture of a building, a wall with archers posted on it (they would float).
+     */
+    private chargedSale(unit: Unit): number | null {
+        if (unit.type.structure && !unit.type.extra) return null;
+        if (isFixture(unit) || this.ctx.placement.hasPosts(unit)) return null;
+        return Math.round((this.ctx.economy.costOf(unit.type) + unit.upgradePaid) * this.ctx.sellSettings.refundFactor);
+    }
+
+    /** the supply `seat` gets when its sell spell takes `unit` (a sell charge at hand); null when it can't */
+    saleValue(seat: SeatId, unit: Unit): number | null {
+        if (unit.seat !== seat || unit.destroyed) return null;
+        return this.newSaleValue(seat, unit) ?? this.chargedSale(unit);
+    }
+
     /** the round's buy (or extras budget) a purchase took: free again (`by` −1), or taken again (+1) */
     private countPurchase(purchase: LogEntry, by: 1 | -1): void {
         const deploy = this.ctx.deployState;
@@ -1176,8 +1217,12 @@ export class ActionDispatcher {
         const seat = this.actorSeat(action);
         switch (action.kind) {
             case 'buy': {
-                const type = this.ctx.types.byId(action.typeId);
-                if (!type) return false;
+                const base = this.ctx.types.byId(action.typeId);
+                if (!base) return false;
+                // the size the buyer names: up to what the seat's pack size makes of it
+                const size = action.packSize ?? 1;
+                if (!Number.isInteger(size) || size < 1 || size > boughtPackSize(base, this.ctx.packSize[seat]!, this.ctx.packSizeSettings.maxPackCost)) return false;
+                const type = packSizeType(base, size);
                 const sandbox = this.ctx.editorSandbox === true;
                 // structures aren't buyable — except the board extras
                 if (!sandbox && type.structure && !type.extra) return false;
@@ -1541,7 +1586,7 @@ export class ActionDispatcher {
             case 'buyRallyRouteAbility': {
                 const max = rallyRouteBuyMax(this.ctx.climbAttacker, action.team);
                 if ((this.ctx.rallyRouteBought[seat] ?? 0) >= max) return false;
-                const cost = this.ctx.rallyRouteSettings.abilityCost;
+                const cost = rallyRouteCost(this.ctx.rallyRouteSettings, this.ctx.rallyRouteBought[seat] ?? 0);
                 if (!economy.spend(seat, cost)) return false;
                 entry.paid = cost;
                 this.ctx.rallyRouteBought[seat] = (this.ctx.rallyRouteBought[seat] ?? 0) + 1;
@@ -1596,21 +1641,13 @@ export class ActionDispatcher {
                     );
                     for (const e of entry.freedCharges) e.usedTactic = undefined;
                 } else {
-                    // Buildings you bought (extras: Ward Stone, Fire Bolt, wall) sell like
-                    // packs; the base buildings a side starts with never do
-                    if (unit.type.structure && !unit.type.extra) return false;
-                    // a fixture is part of its building, not a pack you trade — and a
-                    // wall with archers posted on it stays (they would float)
-                    if (isFixture(unit) || placement.hasPosts(unit)) return false;
+                    const refund = this.chargedSale(unit);
+                    if (refund === null) return false;
                     // per-round ability charges first, then one-shot card tactics
                     const sell = this.ctx.sellState;
                     const abilityCharges = sell.owned[seat] ? this.ctx.sellSettings.maxPerRound : 0;
                     if (sell.used[seat]! < abilityCharges) sell.used[seat]!++;
                     else if (!this.consumeTacticCharge(entry, seat, SELL_UNIT_ID)) return false;
-                    // the price and every level / upgrade bought on top, at the same factor
-                    const refund = Math.round(
-                        (economy.costOf(unit.type) + unit.upgradePaid) * this.ctx.sellSettings.refundFactor,
-                    );
                     parts = [{ unit, purchase: null, refund, items: [...unit.items], itemRounds: [...unit.itemAppliedRound] }];
                 }
                 entry.sold = parts;
@@ -1744,6 +1781,27 @@ export class ActionDispatcher {
                 if (!economy.spend(seat, cost)) return false;
                 entry.paid = cost;
                 state[seat]!++;
+                return true;
+            }
+            case 'buyPackSize': {
+                const cost = this.ctx.packSizeSettings.costs[this.ctx.packSize[seat]! - 1];
+                if (cost === undefined) return false; // the last one is bought
+                if (!economy.spend(seat, cost)) return false;
+                entry.paid = cost;
+                this.ctx.packSize[seat]!++;
+                return true;
+            }
+            case 'buyUnitLevel': {
+                // a commander's own level counts: the next one is bought, at that level's price
+                const own = this.ctx.types.commander(this.ctx.commander[seat] ?? '')?.effects?.recruitLevel ?? 1;
+                const next = Math.max(own, this.ctx.unitLevel[seat]!) + 1;
+                const cost = leveling.unitLevelCosts[next - 2];
+                if (cost === undefined) return false; // the last one is bought
+                if (!economy.spend(seat, cost)) return false;
+                entry.paid = cost;
+                entry.levelsBefore = { unit: this.ctx.unitLevel[seat]!, recruit: recruitLevel[seat]! };
+                this.ctx.unitLevel[seat] = next;
+                recruitLevel[seat] = Math.max(recruitLevel[seat]!, next);
                 return true;
             }
             case 'sendSupply': {
@@ -2489,6 +2547,15 @@ export class ActionDispatcher {
             }
             case 'buyBoost':
                 this.ctx.boostState[action.boost][seat]!--;
+                economy.credit(seat, e.paid!);
+                break;
+            case 'buyPackSize':
+                this.ctx.packSize[seat]!--;
+                economy.credit(seat, e.paid!);
+                break;
+            case 'buyUnitLevel':
+                this.ctx.unitLevel[seat] = e.levelsBefore!.unit;
+                this.ctx.recruitLevel[seat] = e.levelsBefore!.recruit;
                 economy.credit(seat, e.paid!);
                 break;
             case 'sendSupply':

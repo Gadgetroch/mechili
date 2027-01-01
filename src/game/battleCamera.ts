@@ -49,9 +49,9 @@ const DEG = Math.PI / 180;
 /** the shots: how long (seconds, min…max), pitch (degrees), heading off the viewer's (± degrees) */
 const WIDE = { seconds: [3.5, 5], pitch: 68, heading: 0 } as const;
 const MEDIUM = { seconds: [6, 9], minSeconds: 3, pitch: [42, 58], heading: [8, 35] } as const;
-const CLOSE = { seconds: [4, 6], pitch: [28, 38], heading: [10, 45], zoom: [28, 38], orbitDegPerSec: 6 } as const;
+const CLOSE = { seconds: [4, 6], pitch: [34, 44], heading: [10, 45], zoom: [48, 62], orbitDegPerSec: 6 } as const;
 /** after a medium shot, the chance the next is a close one (when a unit is worth it) */
-const CLOSE_CHANCE = 0.5;
+const CLOSE_CHANCE = 0.2;
 /** seconds without a fight before the camera goes wide */
 const LULL_SECONDS = 2.5;
 /** the end: a side down to this share of its units (or MIN_UNITS_LEFT) — the camera stays wide */
@@ -81,6 +81,33 @@ const FOCUS_SCREEN_Y = 0.42;
 const MANUAL_HOLD = 4;
 /** how many hot units are grouped (the hottest) — bounds the work in a big horde */
 const MAX_HOT = 64;
+
+/**
+ * The corner cameras: slanted, near enough to see the fight and far enough to see how the armies stand, one from each corner of the board. The angle stands, the aim
+ * follows the fight nearest to the corner. `headings`: off the viewer's — near left, near right, far left, far right.
+ */
+const CORNER = { headings: [-45, 45, -135, 135], pitch: 30, zoom: [62, 105], room: 1.6 } as const;
+/** a corner takes the nearest fight with at least this share of the hottest one's heat (a skirmish does not count) */
+const CORNER_HEAT_SHARE = 0.2;
+/** a corner stays with its fight at least this long, unless it dies down (seconds) */
+const CORNER_HOLD = 6;
+/** …and leaves it for one this much nearer to the corner (metres) */
+const CORNER_NEARER = GROUP_RADIUS * 1.5;
+
+/**
+ * The Komtur's cameras: one per camp his army comes from, behind it and a little to the side (`side`,
+ * degrees), so the walls and towers it climbs are seen from the face it climbs. `march`: following the
+ * army; `climb`: nearer and lower, on the spiders going up.
+ */
+const CAMP = { side: 35, march: { pitch: 38, zoom: [75, 130] }, climb: { pitch: 24, zoom: 58 } } as const;
+/** round the spot it follows, metres: the army's units it frames, and the climbers that belong to one climb */
+const CAMP_REACH = 30;
+const CLIMB_REACH = 13;
+/** a climb worth turning to: this many spiders on their way up (one that stands on top counts CLIMB_TOP) */
+const CLIMB_MIN = 1.5;
+const CLIMB_TOP = 0.4;
+/** a climb is left when nobody has been on it for this long (seconds) */
+const CLIMB_HOLD = 1.5;
 
 interface Spring {
     value: number;
@@ -140,11 +167,122 @@ type Shot =
     | { kind: 'medium'; length: number; pitch: number; heading: number; x: number; z: number }
     | { kind: 'close'; length: number; pitch: number; heading: number; zoom: number; orbit: number; unit: number; diedAt: number | null };
 
-export class BattleCamera {
-    private heat = new Float32Array(0);
+/** where the battle is hot, read from the actors: what every camera here aims by */
+class BattleHeat {
+    protected heat = new Float32Array(0);
     private lastHp = new Float32Array(0);
     private wasAlive = new Uint8Array(0);
-    private actorsSeen: readonly Actor[] | null = null;
+    protected actorsSeen: readonly Actor[] | null = null;
+
+    protected readHeat(actors: readonly Actor[], gameDt: number): void {
+        const n = actors.length;
+        if (this.actorsSeen !== actors || this.heat.length < n) {
+            const fresh = this.actorsSeen !== actors;
+            const heat = new Float32Array(n);
+            const lastHp = new Float32Array(n);
+            const wasAlive = new Uint8Array(n);
+            if (!fresh) {
+                heat.set(this.heat.subarray(0, Math.min(n, this.heat.length)));
+                lastHp.set(this.lastHp.subarray(0, Math.min(n, this.lastHp.length)));
+                wasAlive.set(this.wasAlive.subarray(0, Math.min(n, this.wasAlive.length)));
+            }
+            for (let i = fresh ? 0 : this.heat.length; i < n; i++) {
+                const a = actors[i]!;
+                lastHp[i] = a.hp + a.shieldHp;
+                wasAlive[i] = a.alive ? 1 : 0;
+            }
+            this.heat = heat;
+            this.lastHp = lastHp;
+            this.wasAlive = wasAlive;
+            this.actorsSeen = actors;
+        }
+        const fade = gameDt > 0 ? Math.pow(0.5, gameDt / HEAT_HALF_LIFE) : 1;
+        this.gained = 0;
+        for (let i = 0; i < n; i++) {
+            const a = actors[i]!;
+            let h = this.heat[i]! * fade;
+            const hp = a.hp + a.shieldHp;
+            const lost = this.lastHp[i]! - hp;
+            if (lost > 0 && a.maxHp > 0) h += (lost / a.maxHp) * HEAT_PER_HP_LOST * sizeWeight(a);
+            if (this.wasAlive[i] && !a.alive) h += HEAT_DEATH * sizeWeight(a);
+            this.gained += h - this.heat[i]! * fade;
+            this.heat[i] = h;
+            this.lastHp[i] = hp;
+            this.wasAlive[i] = a.alive ? 1 : 0;
+        }
+    }
+
+    /** the heat that came in with the last frame */
+    gained = 0;
+
+    /** the hottest units, and how hot */
+    hotSpots(actors: readonly Actor[]): { actor: Actor; heat: number }[] {
+        return this.hotUnits(actors).map((i) => ({ actor: actors[i]!, heat: this.heat[i]! }));
+    }
+
+    /** the hottest units (dead ones too: a death is worth seeing, where it fell) */
+    protected hotUnits(actors: readonly Actor[]): number[] {
+        const hot: number[] = [];
+        for (let i = 0; i < actors.length; i++) if (this.heat[i]! > 0.05) hot.push(i);
+        if (hot.length > MAX_HOT) {
+            hot.sort((a, b) => this.heat[b]! - this.heat[a]!);
+            hot.length = MAX_HOT;
+        }
+        return hot;
+    }
+
+    protected hottestGroup(actors: readonly Actor[], hot: readonly number[]): Group | null {
+        let best: Group | null = null;
+        for (const i of hot) {
+            const a = actors[i]!;
+            const g = this.groupAt(actors, hot, a.rx, a.rz);
+            if (!best || g.heat > best.heat) best = g;
+        }
+        return best;
+    }
+
+    /** the heat within GROUP_RADIUS of a point: its total, centre and spread */
+    protected groupAt(actors: readonly Actor[], hot: readonly number[], x: number, z: number): Group {
+        const r2 = GROUP_RADIUS * GROUP_RADIUS;
+        let heat = 0;
+        let sx = 0;
+        let sz = 0;
+        for (const i of hot) {
+            const a = actors[i]!;
+            const dx = a.rx - x;
+            const dz = a.rz - z;
+            if (dx * dx + dz * dz > r2) continue;
+            const h = this.heat[i]!;
+            heat += h;
+            sx += a.rx * h;
+            sz += a.rz * h;
+        }
+        if (heat <= 0) return { x, z, heat: 0, radius: 0 };
+        const cx = sx / heat;
+        const cz = sz / heat;
+        let spread = 0;
+        for (const i of hot) {
+            const a = actors[i]!;
+            if ((a.rx - x) ** 2 + (a.rz - z) ** 2 > r2) continue;
+            spread += ((a.rx - cx) ** 2 + (a.rz - cz) ** 2) * this.heat[i]!;
+        }
+        return { x: cx, z: cz, heat, radius: Math.sqrt(spread / heat) * 1.4 };
+    }
+
+    /** extra distance for the flyers over (x, z) within `r` (+ margin): the highest one's height × AIR_ZOOM_PER_METRE */
+    protected airOver(actors: readonly Actor[], x: number, z: number, r: number): number {
+        const reach = r + FRAME_MARGIN * 2;
+        let top = 0;
+        for (const a of actors) {
+            if (!a.alive || a.altitude <= 0 || a.cover) continue;
+            if ((a.rx - x) ** 2 + (a.rz - z) ** 2 > reach * reach) continue;
+            if (a.altitude > top) top = a.altitude;
+        }
+        return top * AIR_ZOOM_PER_METRE;
+    }
+}
+
+export class BattleCamera extends BattleHeat {
     /** units per team at the battle's start (structures don't count) */
     private startCount = new Map<string, number>();
 
@@ -369,18 +507,6 @@ export class BattleCamera {
         this.aim.pitch = shot.pitch;
     }
 
-    /** extra distance for the flyers over (x, z) within `r` (+ margin): the highest one's height × AIR_ZOOM_PER_METRE */
-    private airOver(actors: readonly Actor[], x: number, z: number, r: number): number {
-        const reach = r + FRAME_MARGIN * 2;
-        let top = 0;
-        for (const a of actors) {
-            if (!a.alive || a.altitude <= 0 || a.cover) continue;
-            if ((a.rx - x) ** 2 + (a.rz - z) ** 2 > reach * reach) continue;
-            if (a.altitude > top) top = a.altitude;
-        }
-        return top * AIR_ZOOM_PER_METRE;
-    }
-
     /** the unit for a close shot: alive, in the hottest spot, bigger ones first */
     private closeCandidate(actors: readonly Actor[], hot: readonly number[]): number | null {
         let best: number | null = null;
@@ -415,93 +541,6 @@ export class BattleCamera {
         return false;
     }
 
-    // ---- heat ----
-
-    private readHeat(actors: readonly Actor[], gameDt: number): void {
-        const n = actors.length;
-        if (this.actorsSeen !== actors || this.heat.length < n) {
-            const fresh = this.actorsSeen !== actors;
-            const heat = new Float32Array(n);
-            const lastHp = new Float32Array(n);
-            const wasAlive = new Uint8Array(n);
-            if (!fresh) {
-                heat.set(this.heat.subarray(0, Math.min(n, this.heat.length)));
-                lastHp.set(this.lastHp.subarray(0, Math.min(n, this.lastHp.length)));
-                wasAlive.set(this.wasAlive.subarray(0, Math.min(n, this.wasAlive.length)));
-            }
-            for (let i = fresh ? 0 : this.heat.length; i < n; i++) {
-                const a = actors[i]!;
-                lastHp[i] = a.hp + a.shieldHp;
-                wasAlive[i] = a.alive ? 1 : 0;
-            }
-            this.heat = heat;
-            this.lastHp = lastHp;
-            this.wasAlive = wasAlive;
-            this.actorsSeen = actors;
-        }
-        const fade = gameDt > 0 ? Math.pow(0.5, gameDt / HEAT_HALF_LIFE) : 1;
-        for (let i = 0; i < n; i++) {
-            const a = actors[i]!;
-            let h = this.heat[i]! * fade;
-            const hp = a.hp + a.shieldHp;
-            const lost = this.lastHp[i]! - hp;
-            if (lost > 0 && a.maxHp > 0) h += (lost / a.maxHp) * HEAT_PER_HP_LOST * sizeWeight(a);
-            if (this.wasAlive[i] && !a.alive) h += HEAT_DEATH * sizeWeight(a);
-            this.heat[i] = h;
-            this.lastHp[i] = hp;
-            this.wasAlive[i] = a.alive ? 1 : 0;
-        }
-    }
-
-    /** the hottest units (dead ones too: a death is worth seeing, where it fell) */
-    private hotUnits(actors: readonly Actor[]): number[] {
-        const hot: number[] = [];
-        for (let i = 0; i < actors.length; i++) if (this.heat[i]! > 0.05) hot.push(i);
-        if (hot.length > MAX_HOT) {
-            hot.sort((a, b) => this.heat[b]! - this.heat[a]!);
-            hot.length = MAX_HOT;
-        }
-        return hot;
-    }
-
-    private hottestGroup(actors: readonly Actor[], hot: readonly number[]): Group | null {
-        let best: Group | null = null;
-        for (const i of hot) {
-            const a = actors[i]!;
-            const g = this.groupAt(actors, hot, a.rx, a.rz);
-            if (!best || g.heat > best.heat) best = g;
-        }
-        return best;
-    }
-
-    /** the heat within GROUP_RADIUS of a point: its total, centre and spread */
-    private groupAt(actors: readonly Actor[], hot: readonly number[], x: number, z: number): Group {
-        const r2 = GROUP_RADIUS * GROUP_RADIUS;
-        let heat = 0;
-        let sx = 0;
-        let sz = 0;
-        for (const i of hot) {
-            const a = actors[i]!;
-            const dx = a.rx - x;
-            const dz = a.rz - z;
-            if (dx * dx + dz * dz > r2) continue;
-            const h = this.heat[i]!;
-            heat += h;
-            sx += a.rx * h;
-            sz += a.rz * h;
-        }
-        if (heat <= 0) return { x, z, heat: 0, radius: 0 };
-        const cx = sx / heat;
-        const cz = sz / heat;
-        let spread = 0;
-        for (const i of hot) {
-            const a = actors[i]!;
-            if ((a.rx - x) ** 2 + (a.rz - z) ** 2 > r2) continue;
-            spread += ((a.rx - cx) ** 2 + (a.rz - cz) ** 2) * this.heat[i]!;
-        }
-        return { x: cx, z: cz, heat, radius: Math.sqrt(spread / heat) * 1.4 };
-    }
-
     /** the living units' centre, wide enough for all of them */
     private wholeBattle(actors: readonly Actor[]): Group | null {
         let n = 0;
@@ -522,5 +561,224 @@ export class BattleCamera {
             far = Math.max(far, Math.hypot(a.rx - cx, a.rz - cz));
         }
         return { x: cx, z: cz, heat: 0, radius: far * 0.8 };
+    }
+}
+
+interface Corner {
+    heading: number;
+    /** from the board's middle to this corner, on the ground (length 1) */
+    dir: { x: number; z: number };
+    /** what it looks at while nobody fights: the units nearest to this spot */
+    rest: { x: number; z: number };
+    /** the followed fight, or null */
+    fight: { x: number; z: number; for: number } | null;
+    x: Spring;
+    z: Spring;
+    zoom: Spring;
+}
+
+/** the four corner cameras (see {@link CORNER}), all kept going at once: a cut to one finds it on its fight */
+export class CornerCameras extends BattleHeat {
+    private corners: Corner[] = [];
+
+    static readonly count = CORNER.headings.length;
+
+    /** a new battle: every corner starts over its own part of the board */
+    reset(homeHeading: number, halfW: number, halfH: number): void {
+        this.actorsSeen = null;
+        this.corners = CORNER.headings.map((off) => {
+            const heading = homeHeading + off * DEG;
+            const dir = { x: Math.sin(heading), z: Math.cos(heading) };
+            const rest = { x: dir.x * halfW * 0.5, z: dir.z * halfH * 0.5 };
+            const at = (value: number): Spring => ({ value, velocity: 0 });
+            return { heading, dir, rest, fight: null, x: at(rest.x), z: at(rest.z), zoom: at(CORNER.zoom[1]) };
+        });
+    }
+
+    /** one frame; `dt`: real seconds (the glide), `gameDt`: battle seconds (the heat) */
+    update(dt: number, gameDt: number, actors: readonly Actor[]): void {
+        if (dt <= 0) return;
+        this.readHeat(actors, gameDt);
+        const hot = this.hotUnits(actors);
+        const fights = hot.map((i) => this.groupAt(actors, hot, actors[i]!.rx, actors[i]!.rz));
+        const least = Math.max(MIN_GROUP_HEAT, CORNER_HEAT_SHARE * fights.reduce((max, g) => Math.max(max, g.heat), 0));
+        for (const c of this.corners) {
+            const near = (g: Group) => g.x * c.dir.x + g.z * c.dir.z;
+            let nearest: Group | null = null;
+            for (const g of fights) if (g.heat >= least && (!nearest || near(g) > near(nearest))) nearest = g;
+            let group: Group | null = null;
+            if (c.fight) {
+                c.fight.for += dt;
+                group = this.groupAt(actors, hot, c.fight.x, c.fight.z);
+                const better = nearest !== null && near(nearest) > near(group) + CORNER_NEARER;
+                if (group.heat < MIN_GROUP_HEAT * 0.5 || (c.fight.for > CORNER_HOLD && (group.heat < least || better))) group = c.fight = null;
+            }
+            if (!group && nearest) {
+                group = nearest;
+                c.fight = { x: group.x, z: group.z, for: 0 };
+            }
+            if (group && c.fight) {
+                c.fight.x = group.x;
+                c.fight.z = group.z;
+            } else group = this.unitsNear(actors, c.rest);
+            if (!group) continue; // nobody left: it stays where it is
+            const zoom = clamp((group.radius + FRAME_MARGIN) * ZOOM_PER_METRE * CORNER.room, CORNER.zoom[0], CORNER.zoom[1]) + this.airOver(actors, group.x, group.z, group.radius);
+            smoothDamp(c.x, group.x, PAN_SMOOTH, dt, PAN_MAX_SPEED);
+            smoothDamp(c.z, group.z, PAN_SMOOTH, dt, PAN_MAX_SPEED);
+            smoothDamp(c.zoom, zoom, ZOOM_SMOOTH, dt);
+        }
+    }
+
+    pose(corner: number): RigState {
+        const c = this.corners[corner]!;
+        return { x: c.x.value, z: c.z.value, zoom: c.zoom.value, heading: c.heading, pitch: CORNER.pitch * DEG };
+    }
+
+    /** the living units round the one nearest to a spot */
+    private unitsNear(actors: readonly Actor[], spot: { x: number; z: number }): Group | null {
+        const units = actors.filter((a) => a.alive && !a.unit.type.structure);
+        const from = (a: Actor) => (a.rx - spot.x) ** 2 + (a.rz - spot.z) ** 2;
+        let first: Actor | null = null;
+        for (const a of units) if (!first || from(a) < from(first)) first = a;
+        if (!first) return null;
+        const { rx, rz } = first;
+        const pack = units.filter((a) => (a.rx - rx) ** 2 + (a.rz - rz) ** 2 < (GROUP_RADIUS / 2) ** 2);
+        const mean = (of: (a: Actor) => number) => pack.reduce((sum, a) => sum + of(a), 0) / pack.length;
+        return { x: mean((a) => a.rx), z: mean((a) => a.rz), heat: 0, radius: GROUP_RADIUS / 2 };
+    }
+}
+
+interface Camp {
+    heading: number;
+    x: Spring;
+    z: Spring;
+    zoom: Spring;
+    pitch: Spring;
+    /** the spot it follows on the march */
+    at: { x: number; z: number };
+    /** the climb it is on, and for how long nobody has been climbing there */
+    climb: { x: number; z: number; empty: number } | null;
+    /** how much climbing is in its picture */
+    climbing: number;
+}
+
+const isHorde = (a: Actor) => a.alive && !a.unit.type.structure && (actorTeam(a) === 'horde' || !!a.unit.type.horde);
+const mean = (list: readonly Actor[]) => ({ x: list.reduce((s, a) => s + a.rx, 0) / list.length, z: list.reduce((s, a) => s + a.rz, 0) / list.length });
+const near = (a: Actor, p: { x: number; z: number }) => Math.hypot(a.rx - p.x, a.rz - p.z);
+
+/** the Komtur's two cameras (see {@link CAMP}); there are none until his army is on the field */
+export class CampCameras {
+    private camps: Camp[] = [];
+    /** which camp each of his units came from */
+    private readonly campOf = new Map<Actor, number>();
+
+    static readonly count = 2;
+
+    reset(): void {
+        this.camps = [];
+        this.campOf.clear();
+    }
+
+    get present(): boolean {
+        return this.camps.length > 0;
+    }
+
+    /** one frame; `dt`: real seconds (the glide) */
+    update(dt: number, actors: readonly Actor[], homeHeading: number): void {
+        if (dt <= 0) return;
+        const army = actors.filter(isHorde);
+        if (army.length > 0 && !this.present) this.muster(army, homeHeading);
+        if (!this.present) return;
+        for (const a of army) {
+            // hatched or raised on the way: with the army it stands next to
+            if (!this.campOf.has(a)) this.campOf.set(a, near(a, this.camps[0]!.at) <= near(a, this.camps[1]!.at) ? 0 : 1);
+        }
+        this.camps.forEach((c, i) => {
+            const own = army.filter((a) => this.campOf.get(a) === i);
+            // one army dead (or there was only one camp): it goes with the other
+            this.follow(c, own.length > 0 ? own : army, dt);
+        });
+    }
+
+    pose(camp: number): RigState {
+        const c = this.camps[camp]!;
+        return { x: c.x.value, z: c.z.value, zoom: c.zoom.value, heading: c.heading, pitch: c.pitch.value };
+    }
+
+    /** how much climbing the camera has in its picture (0: it is on the march, or still on its way there) */
+    climbing(camp: number): number {
+        return this.camps[camp]?.climbing ?? 0;
+    }
+
+    /** the army as it comes out of the woods, told apart by its two camps */
+    private muster(army: readonly Actor[], homeHeading: number): void {
+        const far = (from: { x: number; z: number }) => army.reduce((best, a) => (near(a, from) > near(best, from) ? a : best));
+        const a = far({ x: army[0]!.rx, z: army[0]!.rz });
+        const b = far({ x: a.rx, z: a.rz });
+        let spots = [{ x: a.rx, z: a.rz }, { x: b.rx, z: b.rz }];
+        for (let round = 0; round < 4; round++) {
+            for (const u of army) this.campOf.set(u, near(u, spots[0]!) <= near(u, spots[1]!) ? 0 : 1);
+            spots = spots.map((spot, i) => {
+                const own = army.filter((u) => this.campOf.get(u) === i);
+                return own.length > 0 ? mean(own) : spot;
+            });
+        }
+        this.camps = spots.map((at) => {
+            // it stands behind the army, on the viewer's side of its way
+            const behind = Math.hypot(at.x, at.z) > 15 ? Math.atan2(at.x, at.z) : homeHeading;
+            const toHome = Math.sin(homeHeading - behind) >= 0 ? 1 : -1;
+            const spring = (value: number): Spring => ({ value, velocity: 0 });
+            return {
+                heading: behind + toHome * CAMP.side * DEG,
+                x: spring(at.x),
+                z: spring(at.z),
+                zoom: spring(CAMP.march.zoom[1]),
+                pitch: spring(CAMP.march.pitch * DEG),
+                at: { ...at },
+                climb: null,
+                climbing: 0,
+            };
+        });
+    }
+
+    private follow(c: Camp, army: readonly Actor[], dt: number): void {
+        c.climbing = 0;
+        if (army.length === 0) return; // all dead: it stays where it is
+        // the march: the units round the spot it follows, which moves along with them
+        let pack = army.filter((a) => near(a, c.at) < CAMP_REACH);
+        if (pack.length === 0) {
+            const next = army.reduce((best, a) => (near(a, c.at) < near(best, c.at) ? a : best));
+            pack = army.filter((a) => near(a, { x: next.rx, z: next.rz }) < CAMP_REACH);
+        }
+        c.at = mean(pack);
+
+        // the climb: stay on it while someone is on the stone there, else the biggest one
+        const climbers = army.filter((a) => a.crawlY !== undefined);
+        const round = (p: { x: number; z: number }) => climbers.filter((a) => near(a, p) < CLIMB_REACH);
+        const weight = (list: readonly Actor[]) => list.reduce((s, a) => s + (a.crawlDir ? 1 : CLIMB_TOP), 0);
+        if (c.climb) {
+            const on = round(c.climb);
+            if (on.length > 0) Object.assign(c.climb, mean(on), { empty: 0 });
+            else if ((c.climb.empty += dt) > CLIMB_HOLD) c.climb = null;
+        }
+        if (!c.climb) {
+            let best = CLIMB_MIN;
+            for (const a of climbers) {
+                const on = round({ x: a.rx, z: a.rz });
+                const w = weight(on);
+                if (w < best) continue;
+                best = w;
+                c.climb = { ...mean(on), empty: 0 };
+            }
+        }
+
+        const aim = c.climb ?? c.at;
+        const spread = Math.sqrt(pack.reduce((s, a) => s + near(a, c.at) ** 2, 0) / pack.length) * 1.4;
+        const zoom = c.climb ? CAMP.climb.zoom : clamp((spread + FRAME_MARGIN) * ZOOM_PER_METRE * AUTO_ROOM, CAMP.march.zoom[0], CAMP.march.zoom[1]);
+        smoothDamp(c.x, aim.x, PAN_SMOOTH, dt, PAN_MAX_SPEED);
+        smoothDamp(c.z, aim.z, PAN_SMOOTH, dt, PAN_MAX_SPEED);
+        smoothDamp(c.zoom, zoom, ZOOM_SMOOTH, dt);
+        smoothDamp(c.pitch, (c.climb ? CAMP.climb.pitch : CAMP.march.pitch) * DEG, ANGLE_SMOOTH, dt);
+        if (c.climb && Math.hypot(c.x.value - c.climb.x, c.z.value - c.climb.z) < CLIMB_REACH) c.climbing = weight(round(c.climb));
     }
 }

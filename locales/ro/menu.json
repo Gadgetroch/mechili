@@ -141,6 +141,12 @@
   "play": "Juca",
   "inviteFriend": "+ Invită un prieten",
   "horde": "Komturul",
+  "komturMood": {
+    "low": "Komturul păstrează echilibrul: îl atacă pe cel care conduce",
+    "medium": "Lipsesc stejari, iar Komturul îi numără",
+    "high": "Komturul este furios, amândoi aveți necazuri",
+    "ultra": "Komturul vă vrea pe toți morți"
+  },
   "advancedSettingsClosed": "Setări avansate ▸",
   "advancedSettingsOpen": "Setări avansate ▾",
   "imReady": "Sunt gata",
@@ -151,7 +157,6 @@
   "cancel": "Anula",
   "ok": "Bine",
   "roomMode": "Mod",
-  "preset": "Presetare",
   "presets": {
     "standard": "Standard",
     "classic": "Clasic",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "un val deluros cu breșe la mijloc, restul plat",
   "money": "Provizii",
   "startMoney": "Provizii inițiale",
+  "packSize": "Mărimea pachetului",
   "buysPerRound": "Cumpărări pe rundă",
   "walls": "Ziduri",
   "postedUnits": "Unități de post",

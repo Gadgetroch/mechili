@@ -103,6 +103,52 @@ export function formatCpuLines(timings: CpuTimings, indent = ''): string[] {
 }
 
 /** Top-left performance readout — only shown when `?debug` is in the URL. */
+/**
+ * Phone (as the HUD's phone chrome: hudStyles): the one-liner small at the left, under the
+ * editor's ✎; open, the readout fills the screen and scrolls, its two buttons over it.
+ * (!important: the overlays' own looks are inline styles.)
+ */
+const COMPACT_DEBUG_CSS = `
+@media (pointer: coarse), (max-width: 599px), (max-height: 540px) {
+    .mechili-debug {
+        left: calc(10px + env(safe-area-inset-left)) !important;
+        top: calc(112px + env(safe-area-inset-top)) !important;
+        max-width: calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 10px !important;
+        padding: 3px 6px !important;
+    }
+    .mechili-debug.expanded {
+        position: fixed !important;
+        inset: 0 !important;
+        max-width: none;
+        z-index: 13000 !important;
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        border-radius: 0 !important;
+        padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)) !important;
+        background: rgba(8, 12, 6, 0.94) !important;
+        font-size: 11px !important;
+    }
+    .mechili-debug-dump, .mechili-debug-report {
+        position: fixed !important;
+        left: calc(10px + env(safe-area-inset-left)) !important;
+        z-index: 13001 !important;
+        padding: 8px 12px !important;
+    }
+    .mechili-debug-dump { bottom: calc(10px + env(safe-area-inset-bottom)) !important; }
+    .mechili-debug-report { bottom: calc(52px + env(safe-area-inset-bottom)) !important; }
+}`;
+
+function ensureCompactDebugStyle(): void {
+    if (document.getElementById('mechili-debug-compact')) return;
+    const style = document.createElement('style');
+    style.id = 'mechili-debug-compact';
+    style.textContent = COMPACT_DEBUG_CSS;
+    document.head.appendChild(style);
+}
+
 export class DebugOverlay {
     readonly el: HTMLDivElement;
     private accumulator = 0;
@@ -135,6 +181,7 @@ export class DebugOverlay {
     constructor(parent: HTMLElement, enabled = false) {
         this.el = document.createElement('div');
         this.el.className = 'mechili-debug';
+        ensureCompactDebugStyle();
         this.el.title = 'Click to copy perf report and collapse/expand';
         this.el.style.cssText = [
             'position:absolute',
@@ -320,6 +367,7 @@ export class DebugOverlay {
     /** shows whichever mode is active — collapsed one-liner or the full readout */
     private renderText(): void {
         this.el.textContent = this.collapsed ? this.lastSummary : this.lastHud;
+        this.el.classList.toggle('expanded', !this.collapsed);
     }
 
     private async copyReport(): Promise<void> {

@@ -112,6 +112,17 @@ export function cameraPathPlayer(meta: CameraPathMeta): CameraPathPlayer | null 
     return new CameraPathPlayer(d.samples, CAMERA_PATH_SMOOTH_SEC);
 }
 
+/** how soft a film flies its preview's camera (seconds): only enough to round the preview's few frames a second */
+const PREVIEW_SMOOTH_SEC = 0.1;
+
+/**
+ * The camera a preview was taken with, for the film made from it: the frame picked on the
+ * preview only fits that very shot (the automatic camera would aim anew, through the frame).
+ */
+export function previewCameraPlayer(samples: readonly number[]): CameraPathPlayer | null {
+    return samples.length >= FIELDS * 2 ? new CameraPathPlayer(samples, PREVIEW_SMOOTH_SEC) : null;
+}
+
 /** a stored path, evened out and smoothed: the pose at any moment of the battle */
 export class CameraPathPlayer {
     private readonly t0: number;

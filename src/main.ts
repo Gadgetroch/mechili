@@ -13,7 +13,7 @@ import {
     markIntroRosterReady,
     prefetchIntroRosterMmrs,
 } from './ui/introRoster';
-import { Game, type GameReplayOptions, type GameSpectateOptions, type MatchLoadWait } from './game/game';
+import { Game, type GameReplayOptions, type GameSpectateOptions, type ReplayCameras, type MatchLoadWait } from './game/game';
 import { handOffCamera } from './game/reloadCamera';
 import { audio, LOGO_LINE_COUNT, playMatchMusic, playMenuMusic } from './game/audio';
 import { mergeCarries, type BattleCarry } from './game/battleCarry';
@@ -133,8 +133,9 @@ import { builtInCampaigns, campaignLevel, campaignSummary, completedLevels, isBu
 import { loadedLandscape, loadLandscape } from './game/landscape';
 import { discardPrewarmedRenderer, prewarmGpu } from './game/gpuWarmup';
 import { initInputCapabilities, noteGamepadActivity } from './game/inputCapabilities';
+import { loadKeptViews, saveKeptViews } from './game/filmMemory';
 import { applySteamLanguageDefault, debugEnabled, effectiveDpr, GRAPHICS_PRESETS, onPrefsChange, overridePrefs, prefs, updatePrefs } from './game/prefs';
-import { cameraPathFor, cameraPathPlayer, setCameraPathUse } from './game/cameraPath';
+import { cameraPathFor, cameraPathPlayer, previewCameraPlayer, setCameraPathUse } from './game/cameraPath';
 import { decodeTerrainText, draftTerrainText, setDraftTerrain } from './game/scenario/scenarioTerrain';
 import { openSettings } from './ui/settings';
 import { openAbout } from './ui/about';
@@ -149,6 +150,7 @@ import {
     type YearRoundWinner,
     type GameSettings,
 } from './game/settings';
+import { komturCardHtml } from './menu/komturCard';
 import { ROOM_PRESETS } from './menu/roomPresets';
 import { localizeRoster, type CanonicalSeatDef, type SeatId } from './game/seats';
 import {
@@ -1133,11 +1135,13 @@ menu.innerHTML = `
                         <select class="cg-players"></select>
                     </label>
                     <!-- the kind of match: a preset writes its values over the settings below -->
-                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:preset"></span>
+                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:roomMode"></span>
                         <div class="m-segmented cg-preset" role="radiogroup">
                             ${ROOM_PRESETS.map((p) => `<button type="button" role="radio" data-preset="${p.id}"></button>`).join('')}
                         </div>
                     </div>
+                    <!-- the Komtur: how strong his waves are -->
+                    ${komturCardHtml()}
                 </div>
                 <!-- the advanced toggle, and Reset whenever any setting (basic or advanced) is gold -->
                 <div class="m-lobby-settings-row">
@@ -1181,11 +1185,11 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:stronghold"></span>
                         <select class="cg-stronghold"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:horde"></span>
-                        <select class="cg-horde"></select>
-                    </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:pace"></span>
                         <select class="cg-pace"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:packSize"></span>
+                        <select class="cg-pack-size"></select>
                     </label>
                     <hr class="m-field-line">
                     <!-- the place -->
@@ -1209,7 +1213,6 @@ menu.innerHTML = `
                 <!-- Back left, Start right, across the column's full width -->
                 <div class="m-lobby-footer">
                     <button class="m-btn m-small m-cancel" style="display:none"></button>
-                    <button class="m-btn m-small m-practice-tutorial" data-mode="tutorial" data-i18n="menu:tutorial" style="display:none"></button>
                     <button class="m-btn m-small" data-mode="startstar" style="display:none"></button>
                 </div>
             </div>
@@ -1565,8 +1568,6 @@ function hideGuestStartWait(): void {
     startStarBtn.disabled = false;
 }
 const cancelEl = menu.querySelector<HTMLButtonElement>('.m-cancel')!;
-/** the way back to the lessons, in the Practice lobby */
-const practiceTutorialEl = menu.querySelector<HTMLButtonElement>('.m-practice-tutorial')!;
 const spModeEl = menu.querySelector<HTMLDivElement>('[data-view="sp"]')!;
 const spScenariosEl = menu.querySelector<HTMLDivElement>('[data-view="sp-editor"]')!;
 const spCampaignsEl = menu.querySelector<HTMLDivElement>('[data-view="sp-campaigns"]')!;
@@ -1881,7 +1882,6 @@ function resetSessionChrome(): void {
     statusEl.style.display = 'none';
     statusEl.textContent = '';
     cancelEl.style.display = 'none';
-    practiceTutorialEl.style.display = 'none';
     startStarBtn.style.display = 'none';
     clearRosterTable();
     clearLobbySettings();
@@ -2059,6 +2059,7 @@ initProfileEditor({
     usernameTextEl,
     isMenuBusy: () => started || !!pending,
     watchReplay: startReplayWatch,
+    filmReplay: autoFilmReplay,
     openLoadout: () => loadoutCornerEl.click(),
     onRefresh: () => {
         profilePlate.refresh();
@@ -3394,6 +3395,7 @@ let filmBusy = false;
 
 function openReplayView(record: MatchTelemetry, key: string, round: number, seat = recordingSeat(record)): void {
     testBattleReplay = false;
+    replayCameras = { auto: false, corner: null, kept: loadKeptViews() };
     currentReplayRecord = record;
     currentReplayKey = key;
     replaySeat = seat;
@@ -3435,6 +3437,9 @@ function openReplayView(record: MatchTelemetry, key: string, round: number, seat
     setReplayUrlRound(replayRound);
     followReplayRound();
 }
+
+/** the open replay's camera keys (kept over its rebuilds; the views on them stay for the next, filmMemory.ts) */
+let replayCameras: ReplayCameras = { auto: false, corner: null, kept: loadKeptViews() };
 
 /** the seat a replay is watched from (Game's replay.seat) — starts as the one that recorded it */
 let replaySeat = 0;
@@ -3498,6 +3503,11 @@ function buildReplayGame(opts: { round: number | 'end'; practice?: boolean }): v
     const game = activeGame as Game | null;
     if (game && !opts.practice) {
         game.cameraPathReplay = currentReplayKey;
+        game.replayCameras = replayCameras;
+        game.onReplayCameraKept = (key, kept) => {
+            saveKeptViews(replayCameras.kept);
+            void import('./game/replayFilm').then((film) => film.showFilmNote(wrapper, kept ? `This view is on key ${key} now` : `Key ${key} has its own view again`));
+        };
         game.onCameraPathStored = refreshReplayCameraPath;
     }
 }
@@ -3599,9 +3609,8 @@ function rebuildReplay(target: number | 'end'): void {
 /**
  * "Preview Round N", and from its player the film (wide or a Short): the round's battle rendered into an .mp4,
  * frame by frame (replayFilm.ts — loaded only here, with its encoder
- * library). The film is taken in a rebuild at Ultra (in effect for the take
- * only, never saved); the preview right away, with the player's own
- * graphics. Afterwards the replay is rebuilt at that round again, ready for
+ * library). The film is taken in a rebuild at Ultra, the preview in one at
+ * Minimal (in effect for the take only, never saved). Afterwards the replay is rebuilt at that round again, ready for
  * another take, from the same shot.
  */
 /** the last preview taken: after a film it opens again, as it was set, to film once more */
@@ -3610,12 +3619,15 @@ let lastFilmPreview: {
     round: number;
     video: Blob;
     seconds: number;
-    sound: import('./game/replayFilm').FilmSoundParts | null;
+    /** the cameras it was taken with: its films fly the same */
+    shots: import('./game/replayFilm').FilmShot[];
+    grid: import('./game/replayFilm').PreviewGrid | null;
+    took: number;
 } | null = null;
 
 async function openReplayFilm(
     kind: 'film' | 'short' | '2k' | 'preview',
-    /** a film: what the preview was set to (range, format, area, mix) */
+    /** a film: what the preview was set to (range, format, area) */
     state: import('./game/replayFilm').PreviewState | null = null,
 ): Promise<void> {
     if (!activeGame || !currentReplayRecord || replayLoaderEl || filmBusy) return;
@@ -3636,40 +3648,20 @@ async function shootReplayFilm(
     if (!activeGame) return;
     // the shot the viewer set survives the rebuilds
     const camera = activeGame.filmCamera;
-    const keepCamera = () => {
-        const game = activeGame as Game | null;
-        if (game) game.filmCamera = camera;
-    };
-    // the film draws at its preset (a rebuild with it, not saved); the preview as the screen does
-    const preset = film.FILM_SPECS[kind].preset;
-    const restorePrefs = preset ? overridePrefs(GRAPHICS_PRESETS[preset]) : () => undefined;
-    let result: Awaited<ReturnType<typeof film.filmBattle>>;
-    try {
-        if (preset) {
-            await withReplayLoader(roundLoadingText(round), () => {
-                rebuildReplay(round);
-                keepCamera();
-            });
-        }
-        replayControlsPanel?.setPracticing(true);
-        const game = activeGame as Game | null;
-        // the viewer's own camera move of this round, when kept and switched on (over the auto camera)
-        if (game) game.filmCameraPath = cameraPathPlayer({ replay: currentReplayKey, seat: replaySeat, round });
-        result = game
-            ? await film.filmBattle(game, threeCanvas, wrapper, round, kind, state?.range ?? null, state?.area ?? null, state?.mix)
-            : { ok: false, reason: 'no replay' };
-    } finally {
-        restorePrefs();
-    }
+    // a film from a preview flies the preview's camera, whichever that was: its frame was picked on that shot
+    const shot = kind !== 'preview' && lastFilmPreview?.record === currentReplayRecord && lastFilmPreview.round === round ? lastFilmPreview : null;
+    /** the preview from every camera (the camera setting "Multi") */
+    const multi = kind === 'preview' && prefs().multiCameraPreview;
+    const result = await takeReplayFilm(film, kind, round, camera, state, shot?.shots ?? null, multi);
     await withReplayLoader(roundLoadingText(round), () => {
         rebuildReplay(round);
-        keepCamera();
+        if (activeGame) activeGame.filmCamera = camera;
     });
     const reopen = (preview: NonNullable<typeof lastFilmPreview>, as: typeof state) =>
-        film.showPreviewPlayer(wrapper, preview.video, round, preview.seconds, preview.sound, (chosen) => void openReplayFilm(chosen.format, chosen), as);
+        film.showPreviewPlayer(wrapper, preview.video, round, preview.seconds, (chosen) => void openReplayFilm(chosen.format, chosen), as, preview.grid, preview.took);
     if (result.ok && result.video) {
         // the preview plays on the spot; "Film in 4K" takes the real one from the same shot
-        lastFilmPreview = { record: currentReplayRecord, round, video: result.video, seconds: result.seconds, sound: result.sound };
+        lastFilmPreview = { record: currentReplayRecord, round, video: result.video, seconds: result.seconds, shots: result.shots, grid: result.grid, took: result.took };
         reopen(lastFilmPreview, null);
         return;
     }
@@ -3680,6 +3672,104 @@ async function shootReplayFilm(
         wrapper,
         result.ok ? `Filmed ${result.seconds.toFixed(1)} s of round ${round} → ${result.file}` : `Film stopped: ${result.reason}`,
     );
+}
+
+/** one take of `round`'s battle, in a rebuild at its graphics; the replay is left as the take ended (the caller rebuilds it) */
+async function takeReplayFilm(
+    film: typeof import('./game/replayFilm'),
+    kind: 'film' | 'short' | '2k' | 'preview',
+    round: number,
+    camera: Game['filmCamera'],
+    state: import('./game/replayFilm').PreviewState | null,
+    /** the preview's cameras, to fly again */
+    shots: readonly import('./game/replayFilm').FilmShot[] | null,
+    multi: boolean,
+): Promise<import('./game/replayFilm').FilmResult> {
+    // film and preview draw at their preset (a rebuild with it, not saved)
+    const preset = film.FILM_SPECS[kind].preset;
+    const restorePrefs = preset ? overridePrefs(GRAPHICS_PRESETS[preset]) : () => undefined;
+    try {
+        if (preset) {
+            await withReplayLoader(roundLoadingText(round), () => {
+                rebuildReplay(round);
+                if (activeGame) activeGame.filmCamera = camera;
+            });
+        }
+        replayControlsPanel?.setPracticing(true);
+        const game = activeGame as Game | null;
+        if (game) {
+            game.filmShots =
+                shots?.map((s) => ('zoom' in s ? { poseAt: () => s } : (previewCameraPlayer(s) ?? { poseAt: () => camera }))) ?? null;
+            // the viewer's own camera move of this round, when kept and switched on (over the auto camera)
+            game.filmCameraPath = multi ? null : cameraPathPlayer({ replay: currentReplayKey, seat: replaySeat, round });
+        }
+        return game
+            ? await film.filmBattle(game, threeCanvas, wrapper, round, kind, state?.range ?? null, state?.cuts ?? null, multi)
+            : { ok: false, reason: 'no replay' };
+    } finally {
+        restorePrefs();
+    }
+}
+
+/** which rounds the replay list's Short / 4K buttons film: the last one fought, or every one, each its own video */
+const AUTO_FILM_ROUNDS = 'last' as 'last' | 'all';
+/** how long a replay opened to be filmed may take to stand (its level or map loads first), ms */
+const AUTO_FILM_OPEN_MS = 30_000;
+
+/**
+ * The replay list's "Short" and "4K": the replay opened and filmed without a hand on it — per round a
+ * preview from every camera, "Auto cut" over all of it, and the film of the whole battle into the downloads.
+ */
+async function autoFilmReplay(id: string, side: 'a' | 'b', format: 'short' | 'film'): Promise<void> {
+    if (filmBusy) return;
+    filmBusy = true;
+    try {
+        await startReplayWatch(id, side, Infinity);
+        const record = currentReplayRecord;
+        if (!record || currentReplayKey !== `${id}:${side}`) return; // not found: the menu says so
+        const openBy = performance.now() + AUTO_FILM_OPEN_MS;
+        while (!activeGame && performance.now() < openBy) await new Promise((r) => setTimeout(r, 50));
+        const opened = activeGame as Game | null;
+        if (!opened) return;
+        const film = await import('./game/replayFilm');
+        const camera = opened.filmCamera;
+        const rounds = Array.from({ length: replayLastRound(record) }, (_, i) => i + 1);
+        // the last one fought: a round given up in its deployment has no battle, then the one before
+        if (AUTO_FILM_ROUNDS === 'last') rounds.reverse();
+        const files: string[] = [];
+        let problem = '';
+        for (const round of rounds) {
+            const result = await autoFilmRound(film, format, round, camera);
+            if (result.ok) {
+                if (result.file) files.push(result.file);
+                if (AUTO_FILM_ROUNDS === 'last') break;
+            } else if (result.why !== 'no-battle') {
+                problem = `Film stopped: ${result.reason}`;
+                break;
+            }
+        }
+        await withReplayLoader(roundLoadingText(replayRound), () => {
+            rebuildReplay(replayRound);
+            (activeGame as Game | null)?.pauseReplay();
+        });
+        const done = files.length ? `Filmed → ${files.join(', ')}` : '';
+        film.showFilmNote(wrapper, [done, problem].filter(Boolean).join(' — ') || 'No battle to film in this replay');
+    } finally {
+        filmBusy = false;
+    }
+}
+
+async function autoFilmRound(
+    film: typeof import('./game/replayFilm'),
+    format: 'short' | 'film',
+    round: number,
+    camera: Game['filmCamera'],
+): Promise<import('./game/replayFilm').FilmResult> {
+    const preview = await takeReplayFilm(film, 'preview', round, camera, null, null, true);
+    if (!preview.ok) return preview;
+    const state = preview.grid && film.autoFilmState(preview.grid, preview.seconds, format);
+    if (!state) return { ok: false, reason: 'nothing was fought', why: 'no-battle' };
+    return takeReplayFilm(film, format, round, camera, state, preview.shots, false);
 }
 
 /**
@@ -4433,15 +4523,17 @@ function wireHostedHub(
             let changed = false;
             for (const [key, value] of Object.entries(incoming)) {
                 // the player count goes by lobbyResize; nothing but what a setting can hold
-                if (key === 'mode' || value === undefined) continue;
+                if (key === 'mode' || value === undefined || (key === 'map' && value === null)) continue;
                 const was = target[key];
-                if (was !== undefined && typeof value !== typeof was) continue;
+                // (the fixed side HP is a number or null: either may follow the other)
+                const fits = key === 'fixedSideHp' ? value === null || typeof value === 'number' : was === undefined || typeof value === typeof was;
+                if (!fits) continue;
                 if (JSON.stringify(was) === JSON.stringify(value)) continue;
                 target[key] = value;
                 changed = true;
             }
-            // no scenario picked any more: the generated terrain
-            if (!('map' in incoming) && target.map !== undefined) {
+            // no scenario picked any more (left out, or null by the wire): the generated terrain
+            if (incoming.map == null && target.map !== undefined) {
                 delete target.map;
                 changed = true;
             }
@@ -4737,7 +4829,6 @@ function openPracticeLobby(mode: CustomGameMode, correspondence = false): void {
     startStarBtn.style.display = '';
     cancelEl.textContent = t('menu:back');
     cancelEl.style.display = '';
-    practiceTutorialEl.style.display = correspondence ? 'none' : '';
 }
 
 function startPracticeMatch(): void {

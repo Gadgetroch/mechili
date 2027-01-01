@@ -13,7 +13,7 @@ import type { BattleMap } from './map';
 import type { WaterMap } from './water';
 import type { PlacementController } from './placement';
 import type { SeatDef, SeatId } from './seats';
-import type { Economy, LevelingSettings, TowerSettings } from './settings';
+import { postedUnitsRules, type Economy, type LevelingSettings, type PostedUnitsMode, type TowerSettings } from './settings';
 import type { ResolvedStats, TechTree } from './tech';
 import type { Loadout } from './techCatalog';
 import type { Unit } from './units';
@@ -26,7 +26,7 @@ export interface AiThinkMatchDeps {
     techTree: TechTree;
     economy: Economy;
     map: BattleMap;
-    settings: { towers: TowerSettings; leveling: LevelingSettings; deploy: { flankSpawnSeconds?: number }; strongholdMode: string };
+    settings: { towers: TowerSettings; leveling: LevelingSettings; deploy: { flankSpawnSeconds?: number }; strongholdMode: string; postedUnits?: PostedUnitsMode };
     seats: () => readonly SeatDef[];
     seatReady: () => readonly boolean[];
     flankSpawnMult: () => readonly number[];
@@ -167,6 +167,7 @@ export class AiThinkMatch {
             boardHalfW: m.map.halfW,
             boardHalfZ: m.map.halfH,
             strongholdLifeline: m.settings.strongholdMode === 'lifeline',
+            postedScore: postedUnitsRules(m.settings.postedUnits).scores,
             terrain: terrain
                 ? { cols: (terrain.nx - 1) / 2, rows: (terrain.nz - 1) / 2, halfW: terrain.halfW, halfH: terrain.halfH, heights: terrain.heights.slice(), iceTop: terrain.iceTop }
                 : null,

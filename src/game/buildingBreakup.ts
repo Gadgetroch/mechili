@@ -16,8 +16,9 @@
  */
 import {
     Bone, Box3, BufferAttribute, BufferGeometry, DoubleSide, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3,
-    type Camera, type Group, type Object3D, type Scene, type WebGLRenderer,
+    type Camera, type Group, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
+import { compileFor } from './gpuWarmup';
 import { isWoodTexel, texelAt, texelsOf } from './buildingColors';
 import { damageSide } from './buildingDamage';
 import { attachBuildingSnow, preserveBuildingSnow } from './buildingSnow';
@@ -477,6 +478,9 @@ function makeWreck(
     wreck.receiveShadow = src.receiveShadow;
     if (src.customDepthMaterial) wreck.customDepthMaterial = src.customDepthMaterial;
     wreck.frustumCulled = false;
+    // only sorts the draw order: left to three.js, it skins every vertex in the frame the building falls
+    if (!src.geometry.boundingSphere) src.geometry.computeBoundingSphere();
+    wreck.boundingSphere = src.geometry.boundingSphere!.clone();
     wreck.raycast = () => {};
     src.updateWorldMatrix(true, false);
     const centres: Vector3[] = [];
@@ -834,32 +838,51 @@ export function endBuildingBreakup(): void {
 /** what walls' wrecks are compiled already */
 const wallsWarm = new WeakMap<WebGLRenderer, Set<WallKind>>();
 
-/** Split and compile ahead of time, at a battle's start: the collapse itself must not stutter. */
-export function warmBuildingBreakup(roots: Iterable<Group>, renderer: WebGLRenderer, camera: Camera, scene: Scene): void {
+/** The wreckage of a building not prepared yet, one part at a time (splitting a model takes tens of ms). */
+export function* wrecksToWarm(root: Group, renderer: WebGLRenderer): Generator<{ wreck: SkinnedMesh; free: () => void }> {
     const pieces = CHUNKS[prefs().buildingDamage];
     if (pieces === 0) return;
-    for (const root of roots) {
-        // a wall: only its shaders (its shape is its own, and split when it falls)
-        const wall = WALL_CHUNKS[prefs().buildingDamage] > 0 ? wallPartsOf(root) : null;
-        if (wall) {
-            const done = wallsWarm.get(renderer) ?? new Set<WallKind>();
-            wallsWarm.set(renderer, done);
-            if ([...wall.keys()].every((k) => done.has(k))) continue;
-            for (const k of wall.keys()) done.add(k);
-            for (const { wreck } of makeWallWrecks(root, wall)) {
-                void renderer.compileAsync(wreck, camera, scene).finally(() => {
+    // a wall: only its shaders (its shape is its own, and split when it falls)
+    const wall = WALL_CHUNKS[prefs().buildingDamage] > 0 ? wallPartsOf(root) : null;
+    if (wall) {
+        const done = wallsWarm.get(renderer) ?? new Set<WallKind>();
+        wallsWarm.set(renderer, done);
+        if ([...wall.keys()].every((k) => done.has(k))) return;
+        for (const k of wall.keys()) done.add(k);
+        for (const { wreck } of makeWallWrecks(root, wall)) {
+            yield {
+                wreck,
+                free: () => {
                     wreck.skeleton.dispose();
                     wreck.geometry.dispose();
-                });
-            }
-            continue;
+                },
+            };
         }
-        root.traverse((o) => {
-            if (!isWhole(o) || (o.userData.breakupWarm === o.material && o.userData.breakupPieces === pieces)) return;
-            o.userData.breakupWarm = o.material;
-            o.userData.breakupPieces = pieces;
-            const { wreck } = makeWreck(o);
-            void renderer.compileAsync(wreck, camera, scene).finally(() => wreck.skeleton.dispose());
-        });
+        return;
+    }
+    const whole: Mesh<BufferGeometry, MeshStandardMaterial>[] = [];
+    root.traverse((o) => {
+        if (isWhole(o) && !(o.userData.breakupWarm === o.material && o.userData.breakupPieces === pieces)) whole.push(o);
+    });
+    for (const o of whole) {
+        o.userData.breakupWarm = o.material;
+        o.userData.breakupPieces = pieces;
+        const { wreck } = makeWreck(o);
+        yield { wreck, free: () => wreck.skeleton.dispose() };
+    }
+}
+
+/** Split and compile ahead of time: the collapse itself must not stutter. `target`: what the scene is drawn into. */
+export function warmBuildingBreakup(
+    roots: Iterable<Group>,
+    renderer: WebGLRenderer,
+    camera: Camera,
+    scene: Scene,
+    target: WebGLRenderTarget | null,
+): void {
+    for (const root of roots) {
+        for (const { wreck, free } of wrecksToWarm(root, renderer)) {
+            void compileFor(renderer, target, wreck, camera, scene).finally(free);
+        }
     }
 }

@@ -24,6 +24,12 @@ export function modelTextureBudget(): number | null {
     return touchFirstDevice() ? 1024 : 2048;
 }
 
+/**
+ * Anisotropic filtering of the models' textures: roofs, walls and decks seen at a slant stay
+ * sharp instead of falling back to a blurred mip (three.js clamps it to what the card can do).
+ */
+const DESKTOP_ANISOTROPY = 8;
+
 const TEXTURE_SLOTS = [
     'map',
     'normalMap',
@@ -77,10 +83,11 @@ export function markSharedAssets(root: Object3D): void {
     });
 }
 
-/** Shrinks every texture under `root` to the budget (and marks it all shared). Call before cloning. */
+/** Shrinks every texture under `root` to the budget, sets its filtering, and marks it all shared. Call before cloning. */
 export function applyTextureBudget(root: Object3D, maxSize: number): void {
     markSharedAssets(root);
     const seen = new Set<Texture>();
+    const anisotropy = touchFirstDevice() ? 1 : DESKTOP_ANISOTROPY;
     root.traverse((o) => {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
@@ -91,9 +98,10 @@ export function applyTextureBudget(root: Object3D, maxSize: number): void {
             if (!m) continue;
             for (const slot of TEXTURE_SLOTS) {
                 const tex = (m as unknown as Record<string, Texture | undefined>)[slot];
-                if (!tex || (tex as { isCompressedTexture?: boolean }).isCompressedTexture) continue;
-                if (seen.has(tex)) continue;
+                if (!tex || seen.has(tex)) continue;
                 seen.add(tex);
+                tex.anisotropy = Math.max(tex.anisotropy, anisotropy);
+                if ((tex as { isCompressedTexture?: boolean }).isCompressedTexture) continue;
                 downscale(tex, maxSize);
             }
         }

@@ -11,6 +11,14 @@
     "name": "Angrebsboost",
     "description": "Permanent hærdækkende skadeforøgelse. Første niveau +{{attackPct}}%; køb niveauer i rækkefølge (koster {{costs}})."
   },
+  "unit_level": {
+    "name": "Enheder på niveau 2",
+    "description": "Resten af kampen ankommer købte enheder på niveau {{level}} og koster {{pct}} mere."
+  },
+  "pack_size": {
+    "name": "Pakkestørrelse ×2",
+    "description": "Resten af kampen har købte pakker op til {{n}}× så mange enheder til {{n}}× prisen. Ingen pakke vokser over en pris på {{max}}."
+  },
   "hp_boost": {
     "name": "HP-boost",
     "description": "Permanent HP-boost for hele hæren. Første niveau +{{hpPct}}%; køb niveauer i rækkefølge (koster {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Samlingsrute",
-    "description": "Tilføj én rallyrute-ladning til din trylleformularstribe. Én gang pr. kamp."
+    "description": "Tilføj én rallyrute-ladning til din trylleformularstribe."
   },
   "move_pack": {
     "name": "Flyt Pack",

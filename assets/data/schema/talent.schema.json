@@ -45,7 +45,7 @@
             },
             "buildingDamage": {
               "type": "number",
-              "description": "× the type's damage against buildings and walls (UnitType.buildingDamageMult)"
+              "description": "× the type's damage against walls and towers (UnitType.buildingDamageMult)"
             },
             "aimSpread": {
               "type": "number",

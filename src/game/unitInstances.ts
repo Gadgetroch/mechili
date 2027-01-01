@@ -6,6 +6,7 @@ import {
     Matrix4,
     type BufferAttribute,
     type Group,
+    type Material,
     type MeshStandardMaterial,
     type Object3D,
     type Scene,
@@ -36,6 +37,7 @@ import {
     type InstancePart,
 } from './unitModels';
 import { attachBuildingSnow } from './buildingSnow';
+import { drawFarTriangles, poolGeometry } from './farTriangles';
 import {
     attachInstancedSkin,
     flagInstancedSkinUpload,
@@ -109,6 +111,8 @@ export class UnitInstanceRenderer {
     private readonly ownerPool = new WeakMap<Group, PoolMeta>();
     private readonly scene: Scene;
     private needsColor = false;
+    /** a model's materials, one set for all its pools (both sides, alive and dead); the pink horde has its own */
+    private readonly looks = new Map<string, Look>();
 
     constructor(scene: Scene) {
         this.scene = scene;
@@ -245,9 +249,9 @@ export class UnitInstanceRenderer {
             _color.setRGB(1, 1, 1);
         }
 
-        // a tower's fall weakens a whole army for seconds: it has to stay readable, so the colour
-        // is a red cast over the unit's own skin (the glow below pulses), not a near-black dye
-        if (tint === 'debuff') _color.setRGB(1.15, 0.72, 0.78);
+        // a tower's fall weakens a whole army for seconds: every unit keeps its own colours, only
+        // duller — the red glow below pulses and tells it
+        if (tint === 'debuff') _color.setRGB(0.84, 0.815, 0.81);
 
         // Level hue and battle FX share one per-instance colour, so the FX
         // multiplies the veterancy tint rather than erasing it.
@@ -273,8 +277,8 @@ export class UnitInstanceRenderer {
             const k = 0.12 + 0.5 * (0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE));
             _glow.setHex(ESCORT_COLOR).multiplyScalar(k);
         } else if (tint === 'debuff') {
-            const k = 0.03 + 0.07 * (0.5 + 0.5 * Math.sin(timeSeconds * 7));
-            _glow.setRGB(1.0 * k, 0.12 * k, 0.3 * k);
+            const k = 0.005 + 0.045 * (0.5 + 0.5 * Math.sin(timeSeconds * 5));
+            _glow.setRGB(1.0 * k, 0.08 * k, 0.1 * k);
         } else {
             _glow.setRGB(0, 0, 0);
         }
@@ -546,7 +550,12 @@ export class UnitInstanceRenderer {
         const asset = getUnitInstanceAsset(typeId);
         if (!asset) throw new Error(`[unitInstances] no asset for ${typeId}`);
 
-        const parts = asset.parts.map((part) => makeInstanced(part, typeId, team));
+        const parts = asset.parts.map((part, i) => {
+            const lookKey = `${typeId}|${i}|${team === 'horde' ? 'horde' : 'own'}`;
+            const mesh = makeInstanced(part, typeId, team, this.looks.get(lookKey));
+            this.looks.set(lookKey, { lit: mesh.material as MeshStandardMaterial, depth: mesh.customDepthMaterial });
+            return mesh;
+        });
         for (const mesh of parts) this.scene.add(mesh);
         pool = { parts, owners: [], skin: asset.parts[0]?.skin };
         this.pools.set(key, pool);
@@ -570,7 +579,13 @@ function unitShadowCast(typeId: string, tier: Prefs['shadows']): boolean {
     return true;
 }
 
-function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): InstancedMesh {
+/** drawn one after the other, pools with the same material spare three.js setting its uniforms again */
+interface Look {
+    lit: MeshStandardMaterial;
+    depth: Material | undefined;
+}
+
+function makeLitMaterial(part: InstancePart, typeId: string, team: BattleTeam): MeshStandardMaterial {
     const mat = part.material.clone();
     if (part.material.userData.wantsBuildingSnow) attachBuildingSnow(mat);
     const wingFlap = part.material.userData.wantsCrowWingFlap ? wingFlapOf(typeId) : null;
@@ -584,14 +599,24 @@ function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): In
         _base.copy(mat.color);
         applyLevelTintColor(mat, _base, HORDE_COLOR.hex, 0.55);
     }
-    const mesh = new InstancedMesh(part.geometry.clone(), mat, POOL_CAPACITY);
+    return mat;
+}
+
+function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam, look?: Look): InstancedMesh {
+    const mat = look?.lit ?? makeLitMaterial(part, typeId, team);
+    const mesh = new InstancedMesh(poolGeometry(part.geometry), mat, POOL_CAPACITY);
+    drawFarTriangles(mesh, part.skin?.rootPerModel ?? 1);
     if (usesWingFlapModel(typeId)) setupCrowWingInstanceAttributes(mesh, POOL_CAPACITY);
     if (part.skin) {
         setupInstancedSkinAttributes(mesh, POOL_CAPACITY);
-        attachInstancedSkin(mesh, mat, part.skin);
+        if (look) mesh.customDepthMaterial = look.depth;
+        else attachInstancedSkin(mesh, mat, part.skin);
     }
-    attachUnitSurface(mat, typeId);
-    attachInstanceGlow(mesh, mat, POOL_CAPACITY);
+    addGlowAttribute(mesh, POOL_CAPACITY);
+    if (!look) {
+        attachUnitSurface(mat, typeId);
+        attachInstanceGlow(mat);
+    }
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.castShadow = unitShadowCast(typeId, prefs().shadows);
@@ -604,14 +629,17 @@ function makeInstanced(part: InstancePart, typeId: string, team: BattleTeam): In
 const GLOW_ATTR = 'aInstanceGlow';
 const _glow = new Color();
 
+function addGlowAttribute(mesh: InstancedMesh, capacity: number): void {
+    const attr = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    attr.setUsage(DynamicDrawUsage);
+    mesh.geometry.setAttribute(GLOW_ATTR, attr);
+}
+
 /**
  * Per-instance added light (emissive) for battle FX — a tint can only multiply the
  * texture, which leaves dark units dark. Chained after the other shader hooks.
  */
-function attachInstanceGlow(mesh: InstancedMesh, material: MeshStandardMaterial, capacity: number): void {
-    const attr = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    attr.setUsage(DynamicDrawUsage);
-    mesh.geometry.setAttribute(GLOW_ATTR, attr);
+function attachInstanceGlow(material: MeshStandardMaterial): void {
     const prevCompile = material.onBeforeCompile;
     const prevKey = material.customProgramCacheKey;
     material.onBeforeCompile = (shader, renderer) => {
@@ -623,11 +651,14 @@ function attachInstanceGlow(mesh: InstancedMesh, material: MeshStandardMaterial,
             'varying vec3 vInstanceGlow;\n' +
             shader.fragmentShader.replace(
                 '#include <emissivemap_fragment>',
-                '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vInstanceGlow;',
+                // mostly along the outline: flat over the whole body it would paint over cloth, steel and skin
+                `#include <emissivemap_fragment>
+	float glowRim = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+	totalEmissiveRadiance += vInstanceGlow * ( 0.3 + 2.2 * glowRim * glowRim );`,
             );
     };
     material.customProgramCacheKey = function () {
-        return (prevKey ? prevKey.call(this) : '') + '|iglow';
+        return (prevKey ? prevKey.call(this) : '') + '|iglow2';
     };
     material.needsUpdate = true;
 }

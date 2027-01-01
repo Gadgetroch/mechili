@@ -23,11 +23,16 @@
     "projectileLaunchAngleDeg": 35, // fixed lob; speed scales with range
     // no steeper lobs (55° / 70°) over cover: 35° is its steepest — a wall in the way gets shot instead
     "projectileMaxLoft": 1,
-    "projectileBallisticTimeScale": 2, // same arc, 2× hang — movers can dodge
+    "projectileBallisticTimeScale": 2, // same arc, 2× hang — it leads its target in a straight line; who turns or stops dodges
     // fallback only: the stone leaves from the bucket (the model's AttackNode)
     "projectileLaunchHeightFrac": 0.82,
     "projectileCount": 1, // one ball (Grapeshot: 20 stones)
     "aimSpread": 2, // a ball lands near the mark (Grapeshot: × 3.25 = 6.5, the old mortar scatter)
+    // the crew finds its range on whatever stands still: each throw at the same spot scatters
+    // less, and after a hit they all sit. The first throw at a pack on the
+    // march lands well short or long (units, at full range), the next ones
+    // only bit by bit closer: slow packs get away with it too
+    "zeroIn": { "steps": [1, 0.6, 0.35, 0.15], "hit": 0.05, "spot": 6, "wallSpot": 15, "movingMiss": [30, 28, 22, 16] },
     "flingKills": { "distance": 6, "height": 3.5 }, // a stone throws the small ones it kills off (render-only)
     "splashRadius": 4, // (Grapeshot: × 1.375 = 5.5)
     "splashScar": false, // no ground crater stamp per stone
@@ -41,8 +46,9 @@
     "damage": 200, // the ball (Grapeshot: × 0.06 = 12 per stone)
     "range": 92, // longer than ballista — artillery king
     "minRange": 42, // larger dead zone than ballista
-    // a siege weapon: × its damage against buildings and walls (Grapeshot: × 0.2 = 1)
-    "buildingDamageMult": 10,
+    // a siege weapon: × its damage against walls and towers (Grapeshot: × 0.0667 = 2).
+    // 200 × 30 = 6000 = a wall's hp (units/wall.jsonc): one ball breaks a wall of its own level or lower
+    "buildingDamageMult": 30,
     "aimModes": ["default", "siege"], // its owner's switch: as everyone, or walls and buildings in reach first
     "attackInterval": 4.2,
     // the throw leaves 0.45 s after the attack starts: the fire clip's arm whips up first

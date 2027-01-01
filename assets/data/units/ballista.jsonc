@@ -26,7 +26,7 @@
     "projectileLeadCurve": true, // leads a diving, turning dragon along its flight
     "flingKills": { "distance": 7, "height": 0.3, "style": "bolt" }, // a bolt slams the small ones it kills back flat, over on their backs (render-only)
     "splashRadius": 3, // bolts shatter — everything near the impact takes the hit
-    "buildingDamageMult": 2, // × damage against buildings and walls
+    "buildingDamageMult": 2, // × damage against walls and towers
     // heavy chassis would stamp hard from cost/bulk — keep a light track
     "sandWeight": 1.1,
     "deathWear": "ash", // wood/iron siege — burns, no blood

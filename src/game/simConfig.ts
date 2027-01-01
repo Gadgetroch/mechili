@@ -98,6 +98,8 @@ export interface SpellStrike {
     z: number;
     radius: number;
     damage: number;
+    /** × against walls, gates and bought towers; without it towers are spared (see TacticDef strike) */
+    buildingDamageMult?: number;
     delaySeconds: number;
     /** which spell it came from (debug / events) */
     tacticId?: string;
@@ -131,7 +133,6 @@ export interface SpellZone {
     seed: number;
 }
 
-/** the whole capsule catches fire once at BATTLE_START_FREEZE + delaySeconds */
 /** Earth Rise: a ridge of earth grows along (x,z)→(x2,z2) once `delaySeconds` of battle have passed. */
 export interface SpellRise {
     x: number;
@@ -144,6 +145,7 @@ export interface SpellRise {
     riseSeconds: number;
 }
 
+/** the whole capsule catches fire once at BATTLE_START_FREEZE + delaySeconds */
 export interface SpellIgnite {
     x: number;
     z: number;

@@ -11,6 +11,11 @@ How to know, without playing, that the game still works after a change. Written
   tests: terrain grid, landscapes, the shared 2v2 forge, scenario packages,
   campaigns, level overlays, the AI counter table.
 - **`npm run check:det-math`**: the deterministic math the battle sim relies on.
+- **`npm run check:sim`**: made-up battles from seeds (roster, runes, talents, walls,
+  posted archers, broods, summons, spells, relief, water, horde), each fought four ways
+  that must agree bit for bit: plain, uneven frames with rendering, player and enemy
+  swapped, units in another order. Also fails on NaN, hp over the maximum and double
+  deaths. `--from 500 --seeds 24` tries others. Battles only: no economy, no placement.
 
 None of these runs a match end to end the way a player does: menu → match →
 build → battle → next round → result. That is the gap, and it is where most

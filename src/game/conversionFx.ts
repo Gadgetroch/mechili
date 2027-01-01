@@ -399,10 +399,10 @@ function finishLayer(layer: RayLayer, n: number): void {
 
 /** a lightning bolt (UnitType.lightning) shows this long (s), and this wide */
 const BOLT_SECONDS = 0.28;
-const BOLT_WIDTH = 1.15;
+const BOLT_WIDTH = 0.8;
 /** a bolt zigzags: this many pieces, its kinks out sideways up to this share of its length (capped, m) */
-const BOLT_PIECES = 7;
-const BOLT_JAG = 0.08;
+const BOLT_PIECES = 10;
+const BOLT_JAG = 0.06;
 const BOLT_JAG_MAX = 2.5;
 /** the kinks jump to new places this often (s) — it writhes while it shows */
 const BOLT_FLICKER = 0.045;
@@ -956,7 +956,7 @@ export class ConversionFx {
                     _dir.subVectors(_knot, _prev);
                     const pl = Math.max(_dir.length(), 0.05);
                     _dir.multiplyScalar(1 / pl);
-                    placeOnLayer(this.bolt, bn++, _prev.x, _prev.y, _prev.z, _dir.x, _dir.y, _dir.z, pl, width, _white, _color, 1.4 * fade, 1.2 * fade);
+                    placeOnLayer(this.bolt, bn++, _prev.x, _prev.y, _prev.z, _dir.x, _dir.y, _dir.z, pl, width, _white, _color, 1.5 * fade, 1.0 * fade);
                     if (k === forkAt) {
                         // a thin side branch running off into nothing
                         const fl = len * 0.22;

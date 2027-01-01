@@ -20,6 +20,7 @@ import {
     Vector3,
     WebGLRenderer,
     type Mesh,
+    type Group,
     type Object3D,
     type ShadowMapType,
     type Material,
@@ -36,11 +37,13 @@ import { THEME } from '../theme';
 import { CameraRig, type RigState } from '../engine/cameraRig';
 import { FramePacer } from '../engine/framePacer';
 import { updateMatricesCalm } from '../engine/calmMatrices';
+import { skipEmptyDraws } from '../engine/emptyDraws';
 import { trackGpuMemory } from '../engine/gpuMemory';
 import { releaseWorldTextures } from './worldTextures';
 import { tellPlugins } from './pluginEvents';
 import { CAMERA_SMOOTHING_TUNING, CameraControls } from '../engine/cameraControls';
-import { BattleCamera } from './battleCamera';
+import { BattleCamera, CampCameras, CornerCameras } from './battleCamera';
+import { newSense, type FilmSense } from './autoCut';
 import { CameraPathRecorder, type CameraPathPlayer } from './cameraPath';
 import { focusablesIn, GamepadCursor } from '../engine/gamepadCursor';
 import { openPadKeyboard } from '../engine/padKeyboard';
@@ -59,12 +62,14 @@ import {
 } from './forgeRecipes';
 import { AiOpponent, type Opponent } from './ai';
 import { AI_WALL_ID, orderedWallPlan, planGateSlots } from './aiWalls';
-import type { AiThinkHost } from './aiThink';
+import type { AiThinkHost, Board } from './aiThink';
 import { AiThinkMatch } from './aiThinkMatch';
+import { boardOf, boardToJson } from './battleRun';
+import type { SimConfig } from './simConfig';
 import { DEFAULT_AI_DIFFICULTY, DEFAULT_AI_PERSONALITY, resolvePersonality, type AiDifficulty, type AiStyle } from './aiProfile';
 import { recordBattle, type BattleRecord } from './aiThreat';
 import { applyFlags, changedFlags, orNone, packCells, snapshotFlags, type BattleCarry } from './battleCarry';
-import type { BoostSettings } from './settings';
+import type { BoostSettings, PackSizeSettings } from './settings';
 import { TutorialAi } from './tutorialAi';
 import {
     isTutorial,
@@ -141,10 +146,10 @@ import { FireFx, fireGroundPatchesFine, fireUsesTongues } from './fireFx';
 import { clearWardDomes, createWardDomeMesh, updateWardDomes, wardDomeSpawnFromEvents } from './wardDomeFx';
 import { ForgeFx, forgeGlowMode } from './forgeFx';
 import { GarrisonFx } from './garrisonFx';
-import { hasFlagNode, StrongholdFlags } from './strongholdFlags';
+import { StrongholdFlags } from './strongholdFlags';
 import { StrongholdCommanders } from './strongholdCommander';
 import { HordeMarkers, type HordeMarkerSpot } from './hordeMarkers';
-import { takePrewarmedRenderer } from './gpuWarmup';
+import { compileFor, takePrewarmedRenderer } from './gpuWarmup';
 import { audio, playMatchMusic, setUnitTypes as setAudioUnitTypes } from './audio';
 import { saveScreenshot, videoRecorder } from './videoRecorder';
 import { saveReloadCamera, takeCameraHandOff, takeReloadCamera } from './reloadCamera';
@@ -154,7 +159,7 @@ import { ConversionFx } from './conversionFx';
 import { IceBlocks } from './iceBlocks';
 import { IceTrailFx } from './iceTrailFx';
 import { DragonFx } from './dragonFx';
-import { endBuildingBreakup, setBreakupDust, warmBuildingBreakup } from './buildingBreakup';
+import { endBuildingBreakup, setBreakupDust, warmBuildingBreakup, wrecksToWarm } from './buildingBreakup';
 import { endBuildingDamage } from './buildingDamage';
 import { buildingColorsOf, rubbleSourceAt, setRubbleSource, type RubbleSource } from './buildingColors';
 import { BuildingHazardFx } from './buildingHazardFx';
@@ -225,7 +230,7 @@ import { reachToward } from './terrainCombat';
 import { BattleOverlays, type BattleOverlaysHost } from './battleOverlays';
 import { HudViews, type EnemyIntelSnapshot, type HudViewsHost } from './hudViews';
 import { SelectionInfoBuilder, type BuildingIntelSeat, type BuildingIntelSnapshot, type SelectionInfoHost } from './selectionInfo';
-import { getUnitAttackNodeLocal, getUnitVisualHeight, hoofprintsOf, instancedSkinOf, modelGeometryFingerprint, modelGeometrySnapshot, usesWingFlapModel } from './unitModels';
+import { getUnitAttackNodeLocal, getUnitVisualHeight, hoofprintsOf, instancedSkinOf, usesWingFlapModel } from './unitModels';
 import { holdInstancedSkinBeam, instancedSkinAttackWorld, instancedSkinBoneAt, instancedSkinFoot, playInstancedSkinLoop, updateInstancedSkins } from './instancedSkin';
 import { BirdFlocks } from './birdFlocks';
 import { setWallBatches, WallBatches } from './wallBatch';
@@ -308,6 +313,7 @@ import {
     clampTacticEnd,
     clampTacticPoint,
     pointInSafeZone,
+    rallyStartTakes,
     safeZoneDisks,
     usesSpellPlacement,
     type OilStamp,
@@ -354,6 +360,7 @@ import {
 } from './seats';
 import { getAvatarDataUrl } from './avatar';
 import { HpBars } from '../ui/hpBars';
+import { SaleTags, type SaleTag } from '../ui/saleTags';
 import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SealSign, type SelectionInfo } from '../ui/hud';
 import { groupSteps, type GroupActionId, type GroupStep } from './groupActions';
 import type { YearProgress } from '../ui/yearTally';
@@ -372,8 +379,9 @@ import type { ScenarioDef, ScenePlacement, SceneUpgrades } from './scenario/scen
 import { applyScenario, type AppliedScene, type ScenarioHost } from './scenario/applyScenario';
 import { testedSide, type TestBattleSummary } from '../ui/scenarioEditor';
 import { getUnitInstanceRenderer } from './unitInstances';
+import { simGeometryFingerprint, simGeometrySnapshot } from './simGeometry';
 import { nextEscortStep } from './escort';
-import { AIM_MODES, spawnLevel } from './units';
+import { AIM_MODES, boughtPackSize, packSizeOf, packSizeType, spawnLevel } from './units';
 
 /** scratch for hoofprint foot positions */
 const _domeAt = new Vector3();
@@ -615,6 +623,21 @@ const AMBIENT = 0.83;
 const SUN_SHARE = 0.45;
 const SUN_LIFT = 0.5;
 
+/** a view turned round the board's middle by `by` (rad) */
+function turnedView(v: RigState, by: number): RigState {
+    const sin = Math.sin(by), cos = Math.cos(by);
+    return { ...v, x: v.x * cos + v.z * sin, z: v.z * cos - v.x * sin, heading: v.heading + by };
+}
+
+/** a replay's camera keys: the automatic camera live, the followed corner camera, and the views the viewer kept on keys */
+export interface ReplayCameras {
+    auto: boolean;
+    /** 0…3 (keys 6–9): the corner camera shown; null: none */
+    corner: number | null;
+    /** seen from the watched side, so they fit every replay ({@link turnedView}) */
+    kept: Map<number, RigState>;
+}
+
 export class Game {
     private readonly map: BattleMap;
     private readonly economy: Economy;
@@ -646,6 +669,7 @@ export class Game {
     private readonly debug: DebugOverlay;
     private readonly cpuSampler = new CpuSampler();
     private readonly hpBars = new HpBars();
+    private saleTags: SaleTags | null = null;
     private readonly hpDrawFx: HpDrawFx;
     private readonly projectileRenderer: ProjectileRenderer;
     private readonly stuckBolts: StuckBoltRenderer;
@@ -673,7 +697,7 @@ export class Game {
     private readonly acidFx: AcidFx;
     private readonly forgeFx = new ForgeFx();
     private readonly garrisonFx = new GarrisonFx();
-    private readonly strongholdFlags = new StrongholdFlags();
+    private readonly strongholdFlags = new StrongholdFlags((...at) => this.fireFx.wallFlame(...at));
     private readonly strongholdCommanders: StrongholdCommanders;
     private readonly hordeMarkers: HordeMarkers;
     private readonly towerDebuffFx: TowerDebuffFx;
@@ -990,9 +1014,13 @@ export class Game {
     private readonly watcherName: string | null;
     /** per-team recruit level for the running round (the once-per-round level-2 switch) */
     private readonly recruitLevel: number[]; // per seat
+    /** per seat: the level bought units arrive at for the rest of the match (1 = none bought; the Church's unit level) */
+    private readonly unitLevel: number[];
+    /** per seat: how many times as big its packs are bought for the rest of the match (1–4; the Church's pack size) */
+    private readonly packSize: number[];
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
-    /** per-SEAT: how many Rally Route unlocks bought this match (Tent: up to 2) */
+    /** per-SEAT: how many Rally Route charges bought this match (see rallyRouteBuyMax) */
     private readonly rallyRouteBought: number[];
     /** per seat: which of its commander's spells it has bought at the Stronghold */
     private readonly forgeSpellOwned: string[][];
@@ -1188,6 +1216,13 @@ export class Game {
     testAsReplay = false;
     /** a film's camera: the viewer's stored move of this round (main.ts sets it before the take) */
     filmCameraPath: CameraPathPlayer | null = null;
+    /** a film from a preview: the preview's cameras, and which of them it is on ({@link filmShot}) */
+    filmShots: readonly { poseAt(t: number): RigState }[] | null = null;
+    filmShot = 0;
+    /** this film is a preview from every replay camera: the automatic one runs whatever the setting ({@link drawFilmViews}) */
+    filmMulti = false;
+    /** the camera of the running (or last) film, frame by frame: t (battle clock), x, z, zoom, heading, pitch — a preview's is flown again by its film */
+    filmCameraSamples: number[] = [];
     private cameraPathRec: CameraPathRecorder | null = null;
     private cameraPathSim: BattleSim | null = null;
     /** a won scenario: play the next one of its package (meta.jsonc order) */
@@ -1287,6 +1322,10 @@ export class Game {
     private readonly onEscapeKey = (e: KeyboardEvent) => {
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+
+        // a film runs on its own clock: no key pauses it, speeds it up or cheats in it
+        if (this.filmDt !== null) return;
+        if (this.replayKey(e)) return;
 
         // cheats / debug hotkeys (visual or single-player only) — all Shift+
         if (e.code === 'KeyN' && e.shiftKey) {
@@ -2028,7 +2067,7 @@ export class Game {
         // always available: read-only look at this round's horde camps
         (window as unknown as { mechiliHorde?: () => unknown }).mechiliHorde = () => this.hordeDebugInfo();
         // dev server (or ?mechiliTest): the running match, for scripted checks (the tutorial walkthrough test)
-        if (import.meta.env.DEV || location.search.includes('mechiliTest')) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
+        if (scriptable()) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
         // console-callable graphics benchmark: mechiliBenchmark() or mechiliBenchmark({ stepMs: 3000 })
         (window as unknown as { mechiliBenchmark?: (opts?: BenchmarkOptions) => Promise<unknown> }).mechiliBenchmark =
             (opts) => {
@@ -2201,6 +2240,8 @@ export class Game {
             settings.startMoney,
         );
         this.recruitLevel = this.seats.map(() => 1);
+        this.unitLevel = this.seats.map(() => 1);
+        this.packSize = this.seats.map(() => settings.packSize.start);
         this.creditUsed = this.seats.map(() => false);
         this.creditDebt = this.seats.map(() => false);
         this.starterPicked = this.seats.map(() => false);
@@ -2288,6 +2329,7 @@ export class Game {
         this.sun = sun;
         this.hemi = hemi;
         this.blobShadows = new BlobShadows(this.scene);
+        skipEmptyDraws(this.renderer);
         bakeSlopeNoise(this.renderer);
         this.groundMesh = this.map.createMesh();
         this.scene.add(this.groundMesh);
@@ -2376,6 +2418,8 @@ export class Game {
         } else {
             this.rig.setBounds(this.map.halfW - 8 + hordeReach, this.map.halfH - 16 + hordeReach);
             this.rig.fitMap(this.map.width, this.map.height, sceneryCameraFar());
+            // a replay may be seen from further out: its Field camera holds the whole board
+            if (this.watching && replay) this.rig.maxZoom *= 1.6;
         }
         // open centered on the player's own zone (where the starting army
         // stands) — the far-side owner looks at the shared board rotated 180°
@@ -2424,6 +2468,7 @@ export class Game {
         installScreenShake(this.rig.camera, () => this.rig.target);
         this.hpDrawFx = new HpDrawFx(this.scene);
         this.placement = new PlacementController(this.rig, this.map, this.economy, this.scene, surface, this.types);
+        this.placement.rallyMarks = () => this.rallyMarks();
         this.wallJoins = new WallJoins(this.map);
         this.placement.hasTech = (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId);
         // spectator watching a LIVE match (not a replay, which has no
@@ -2442,12 +2487,13 @@ export class Game {
         this.gamepad.onActivity = () => noteGamepadActivity();
         // one left click / A on a pack selects and picks it up (a right click only selects)
         // (Settings → Input: 'classic' keeps the two clicks, 'mixed' keeps them for buildings)
+        // (the editor and its test battles have their own: Move a pack (Editor))
+        const pickup = () => (this.editorMode ? prefs().packPickupEditor : prefs().packPickup);
         this.placement.selectPicksUp = (unit) => {
-            const mode = prefs().packPickup;
+            const mode = pickup();
             return inputMode() !== 'touch' && (mode === 'fast' || (mode === 'mixed' && !unit.type.structure));
         };
-        this.placement.pickUpNeedsTwoClicks = (unit) =>
-            inputMode() !== 'touch' && prefs().packPickup === 'mixed' && !!unit.type.structure;
+        this.placement.pickUpNeedsTwoClicks = (unit) => inputMode() !== 'touch' && pickup() === 'mixed' && !!unit.type.structure;
         this.gamepad.onRotate = () => this.placement.rotateSelected();
         this.gamepad.onMenu = () => this.togglePauseMenu();
         // Y held: End deployment (the editor's Test battle) — as its button
@@ -2763,7 +2809,7 @@ export class Game {
         this.hud.setSettingsGroups(describeGameSettings(this.settings));
         // watching keeps this button for the battle (where the replay
         // controls step aside, see onReplayPhase), over the replay's wider range
-        this.hud.setSpeedSteps(this.speedSteps);
+        this.hud.setSpeedSteps(this.speedSteps, this.watching && !!replay);
         this.wireHudCallbacks(!!spectate);
         this.debug = new DebugOverlay(wrapper, debugEnabled());
         if (this.debugLog.enabled && this.debugLog.isHost) {
@@ -2973,6 +3019,9 @@ export class Game {
             deploySettings: settings.deploy,
             boostSettings: settings.boosts,
             recruitLevel: this.recruitLevel,
+            unitLevel: this.unitLevel,
+            packSize: this.packSize,
+            packSizeSettings: settings.packSize,
             sellState: this.sellState,
             rallyRouteBought: this.rallyRouteBought,
             forgeSpellOwned: this.forgeSpellOwned,
@@ -3100,6 +3149,9 @@ export class Game {
         this.hud.onTouchRotate = () => this.placement.rotateSelected();
         this.hud.onTouchPickUp = () => this.placement.pickUpSelected();
         this.hud.onUnlockPick = (typeId) => this.unlockUnit(typeId);
+        this.hud.buyLevelOf = () => this.recruitLevel[this.humanSeat]!;
+        this.hud.packTypeOf = (type) => this.boughtPack(type);
+        this.hud.baseCostOf = (type) => this.economy.costOf(type);
         this.hud.unlockCostOf = (typeId) =>
             unlockCostFor(typeId, this.starterCardOfSeat(this.humanSeat), this.types);
         this.hud.onBuyRune = (itemId) => this.buyRune(itemId);
@@ -3368,6 +3420,20 @@ export class Game {
             if (this.tutorial?.blocksBuyBoost(boost)) return;
             this.dispatchPlayer({ kind: 'buyBoost', team: 'player', boost });
         };
+        this.hud.onBuyPackSize = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'packSize') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyPackSize', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the bigger packs
+            }
+        };
+        this.hud.onBuyUnitLevel = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'unitLevel') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyUnitLevel', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the higher level's price
+            }
+        };
         this.hud.onBuySellAbility = () => {
             const unit = this.placement.selectedUnit;
             if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'selling') || unit.team !== 'player') return;
@@ -3496,10 +3562,10 @@ export class Game {
     }
 
     /** compile + upload the detailed ground / meadow once their materials are in */
-    private warmDetailedGround(): void {
-        void Promise.all([this.map.groundReady, this.scenery.meadowReady]).then(() => {
+    private warmDetailedGround(): Promise<void> {
+        return Promise.all([this.map.groundReady, this.scenery.meadowReady]).then(() => {
             if (this.disposed) return;
-            this.renderer.compile(this.scene, this.rig.camera);
+            void compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
             this.renderFrame();
         });
     }
@@ -3675,8 +3741,10 @@ export class Game {
      */
     private warmGpuPrograms(): void {
         this.primeForWarm();
-        this.renderer.compile(this.scene, this.rig.camera);
+        this.syncPostFx('battle');
+        void compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
         this.renderFrame();
+        this.syncPostFx();
         this.restoreAfterWarm();
     }
 
@@ -3699,7 +3767,7 @@ export class Game {
             this.blobShadows.sync([{ x: 0, z: 0, radius: 1 }]);
         }
         this.weather?.primeForCompile();
-
+        this.birds.primeForCompile();
     }
 
     /** undo {@link primeForWarm} and draw the real frame */
@@ -3749,12 +3817,34 @@ export class Game {
         if (this.disposed) return;
         report(0.35, 'shaders');
         this.primeForWarm();
-        await this.renderer.compileAsync(this.scene, this.rig.camera);
-        if (this.disposed) return;
-        report(0.75, 'textures');
-        await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
-        if (this.disposed) return;
-        this.renderFrame();
+        // what the first battle draws, drawn here once: its post passes and the wreckage of the buildings.
+        // Compiled at "End deployment" instead, they froze the game for a second or more.
+        this.syncPostFx('battle');
+        const wrecks: { wreck: Object3D; free: () => void }[] = [];
+        try {
+            for (const root of this.buildingRoots()) {
+                for (const one of wrecksToWarm(root, this.renderer)) {
+                    wrecks.push(one);
+                    this.scene.add(one.wreck);
+                    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+                    if (this.disposed) return;
+                }
+            }
+            await compileFor(this.renderer, this.postFx.sceneTarget, this.scene, this.rig.camera);
+            if (this.disposed) return;
+            report(0.75, 'textures');
+            await this.uploadTexturesSpread((done) => report(0.75 + 0.25 * done, 'textures'));
+            if (this.disposed) return;
+            this.sun.shadow.needsUpdate = true;
+            this.renderFrame();
+        } finally {
+            // (also when the match was left while it loaded)
+            for (const { wreck, free } of wrecks) {
+                wreck.removeFromParent();
+                free();
+            }
+        }
+        this.syncPostFx();
         this.restoreAfterWarm();
         report(1, 'done');
     }
@@ -3909,7 +3999,7 @@ export class Game {
      * and unit shadow casting. Re-warms GPU programs when graphics tiers change
      * so new shadow/fog/fire variants are compiled before the next combat frame.
      */
-    private applyPrefs(): void {
+    private applyPrefs(): void | Promise<void> {
         if (this.disposed) return;
         const p = prefs();
         // the controls exist from the constructor on (this listener is registered a bit earlier)
@@ -3930,7 +4020,7 @@ export class Game {
         audio.unlock();
         if (gpuDirty) {
             this.warmGpuPrograms();
-            this.warmDetailedGround();
+            return this.warmDetailedGround();
         }
     }
 
@@ -4200,6 +4290,9 @@ export class Game {
             this.hemi.intensity = THEME.hemiIntensity;
         }
 
+        // (from the pause menu no frame updates it until the game goes on)
+        this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
+
         const outer = this.scenery.getOuterGroundMesh();
         if (outer) this.editorSession?.reattach(outer, this.groundMesh);
         this.bindLandscapeHeights();
@@ -4275,6 +4368,7 @@ export class Game {
         this.onStarRematch = null;
         this.onStarRematchStart = null;
         (window as unknown as { mechiliHorde?: (() => unknown) | undefined }).mechiliHorde = undefined;
+        (window as unknown as { mechiliBenchmark?: unknown }).mechiliBenchmark = undefined;
         if ((window as unknown as { mechiliGame?: Game }).mechiliGame === this) (window as unknown as { mechiliGame?: Game }).mechiliGame = undefined;
         this.editorSession?.dispose();
         this.editorSession = null;
@@ -4355,6 +4449,7 @@ export class Game {
         this.tutorial?.dispose();
         this.hud.destroy();
         this.hpBars.destroy();
+        this.saleTags?.destroy();
         this.hpDrawFx.destroy();
         clearScreenShake();
         this.debug.destroy();
@@ -4380,7 +4475,7 @@ export class Game {
         updateMatricesCalm(this.scene);
         this.syncLookFrame();
         this.syncSkyLight();
-        if (shadowUsesMap()) {
+        if (shadowUsesMap() && !this.filmSharedLight) {
             this.rig.camera.updateMatrixWorld();
             const reach = Math.max(this.map.halfW, this.map.halfH) + 60;
             // the lower presets redraw the shadow map every few frames only: a moved box can't wait
@@ -4393,7 +4488,7 @@ export class Game {
         this.scene.overrideMaterial = this.materialDebugOverride();
         // ultra water: the mirrored view has to exist before the frame that shows it
         // (the world only: units and effects stay out of the mirror, see waterReflection.ts)
-        this.scenery.renderWaterReflection(
+        if (!this.filmSharedLight) this.scenery.renderWaterReflection(
             this.renderer,
             this.scene,
             this.rig.camera,
@@ -4458,10 +4553,10 @@ export class Game {
 
     /** Vignette / bloom in combat; AO also in build so placement stays readable. The sharpening
      *  (it rides on the post effects' level: high sharpens, ultra adds local contrast) both. */
-    private syncPostFx(): void {
+    private syncPostFx(phase = this.phase): void {
         const p = prefs();
         const look = touchFirstDevice() ? 'off' : p.bloom;
-        if (this.phase === 'battle') {
+        if (phase === 'battle') {
             this.postFx.setEffects(p.vignette, p.bloom, p.ao, look);
             this.fireFx.setBloomComp(p.bloom);
             this.conversionFx.setBloomComp(p.bloom);
@@ -4637,6 +4732,7 @@ export class Game {
             links: () => this.editorLinks,
             quit: () => this.quitToMenu(),
             skipTest: () => this.skipTestBattle(),
+            pauseExtras: (extras) => this.hud.setPauseExtras(extras),
             scene: this.scene,
             camera: this.rig.camera,
             map: this.map,
@@ -4752,6 +4848,9 @@ export class Game {
                 this.runeWorks.levels[seat] = 1;
                 this.boostState.attack[seat] = bought.attackBoost ?? 0;
                 this.boostState.hp[seat] = bought.hpBoost ?? 0;
+                this.unitLevel[seat] = bought.unitLevel ?? 1;
+                this.packSize[seat] = bought.packSize ?? this.settings.packSize.start;
+                this.recruitLevel[seat] = this.lastingUnitLevel(seat);
             },
             place: (seat, p) => this.placeFromScenario(seat, p),
         };
@@ -4775,6 +4874,8 @@ export class Game {
             ...(forge.join() !== fresh.picks.slice(0, fresh.slots).join() ? { forge } : {}),
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
+            ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
+            ...(this.packSize[seat]! > 1 ? { packSize: this.packSize[seat]! } : {}),
         };
     }
 
@@ -5230,9 +5331,9 @@ export class Game {
         // the horde stands on the board from deployment start — both players
         // see the wave and place against it (not while editing the board)
         if (this.editorMode !== 'author') this.spawnHordeWave();
-        // a commander's recruit level (Elite Prince: 2) is permanent and free of premium
+        // back to what lasts: the commander's recruit level (Elite Prince: 2), the Church's unit level
         for (let seat = 0; seat < this.seats.length; seat++) {
-            this.recruitLevel[seat] = this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1;
+            this.recruitLevel[seat] = this.lastingUnitLevel(seat);
         }
         this.sellState.used.fill(0);
         this.deployState.extra.fill(0);
@@ -5849,6 +5950,8 @@ export class Game {
         }
         if (
             stamped.kind === 'buyBoost' ||
+            stamped.kind === 'buyUnitLevel' ||
+            stamped.kind === 'buyPackSize' ||
             stamped.kind === 'buyRune' ||
             stamped.kind === 'applyItem' ||
             stamped.kind === 'removeItem' ||
@@ -6134,6 +6237,8 @@ export class Game {
         moatsOffered: () => boolean;
         armyBoosts: () => { settings: BoostSettings; attack: number; hp: number };
         roundRecruitLevel: () => number;
+        packSizes: () => { size: number; settings: PackSizeSettings };
+        lastingUnitLevel: () => number;
         upgradeCostOf: (building: Unit) => number | null;
         difficulty: AiDifficulty;
         style: AiStyle;
@@ -6192,6 +6297,8 @@ export class Game {
             moatsOffered: () => this.secretUnits[this.humanSeat]!,
             armyBoosts: () => ({ settings: this.settings.boosts, attack: this.boostState.attack[seat] ?? 0, hp: this.boostState.hp[seat] ?? 0 }),
             roundRecruitLevel: () => this.recruitLevel[seat] ?? 1,
+            packSizes: () => ({ size: this.packSize[seat] ?? 1, settings: this.settings.packSize }),
+            lastingUnitLevel: () => this.lastingUnitLevel(seat),
             upgradeCostOf: (building: Unit) => {
                 const up = buildingUpgradeFor(building, seat, this.settings.towers);
                 return up && !up.maxed ? up.cost : null;
@@ -8874,7 +8981,7 @@ export class Game {
                 phase: this.phase,
                 hashParts: parts,
                 // the model geometry the sim reads (the hash's `models` section), raw
-                modelGeometry: modelGeometrySnapshot(),
+                modelGeometry: simGeometrySnapshot(),
                 // seed + settings + every action so far: the match can be replayed exactly
                 replay: this.exportReplay(),
                 events: this.debugLog.history(),
@@ -9009,11 +9116,10 @@ export class Game {
             h = Math.imul(h ^ buffer.getUint32(4), 0x9e3779b1);
         };
         mix(this.round);
-        // model-derived geometry the sim reads (muzzle / aim heights): a peer
-        // whose GLB failed to load flies projectiles differently from the same
-        // log, so catch it here instead of a round later — see
-        // modelGeometryFingerprint
-        mix(modelGeometryFingerprint());
+        // the models' measures the sim reads (muzzle / aim heights): a level's own are
+        // measured on each client, and one whose GLB failed to load would fly
+        // projectiles differently from the same log — see simGeometryFingerprint
+        mix(simGeometryFingerprint());
         // `hp`/`side` are canonical now (0 = 'a'/host, on every client) — no
         // per-client reordering needed (that's what the old hostFirst/
         // teamOrder tricks existed for), and this iterates however many
@@ -9181,6 +9287,7 @@ export class Game {
     }
 
     private applySpeedIndex(index: number): void {
+        if (this.filmDt !== null) return; // a film runs at 1×, whatever is pressed meanwhile
         const clamped = Math.max(0, Math.min(index, this.speedSteps.length - 1));
         if (clamped === this.speedIndex) return;
         this.speedIndex = clamped;
@@ -9231,7 +9338,7 @@ export class Game {
 
     /** a replay just opened: it waits on Pause until the viewer starts it (the speed button) */
     pauseReplay(): void {
-        if (!this.watching || !this.replayLog) return;
+        if (!this.watching || !this.replayLog || this.filmDt !== null) return;
         const pause = this.speedSteps.indexOf(0);
         if (pause < 0) return;
         this.applySpeedIndex(pause);
@@ -9252,6 +9359,11 @@ export class Game {
         const normal = this.speedSteps.indexOf(1);
         if (normal >= 0) this.applySpeedIndex(normal);
         this.filmDt = 0;
+        this.filmCameraSamples = [];
+        this.filmCornerSamples = [];
+        this.filmCampSamples = [];
+        this.filmSense = newSense();
+        this.filmLeftView = this.rig.getPose();
         return true;
     }
 
@@ -9266,6 +9378,98 @@ export class Game {
             this.filmSkipDraw = false;
         }
     }
+
+    /** the same moment drawn again, from the camera {@link filmShot} and the view set now: the other half of a dissolve */
+    filmRedraw(): void {
+        if (this.filmDt === null || this.disposed) return;
+        const shot = this.filmShots?.[this.filmShot];
+        if (shot && this.sim) this.rig.setPose(shot.poseAt(this.sim.renderElapsed));
+        this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
+        this.renderFrame();
+    }
+
+    /**
+     * Draws the moment as it stands (a {@link filmFrame} without its draw) once per view, one after
+     * the other into the 3D canvas; `drawn` takes each picture. Null: the film's own camera. The
+     * sun's shadows are drawn once for all of them, over the whole board, and lakes don't mirror.
+     */
+    drawFilmViews(views: readonly (RigState | null)[], drawn: (index: number) => void): void {
+        if (this.filmDt === null || this.disposed) return;
+        const own = this.rig.getPose();
+        const box = this.sun.shadow.camera;
+        const reach = (Math.max(this.map.halfW, this.map.halfH) + 20) * Math.SQRT2;
+        if (shadowUsesMap() && (box.right !== reach || box.left !== -reach)) {
+            box.left = box.bottom = -reach;
+            box.right = box.top = reach;
+            box.updateProjectionMatrix();
+            this.sun.shadow.normalBias = Math.max(0.03, ((2 * reach) / this.sun.shadow.mapSize.x) * 0.9);
+        }
+        const autoUpdate = this.sun.shadow.autoUpdate;
+        this.sun.shadow.autoUpdate = false;
+        this.sun.shadow.needsUpdate = true;
+        this.filmSharedLight = true;
+        const hot = this.sim && this.phase === 'battle' ? this.cornerCams.hotSpots(this.sim.actors) : [];
+        this.filmSense.gain.push(this.phase === 'battle' ? this.cornerCams.gained : 0);
+        try {
+            views.forEach((view, i) => {
+                this.rig.setPose(view ?? own);
+                this.scenery.update(0, this.rig.camera.position, this.rig.camera.far);
+                this.renderFrame();
+                drawn(i);
+                this.senseView(i, hot);
+            });
+        } finally {
+            this.filmSharedLight = false;
+            this.sun.shadow.autoUpdate = autoUpdate;
+            this.rig.setPose(own);
+        }
+    }
+    /** a multi preview's measurements for "Auto cut" */
+    filmSense: FilmSense = newSense();
+
+    /** what the camera just drawn sees of the fighting */
+    private senseView(index: number, hot: readonly { actor: Actor; heat: number }[]): void {
+        const { camera } = this.rig;
+        let heat = 0, x = 0, y = 0;
+        const p = new Vector3();
+        for (const spot of hot) {
+            const { rx, rz, altitude } = spot.actor;
+            p.set(rx, groundHeightAt(rx, rz) + altitude + 1, rz);
+            const distance = p.distanceTo(camera.position);
+            p.project(camera);
+            if (p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) continue;
+            const h = spot.heat * Math.min(1, 40 / Math.max(1, distance));
+            heat += h;
+            x += h * (p.x + 1) * 0.5;
+            y += h * (1 - p.y) * 0.5;
+        }
+        // the biggest unit in the picture: its height, as a share of the picture's
+        let biggest = 0;
+        const perMetre = 1 / (2 * Math.tan((camera.fov * Math.PI) / 360));
+        for (const a of this.sim?.actors ?? []) {
+            if (!a.alive || a.unit.type.structure) continue;
+            const height = a.unit.type.height ?? a.radius * 2;
+            p.set(a.rx, groundHeightAt(a.rx, a.rz) + a.altitude + height / 2, a.rz);
+            const distance = p.distanceTo(camera.position);
+            const share = (height * perMetre) / Math.max(1, distance);
+            if (share <= biggest) continue;
+            p.project(camera);
+            if (p.z <= 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) biggest = share;
+        }
+        const view = (this.filmSense.views[index] ??= { heat: [], x: [], y: [], biggest: [], climb: [] });
+        // a camera that came later (the Komtur's, with his army): nothing to see before
+        while (view.heat.length < this.filmSense.gain.length - 1) {
+            for (const list of [view.heat, view.biggest, view.climb]) list.push(0);
+            for (const list of [view.x, view.y]) list.push(0.5);
+        }
+        view.biggest.push(biggest);
+        view.climb.push(index > 11 ? this.campCams.climbing(index - 12) : 0);
+        view.heat.push(heat);
+        view.x.push(heat > 0 ? x / heat : 0.5);
+        view.y.push(heat > 0 ? y / heat : 0.5);
+    }
+    /** drawFilmViews: the shadows are laid already */
+    private filmSharedLight = false;
 
     /** draws at `size` pixels (the film's resolution), or back to the window's */
     setFilmSize(size: { width: number; height: number } | null): void {
@@ -9312,6 +9516,7 @@ export class Game {
             this.cameraPathSim = sim;
             this.cameraPathRec = new CameraPathRecorder();
         }
+        if (this.replayCameras.auto || this.replayCameras.corner !== null) this.dropCameraPath();
         this.cameraPathRec?.add(sim.renderElapsed, this.rig.getPose());
     }
 
@@ -9324,7 +9529,173 @@ export class Game {
         if (rec.store({ replay: this.cameraPathReplay, seat: this.humanSeat, round: this.round })) this.onCameraPathStored?.();
     }
 
+    // ---- a replay's cameras by key: 1–4 fixed views, 5 the automatic one live, 6–9 close from the corners (Shift keeps the shown view on a key, but 5)
+
+    /** handed in by main.ts, kept over the replay's rebuilds */
+    replayCameras: ReplayCameras = { auto: false, corner: null, kept: new Map() };
+    /** a view was kept on a key, or its own view is back on it */
+    onReplayCameraKept: ((key: number, kept: boolean) => void) | null = null;
+
+    /** a replay's own keys; true: handled */
+    private replayKey(e: KeyboardEvent): boolean {
+        if (!this.watching || !this.replayLog || this.filmDt !== null || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (this.matchOver || this.introActive || this.outroActive) return false;
+        const digit = e.code.startsWith('Digit') ? parseInt(e.code.slice(5), 10) : 0;
+        if (digit >= 1 && digit <= 9) {
+            e.preventDefault();
+            if (e.repeat) return true;
+            if (digit === 5) {
+                if (e.shiftKey) return true;
+                this.replayCameras.auto = !this.replayCameras.auto;
+                this.replayCameras.corner = null;
+            } else if (e.shiftKey) {
+                // the view shown is the one kept there already: the key's own view comes back
+                const { kept } = this.replayCameras;
+                const p = this.rig.getPose();
+                const was = kept.has(digit) ? this.replayCameraPose(digit) : null;
+                const same = was !== null && Math.abs(p.x - was.x) + Math.abs(p.z - was.z) + Math.abs(p.zoom - was.zoom) < 0.05 && Math.abs(p.heading - was.heading) + Math.abs(p.pitch - was.pitch) < 0.002;
+                if (same) {
+                    kept.delete(digit);
+                    this.cutToReplayCamera(digit);
+                } else kept.set(digit, turnedView(p, -this.rig.homeHeading));
+                this.onReplayCameraKept?.(digit, !same);
+            } else this.cutToReplayCamera(digit);
+            return true;
+        }
+        if (e.shiftKey) return false;
+        // the speed: the digits are the cameras' here
+        if (e.code === 'Space' || e.code === 'Comma' || e.code === 'Period') {
+            e.preventDefault();
+            if (!this.speedShortcutsActive() || (e.repeat && e.code === 'Space')) return true;
+            const pause = this.speedSteps.indexOf(0);
+            let to = this.speedIndex + (e.code === 'Comma' ? -1 : 1);
+            if (e.code === 'Space') {
+                if (this.speedIndex !== pause) {
+                    this.replaySpeedBeforePause = this.speedIndex;
+                    to = pause;
+                } else to = this.replaySpeedBeforePause ?? this.speedSteps.indexOf(1);
+            }
+            this.replayHeldPaused = false;
+            this.applySpeedIndex(to);
+            return true;
+        }
+        return false;
+    }
+    /** the speed Space goes back to */
+    private replaySpeedBeforePause: number | null = null;
+
+    /** cuts to the camera on a key: the view kept there, else its own */
+    private cutToReplayCamera(key: number): void {
+        this.replayCameras.auto = false;
+        // a corner follows its fight, unless a view was kept on its key
+        this.replayCameras.corner = key > 5 && !this.replayCameras.kept.has(key) ? key - 6 : null;
+        this.dropCameraPath();
+        this.rig.setPose(this.replayCameraPose(key));
+        this.cornerShown = this.rig.getPose();
+    }
+
+    /** where the viewer had the camera when the film was started */
+    private filmLeftView: RigState | null = null;
+
+    /** a multi preview's views right now: the cameras in the order of their keys (null: the automatic one, which holds the rig), then the viewer's own, the field from the own side's two corners, then the Komtur's two while he has an army */
+    get replayCameraViews(): (RigState | null)[] {
+        return [...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((key) => (key === 5 ? null : this.replayCameraPose(key))), this.filmLeftView, this.cornerView(-1), this.cornerView(1), ...(this.campCams.present ? [this.campCams.pose(0), this.campCams.pose(1)] : [])];
+    }
+
+    /** the cameras a multi preview was taken with: a view that stood, or its move */
+    get replayCameraShots(): (RigState | readonly number[])[] {
+        return this.replayCameraViews.map((view, i) => (i > 11 ? (this.filmCampSamples[i - 12] ?? view!) : i < 4 || i > 8 || this.replayCameras.kept.has(i + 1) ? view! : i === 4 ? this.filmCameraSamples : this.filmCornerSamples[i - 5]!));
+    }
+
+    /** the whole field from the own side's left corner (-1), or its right one (1) */
+    private cornerView(side: -1 | 1): RigState {
+        const { halfW, halfH } = this.map;
+        return { x: 0, z: 0, heading: this.rig.homeHeading + (side * Math.PI) / 4, pitch: (35 * Math.PI) / 180, zoom: Math.hypot(halfW, halfH) * 1.2 };
+    }
+
+    private replayCameraPose(key: number): RigState {
+        const kept = this.replayCameras.kept.get(key);
+        if (kept) return turnedView(kept, this.rig.homeHeading);
+        if (key > 5) {
+            if (!this.cornerCamsSet) this.resetCornerCams();
+            return this.cornerCams.pose(key - 6);
+        }
+        return this.fixedView(key);
+    }
+
+    /** the cameras 1–4 as they are, whatever was kept on their keys */
+    private fixedView(key: number): RigState {
+        const { halfW, halfH } = this.map;
+        const deg = Math.PI / 180;
+        // all stand outside the board, aimed at its middle
+        const view = [
+            // 1: behind the watched side's lines
+            { heading: 0, pitch: 26 * deg, zoom: halfH * 2 },
+            // 2, 3: across the front, the armies meeting from left and right — from the right, and from the left nearer the ground
+            { heading: Math.PI / 2, pitch: 12 * deg, zoom: halfW * 1.43 },
+            { heading: -Math.PI / 2, pitch: 8 * deg, zoom: halfW * 1.35 },
+            // 4: the whole board from above
+            { heading: 0, pitch: 75 * deg, zoom: Math.max(halfH, halfW * 0.6) * 2.25 },
+        ][key - 1]!;
+        return { ...view, heading: this.rig.homeHeading + view.heading, x: 0, z: 0 };
+    }
+
+    /** this battle's camera is not the viewer's own move any more: nothing kept of it (the stored one stays) */
+    private dropCameraPath(): void {
+        if (this.phase === 'battle') this.cameraPathRec = null;
+    }
+
     // ---- the automatic battle camera (battleCamera.ts) — a replay's films (preview and take), when the viewer turned it on
+
+    /** the corner cameras: kept going through a watched battle, so a cut to one finds it on its fight */
+    private readonly cornerCams = new CornerCameras();
+    private cornerCamsSet = false;
+    private cornerCamsSim: BattleSim | null = null;
+    /** the pose a corner camera left the rig in — anything else: the viewer took it */
+    private cornerShown: RigState | null = null;
+    /** a multi preview: each corner's move, as {@link filmCameraSamples} */
+    private filmCornerSamples: number[][] = [];
+    /** the Komtur's cameras, one per camp of his: a multi preview's only */
+    private readonly campCams = new CampCameras();
+    private filmCampSamples: number[][] = [];
+
+    private resetCornerCams(): void {
+        this.cornerCams.reset(this.rig.homeHeading, this.map.halfW, this.map.halfH);
+        this.cornerCamsSet = true;
+    }
+
+    private updateCornerCameras(dtSeconds: number, gameDt: number): void {
+        const cams = this.replayCameras;
+        const live = this.filmDt === null;
+        if (live && cams.corner !== null && this.cornerShown) {
+            // panned, zoomed or turned: the view is the viewer's again
+            const p = this.rig.getPose();
+            const s = this.cornerShown;
+            if (Math.abs(p.x - s.x) + Math.abs(p.z - s.z) + Math.abs(p.zoom - s.zoom) > 0.05 || Math.abs(p.heading - s.heading) + Math.abs(p.pitch - s.pitch) > 0.002) cams.corner = null;
+        }
+        const sim = this.sim;
+        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || !(live || this.filmMulti)) return;
+        if (this.cornerCamsSim !== sim) {
+            this.cornerCamsSim = sim;
+            this.resetCornerCams();
+            this.campCams.reset();
+        }
+        this.cornerCams.update(dtSeconds, gameDt, sim.actors);
+        if (this.filmMulti && !live) {
+            this.campCams.update(dtSeconds, sim.actors, this.rig.homeHeading);
+            for (let i = 0; this.campCams.present && i < CampCameras.count; i++) {
+                const p = this.campCams.pose(i);
+                (this.filmCampSamples[i] ??= []).push(sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
+            for (let i = 0; i < CornerCameras.count; i++) {
+                const p = this.cornerCams.pose(i);
+                (this.filmCornerSamples[i] ??= []).push(sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
+        } else if (cams.corner !== null) {
+            this.rig.setPose(this.cornerCams.pose(cams.corner));
+            this.cornerShown = this.rig.getPose();
+        }
+    }
 
     private readonly battleCam = new BattleCamera();
     private battleCamSim: BattleSim | null = null;
@@ -9333,14 +9704,16 @@ export class Game {
 
     private updateBattleCamera(dtSeconds: number, gameDt: number): void {
         const sim = this.sim;
-        // a film flying the viewer's own camera move (cameraPath.ts) — over the automatic camera
-        if (sim && this.phase === 'battle' && this.filmDt !== null && this.filmCameraPath) {
-            this.rig.setPose(this.filmCameraPath.poseAt(sim.renderElapsed));
+        // a film flying its preview's cameras, or the viewer's own camera move (cameraPath.ts) — over the automatic camera
+        const path = this.filmShots?.[this.filmShot] ?? this.filmCameraPath;
+        if (sim && (this.phase === 'battle' || this.phase === 'hpDraw') && this.filmDt !== null && path) {
+            this.rig.setPose(path.poseAt(sim.renderElapsed));
             this.battleCamSim = null;
             return;
         }
-        // only while a film is shot (preview or take) — watching a replay, the viewer steers
-        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || this.filmDt === null || !prefs().autoBattleCamera) {
+        // while a film is shot (preview or take) by the setting; watching a replay the viewer steers, unless its Auto key is on
+        const auto = this.filmDt !== null ? prefs().autoBattleCamera || this.filmMulti : this.replayCameras.auto;
+        if (!sim || this.phase !== 'battle' || !this.watching || !this.replayLog || !auto) {
             this.battleCamSim = null;
             return;
         }
@@ -10430,12 +10803,19 @@ export class Game {
                     ? komturTalents(unit.type.id)
                     : this.techTree.ownedFor(unit.seat, unit.type.id),
             items: unit.items,
+            carrierItems: this.carrierOf(unit)?.items ?? [],
             attackTiers: this.boostState.attack[unit.seat] ?? 0,
             hpTiers: this.boostState.hp[unit.seat] ?? 0,
             rangeBoost: this.roundBoosts.range[unit.seat] ?? false,
             speedBoost: this.roundBoosts.speed[unit.seat] ?? false,
             hasTech: (s, t, id) => this.techTree.has(s, t, id),
         });
+    }
+
+    /** the carrier (UnitType.mount: the oliphant) whose basket this unit rides in */
+    private carrierOf(unit: Unit): Unit | null {
+        const host = unit.hostUnitId === null ? null : this.placement.unitById(unit.hostUnitId);
+        return host?.type.mount ? host : null;
     }
 
     /**
@@ -10448,10 +10828,12 @@ export class Game {
         const intel = this.placement.intelOf(unit);
         const building = this.intelBuildingSeat(unit);
         const owned = this.intelTechOwned(unit);
+        const carrier = this.carrierOf(unit);
         return this.resolveUnitStats(unit, {
             level: intel?.level ?? unit.level,
             ownedTechs: owned,
             items: intel?.items ?? [],
+            carrierItems: (carrier && this.placement.intelOf(carrier)?.items) ?? [],
             attackTiers: building.boostAttack,
             hpTiers: building.boostHp,
             rangeBoost: building.rangeBoost,
@@ -10469,6 +10851,8 @@ export class Game {
             level: number;
             ownedTechs: ReadonlySet<string>;
             items: readonly string[];
+            /** the runes of the carrier it rides on (see carrierOf) */
+            carrierItems: readonly string[];
             attackTiers: number;
             hpTiers: number;
             rangeBoost: boolean;
@@ -10519,6 +10903,16 @@ export class Game {
             stats.minRange *= mods.range ?? 1;
             stats.speed *= mods.speed ?? 1;
             stats.attackInterval *= mods.attackInterval ?? 1;
+        }
+        // a carrier's runes work for its crew too: attack, HP and range (its speed carries them anyway;
+        // the shield rune: hasShieldHp)
+        for (const id of opts.carrierItems) {
+            const mods = this.types.rune(id)?.mods;
+            if (!mods) continue;
+            stats.hp *= mods.hp ?? 1;
+            stats.damage *= mods.damage ?? 1;
+            stats.range *= mods.range ?? 1;
+            stats.minRange *= mods.range ?? 1;
         }
         const rb = this.settings.deploy;
         // flat, and after the item loop on purpose — a speed rune multiplies
@@ -10636,6 +11030,11 @@ export class Game {
     }
 
     private syncRallyVisuals(): void {
+        this.rallyVisuals.sync(this.visibleRallyRoutes(), this.rallyDraft());
+    }
+
+    /** the rally route being laid, as far as it is set (the rest at the pointer) */
+    private rallyDraft(): RallyDraft | null {
         const pointer = this.placement.lastPointer;
         let draft: RallyDraft | null = null;
         if (this.armedTactic === RALLY_ROUTE_ID && pointer) {
@@ -10687,7 +11086,48 @@ export class Game {
                 }
             }
         }
-        this.rallyVisuals.sync(this.visibleRallyRoutes(), draft);
+        return draft;
+    }
+
+    /**
+     * Whom a rally route takes along, for the deployment to blink: the one being laid, else the
+     * one whose tile in the spell strip is pointed at. By the battle's own rules
+     * (BattleSim.assignRallyRoutes): every walking body of the side touching the start circle —
+     * none still arriving from a flank, none a later route starting there takes.
+     */
+    private rallyMarks(): { x: number; z: number; radius: number; bodies: Group[] } | null {
+        if (this.phase !== 'build' || this.hud.isUiHidden || !this.playerCanAct) return null;
+        const draft = this.rallyDraft();
+        const hovered = draft ? null : this.hud.hoveredRallyRoute();
+        const route = hovered === null ? null : this.rallyRoutes.find((r) => r.id === hovered);
+        const start = draft ?? route;
+        if (!start) return null;
+        const later = route ? this.rallyRoutes.filter((r) => r.team === 'player' && r.id > route.id) : [];
+        const bodies: Group[] = [];
+        for (const u of this.placement.allUnits()) {
+            if (u.team !== 'player' || u.type.structure || u.type.extra || u.consumed || u.destroyed || u.pinnedY != null) continue;
+            if (this.flankSpawnDue(u)) continue;
+            const radius = u.type.collisionRadius;
+            for (const m of u.members) {
+                const x = u.world.x + m.home.x;
+                const z = u.world.z + m.home.z;
+                if (!rallyStartTakes(x, z, radius, start.startX, start.startZ)) continue;
+                if (later.some((r) => rallyStartTakes(x, z, radius, r.startX, r.startZ))) continue;
+                bodies.push(m.mesh);
+            }
+        }
+        return { x: start.startX, z: start.startZ, radius: RALLY_ROUTE_RADIUS, bodies };
+    }
+
+    /** a pack standing on a flank, not yet arrived: it spawns slowly in the coming battle (once ever) */
+    private flankSpawnDue(unit: Unit): boolean {
+        return (
+            !unit.flankSpawnDone &&
+            !unit.summoned &&
+            !unit.type.structure &&
+            !unit.type.extra &&
+            this.placement.isOnFlank(unit)
+        );
     }
 
     /** the aim preview while a spell is armed + this round's placed markers */
@@ -10947,7 +11387,7 @@ export class Game {
             );
         }
         if (tacticId === SELL_UNIT_ID) {
-            return (!unit.type.structure || !!unit.type.extra) && !this.placement.hasPosts(unit);
+            return this.dispatcher.saleValue(this.humanSeat, unit) !== null;
         }
         return !unit.type.structure;
     }
@@ -11525,25 +11965,12 @@ export class Game {
         this.garrisonFx.update(dt, forging, this.scene);
     }
 
-    /** Player/enemy avatar flags on each living Stronghold rooftop. */
+    /** The players' flags on their buildings. */
     private updateStrongholdFlags(): void {
-        const keeps: Unit[] = [];
-        if (!this.hud.isUiHidden) {
-            for (const unit of this.placement.allUnits()) {
-                if (hasFlagNode(unit) && !unit.destroyed) keeps.push(unit);
-            }
-        }
         // Rooftop commander decoration is off for now — all five pads are
         // archer slots. Re-enable later when the commander returns as a unit.
         this.strongholdCommanders.sync([], () => null, false);
-        this.strongholdFlags.update(
-            this.time,
-            keeps,
-            this.seats,
-            this.scene,
-            !this.hud.isUiHidden,
-            this.weather?.wind,
-        );
+        this.strongholdFlags.update(this.time, this.placement.allUnits(), this.seats, this.scene, this.sim?.actors);
     }
 
     /**
@@ -11623,7 +12050,7 @@ export class Game {
     private levelablePacksOf(type: UnitType): Unit[] {
         return this.placement
             .allUnits()
-            .filter((u) => u.seat === this.humanSeat && u.type === type && this.canLevel(u))
+            .filter((u) => u.seat === this.humanSeat && u.type.id === type.id && this.canLevel(u))
             .sort((a, b) => a.id - b.id);
     }
 
@@ -11675,11 +12102,7 @@ export class Game {
             affordable: this.economy.balance(this.humanSeat) >= cost,
             all:
                 readyPacks.length >= 2
-                    ? {
-                          count: readyPacks.length,
-                          cost: cost * readyPacks.length,
-                          affordable: this.economy.balance(this.humanSeat) >= cost * readyPacks.length,
-                      }
+                    ? (this.levelSumOf(readyPacks) ?? undefined) // (packs of several sizes: each at its own price)
                     : undefined,
         };
     }
@@ -11769,14 +12192,37 @@ export class Game {
         if (!this.hydrating && !this.watching) this.broadcast({ type: 'speed', multiplier: 1 });
     }
 
+    /** the level a seat's buys arrive at every round: its commander's, or what it bought in the Church */
+    private lastingUnitLevel(seat: SeatId): number {
+        return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
+    }
+
+    /**
+     * The pack the player buys of a type: grown by its pack size, as far as it goes for it — and,
+     * while it may still buy a pack, as far as its supply goes (none within reach: the full size).
+     */
+    private boughtPack(type: UnitType): UnitType {
+        const seat = this.humanSeat;
+        const most = boughtPackSize(type, this.packSize[seat]!, this.settings.packSize.maxPackCost);
+        const { limit, extra, used } = this.deployState;
+        if (limit[seat]! + extra[seat]! - used[seat]! > 0) {
+            for (let size = most; size >= 1; size--) {
+                const pack = packSizeType(type, size);
+                if (this.packCost(pack) <= this.economy.balance(seat)) return pack;
+            }
+        }
+        return packSizeType(type, most);
+    }
+
+    /** a pack's price with the premium of the level it is bought at */
+    private packCost(pack: UnitType): number {
+        return this.economy.costOf(pack) + (this.recruitLevel[this.humanSeat]! - 1) * levelCost(pack, this.settings.leveling);
+    }
+
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
-        const extra = this.recruitLevel[this.humanSeat]! - 1;
-        return (
-            this.economy.costOf(type) +
-            extra * levelCost(type, this.settings.leveling)
-        );
+        return this.packCost(this.boughtPack(type));
     }
 
     /** The Year so far, for the HUD: round winners, length, the local side's role */
@@ -11866,7 +12312,8 @@ export class Game {
         // Drop the pack under a visible screen point (not the orbit target —
         // that sits behind the compact shop sheet on phone/small desktop).
         const aim = this.buyAimWorld();
-        const anchor = this.placement.findBuySpotNear(type, aim.x, aim.z);
+        const pack = this.boughtPack(type);
+        const anchor = this.placement.findBuySpotNear(pack, aim.x, aim.z);
         if (!anchor) return false;
         const ok = this.dispatchPlayer({
             kind: 'buy',
@@ -11874,6 +12321,7 @@ export class Game {
             typeId: type.id,
             anchor,
             rotated: false,
+            ...(packSizeOf(pack) > 1 ? { packSize: packSizeOf(pack) } : {}),
         });
         // buy already syncs the guide via dispatchPlayer
         return ok;
@@ -12318,6 +12766,23 @@ export class Game {
         });
     }
 
+    private buildingRoots(): Group[] {
+        return this.placement.allUnits().filter((u) => u.type.structure).flatMap((u) => u.members.map((m) => m.mesh));
+    }
+
+    private readonly warmedRoots = new WeakSet<Group>();
+    private warmNextIn = 0;
+
+    /** deployment: a building bought this round gets its wreckage ready now, one at a time, not all at the battle's start */
+    private warmNextBuilding(): void {
+        if (this.warmNextIn-- > 0) return;
+        this.warmNextIn = 15;
+        const root = this.buildingRoots().find((r) => !this.warmedRoots.has(r));
+        if (!root) return;
+        this.warmedRoots.add(root);
+        warmBuildingBreakup([root], this.renderer, this.rig.camera, this.scene, this.postFx.sceneTarget);
+    }
+
     /** Everything is revealed and the sim takes over; the player can only watch. */
     private startBattlePhase(): void {
         // last round's collapse rings are done being watched; a stale wave would
@@ -12325,11 +12790,11 @@ export class Game {
         this.towerDebuffFx.clear();
         this.collapseFx.clear();
         this.buildingHazardFx.mend();
+        this.strongholdFlags.mend();
         if (!this.hydrating) {
-            const keeps = this.placement.allUnits().filter((u) => u.type.structure).flatMap((u) => u.members.map((m) => m.mesh));
             // (their colours too: read off the models once)
             for (const u of this.placement.allUnits()) if (u.type.structure && u.members[0]) buildingColorsOf(u.shownModelId, u.members[0].mesh);
-            warmBuildingBreakup(keeps, this.renderer, this.rig.camera, this.scene);
+            warmBuildingBreakup(this.buildingRoots(), this.renderer, this.rig.camera, this.scene, this.postFx.sceneTarget);
         }
         this.collapseEndedRound = false;
         this.clashDone = false;
@@ -12421,6 +12886,7 @@ export class Game {
                           z: s.z,
                           radius: spell.strike.radius,
                           damage: spell.strike.damage,
+                          ...(spell.strike.buildingDamageMult ? { buildingDamageMult: spell.strike.buildingDamageMult } : {}),
                           delaySeconds: spell.delaySeconds,
                           yaw: s.yaw,
                           ...(spell.strike.rect ? { rect: { ...spell.strike.rect } } : {}),
@@ -12715,7 +13181,7 @@ export class Game {
         // Here, not in the BattleSim: other sims (fire-coverage probe, AI) share this terrain and
         // must never touch a running battle's ice.
         this.map.terrain.resetBattleIce();
-        this.sim = new BattleSim(this.placement.allUnits(), {
+        const config: SimConfig = {
             terrain: this.map.terrain,
             water: water.water,
             waterFrozen: water.frozen,
@@ -12728,14 +13194,13 @@ export class Game {
             hasTech: (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId),
             flankSpawnSeconds: this.settings.deploy.flankSpawnSeconds ?? 5,
             flankSpawnMult: (seat) => (seat < 0 ? 1 : this.flankSpawnMult[seat]!),
-            needsFlankSpawn: (unit) =>
-                // mechs on flank at battle start — not tied to a specific round, only to flank tiles
-                !unit.flankSpawnDone &&
-                !unit.summoned &&
-                !unit.type.structure &&
-                !unit.type.extra &&
-                this.placement.isOnFlank(unit),
-            rallyRoutes: this.rallyRoutes.filter((r) => r.team === 'player' || r.team === 'enemy'),
+            // mechs on flank at battle start — not tied to a specific round, only to flank tiles
+            needsFlankSpawn: (unit) => this.flankSpawnDue(unit),
+            // by id, as the spells: the last one wins where start circles overlap, and
+            // the list itself is in the order the actions arrived, which differs per client
+            rallyRoutes: this.rallyRoutes
+                .filter((r) => r.team === 'player' || r.team === 'enemy')
+                .sort((a, b) => a.id - b.id),
             oilField: this.oilField,
             oilExpiresRound: this.round + OIL_SPILL_DURATION_ROUNDS - 1,
             spellStrikes,
@@ -12750,7 +13215,9 @@ export class Game {
             loadoutOf: (seat: SeatId) => this.loadoutOf(seat),
             types: this.types,
             strongholdLifeline: this.settings.strongholdMode === 'lifeline',
-        });
+        };
+        if (scriptable()) this.battleBoard = boardOf(this.placement.allUnits(), config, this.seats.length, postedUnitsRules(this.settings.postedUnits).scores);
+        this.sim = new BattleSim(this.placement.allUnits(), config);
         const hashParts = this.stateHashParts();
         this.battleStartHash = hashParts.total;
         this.battleStartFlags = snapshotFlags(this.placement.allUnits());
@@ -12934,6 +13401,19 @@ export class Game {
             }
         }
         return { x: cx + ox, z: cz + oz };
+    }
+
+    /** the last battle as it began, to work out variations of (battleBatch); kept on the dev server only */
+    battleBoard: Board | null = null;
+
+    /** …as a file for `npm run batch -- … --board` (from the console: mechiliGame.saveBoard()) */
+    saveBoard(): void {
+        if (!this.battleBoard) throw new Error('no battle yet');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([boardToJson(this.battleBoard)], { type: 'application/json' }));
+        link.download = `board-round-${this.round}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
     }
 
     /**
@@ -13511,6 +13991,7 @@ export class Game {
             else unit.resetFormation();
         }
         this.buildingHazardFx.mend();
+        this.strongholdFlags.mend();
         this.placement.refaceAll();
         if (this.star && !this.hydrating) {
             // Rooms don't wait on splash / celebrate: overlay them and start
@@ -14081,7 +14562,10 @@ export class Game {
         if (this.disposed) return;
         // not before the match-start warm-up is done (see warmUpForMatchStart)
         if (!this.warmedUp) return;
-        if (this.phase === 'build') this.syncMoats(true);
+        if (this.phase === 'build') {
+            this.syncMoats(true);
+            this.warmNextBuilding();
+        }
         {
             const keep = this.phase === 'build' && this.hud.moatHovered ? this.placement.selectedUnit : null;
             this.placement.showMoatPreview(keep && this.moatOffer(keep)?.built === false ? keep : null);
@@ -14288,6 +14772,7 @@ export class Game {
                 this.syncTerrainMeshes();
                 const sceneryShields = livingShieldDisks(this.placement.allUnits());
                 this.buildingHazardFx.spawnFromEvents(battleEvents, this.sim.actors, sceneryShields);
+                this.strongholdFlags.struck(battleEvents);
                 for (const ev of battleEvents) {
                     if (ev.kind === 'spellMeteor') {
                         this.meteorFx.spawnShardImpact(ev.x, ev.z, ev.at);
@@ -14471,7 +14956,12 @@ export class Game {
             );
             this.rig.update(dtSeconds);
             this.tutorial?.tickCamera();
+            this.updateCornerCameras(dtSeconds, gameDt);
             this.updateBattleCamera(dtSeconds, gameDt);
+            if (this.filmDt !== null && this.sim && this.phase === 'battle') {
+                const p = this.rig.getPose();
+                this.filmCameraSamples.push(this.sim.renderElapsed, p.x, p.z, p.zoom, p.heading, p.pitch);
+            }
             this.recordCameraPath();
         } else if (soloPaused && !this.introActive && !this.outroActive && !this.cameraSwing) {
             // the pause menu: the pad still works its buttons (the camera stays put)
@@ -14586,6 +15076,7 @@ export class Game {
         this.updateBlobShadows();
         this.tickShadowMapUpdate();
         this.updateSandWear();
+        this.updateFootDust();
         this.updateSelectionUi();
         this.drainStarRemoteQueue();
         this.drainSpectateQueue();
@@ -14761,6 +15252,29 @@ export class Game {
                 this.persistTimer = 0;
                 this.onStateCheckpoint();
             }
+        }
+    }
+
+    /** where each running or heavy unit last kicked up dust (render-only) */
+    private readonly dustLast = new WeakMap<Actor, { x: number; z: number }>();
+
+    /** Dust behind what runs or weighs a lot, as long as the ground is bare. */
+    private updateFootDust(): void {
+        if (this.phase !== 'battle' || !this.sim || prefs().groundEffects !== 'high' || (this.weather?.groundSnow ?? 0) > 0.25) return;
+        for (const a of this.sim.actors) {
+            const t = a.unit.type;
+            if (!a.alive || a.altitude > 0 || t.structure || t.extra || t.flying || t.boat || (t.speed < 5.5 && a.radius < 1.6)) continue;
+            const last = this.dustLast.get(a);
+            if (!last) {
+                this.dustLast.set(a, { x: a.rx, z: a.rz });
+                continue;
+            }
+            const far = Math.hypot(a.rx - last.x, a.rz - last.z);
+            if (far < 1.6 + a.radius) continue;
+            last.x = a.rx;
+            last.z = a.rz;
+            // (a jump — a swap, a throw — leaves no trail)
+            if (far < 6) this.particles.kickDust(a.rx, worldHeightAt(a.rx, a.rz), a.rz, Math.min(2.2, 0.7 + a.radius * 0.5));
         }
     }
 
@@ -15289,9 +15803,33 @@ export class Game {
         };
     }
 
+    /** the sell spell in hand: what each piece brings, over every piece it can take */
+    private syncSaleTags(): void {
+        const tags: SaleTag[] = [];
+        let hovered: number | null = null;
+        if (this.armedTactic === SELL_UNIT_ID && this.phase === 'build' && this.playerCanAct && !this.hud.isUiHidden) {
+            const { width, height } = this.wrapper.getBoundingClientRect();
+            for (const u of this.placement.allUnits()) {
+                // (a crew on its wall or tower can't be clicked on its own: no tag of its own either)
+                if (!this.placement.garrisonPickable(u)) continue;
+                const value = this.dispatcher.saleValue(this.humanSeat, u);
+                if (value === null) continue;
+                const { x, z } = u.view.position;
+                const feet = u.pinnedY ?? groundHeightAt(x, z) + (u.flightCeiling() > 0 ? u.memberBaseY() : 0);
+                const s = this.rig.worldToScreen(x, feet + getUnitVisualHeight(u.type.modelId ?? u.type.id) * u.visualHeightScale() + 1, z, width, height);
+                if (s && s.x > 0 && s.y > 0 && s.x < width && s.y < height + 20) tags.push({ id: u.id, value, x: s.x, y: s.y });
+            }
+            const pointer = this.placement.lastPointer;
+            hovered = (pointer && this.placement.unitAtPoint(pointer.x, pointer.y)?.id) ?? null;
+        }
+        if (tags.length > 0) this.saleTags ??= new SaleTags(this.wrapper);
+        this.saleTags?.sync(tags, hovered);
+    }
+
     private updateSelectionUi(): void {
         if (this.disposed) return;
         this.overlays.update();
+        this.syncSaleTags();
         if (this.phase === 'battle' && this.sim) {
             if (this.selectedActor && !this.selectedActor.alive) this.selectedActor = null;
             this.hpBars.update(
@@ -15470,6 +16008,8 @@ export class Game {
                 creditUsed: s.creditUsed[seat] ?? false,
                 boostAttack: s.boostAttack[seat] ?? 0,
                 boostHp: s.boostHp[seat] ?? 0,
+                unitLevel: s.unitLevel[seat] ?? 1,
+                packSize: s.packSize[seat] ?? 1,
                 sellOwned: s.sellOwned[seat] ?? false,
                 rallyBought: s.rallyBought[seat] ?? 0,
                 movePackOwned: s.movePackOwned[seat] ?? false,
@@ -15483,6 +16023,8 @@ export class Game {
             creditUsed: this.creditUsed[seat]!,
             boostAttack: this.boostState.attack[seat]!,
             boostHp: this.boostState.hp[seat]!,
+            unitLevel: this.lastingUnitLevel(seat),
+            packSize: this.packSize[seat]!,
             sellOwned: this.sellState.owned[seat]!,
             rallyBought: this.rallyRouteBought[seat]!,
             movePackOwned: this.movePackOwned[seat]!,
@@ -15498,6 +16040,8 @@ export class Game {
             creditUsed: this.creditUsed.slice(),
             boostAttack: this.boostState.attack.slice(),
             boostHp: this.boostState.hp.slice(),
+            unitLevel: this.seats.map((_, seat) => this.lastingUnitLevel(seat)),
+            packSize: this.packSize.slice(),
             sellOwned: this.sellState.owned.slice(),
             rallyBought: this.rallyRouteBought.slice(),
             movePackOwned: this.movePackOwned.slice(),
@@ -15604,6 +16148,9 @@ export class Game {
     }
 
 }
+
+/** the dev server (or ?mechiliTest): the match is there for scripts, as window.mechiliGame */
+const scriptable = () => import.meta.env.DEV || location.search.includes('mechiliTest');
 
 /** yaw so local +Z points from (ax,az) toward (bx,bz); 0 if the points coincide */
 function yawToward(ax: number, az: number, bx: number, bz: number): number {

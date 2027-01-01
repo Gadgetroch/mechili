@@ -333,6 +333,8 @@ export interface CustomGameConfig {
     victory?: 'hp' | 'rounds';
     /** false = no fog of war; omit = fog */
     fog?: boolean;
+    /** the preset the room was set up from (roomPresets.ts) — kept while its settings are tuned; only the lobby reads it */
+    preset?: string;
     /** id into CUSTOM_GAME_PACE_PRESETS */
     pace: string;
     /** id into HORDE_ALGORITHMS */
@@ -350,6 +352,8 @@ export interface CustomGameConfig {
     startMoney: number;
     /** unit packs each player may buy per round, 0 = no limit (BUYS_PER_ROUND_OPTIONS); omit = 2 */
     buysPerRound?: number;
+    /** how big the cheap packs are from the first round on, 1–4 (PackSizeSettings.start); omit = 1 */
+    startPackSize?: number;
     /** Stone Walls: off / normal / prebuilt (see GameSettings.walls); omit = normal */
     walls?: WallsMode;
     /** units posted on walls and buildings: normal / passive / passiveCheap (GameSettings.postedUnits); omit = normal */

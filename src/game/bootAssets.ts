@@ -67,7 +67,7 @@ export async function bootGameAssets(onProgress?: ProgressFn): Promise<void> {
     ];
 
     const sceneryQ = prefs().scenery;
-    // (ultra and high: billboards + the 3D board trees and floor pieces; medium: billboards only)
+    // (ultra and high: the forest + the detailed board bushes and floor pieces; medium and low: the forest only)
     if (sceneryQ === 'ultra' || sceneryQ === 'high') {
         jobs.push(
             Promise.all([
@@ -79,7 +79,7 @@ export async function bootGameAssets(onProgress?: ProgressFn): Promise<void> {
                 report(t('menu:bootScenery'));
             }),
         );
-    } else if (sceneryQ === 'medium') {
+    } else if (sceneryQ !== 'off') {
         jobs.push(
             loadSceneryBillboards().then(() => {
                 sceneryFrac = 1;
@@ -93,27 +93,6 @@ export async function bootGameAssets(onProgress?: ProgressFn): Promise<void> {
     await Promise.all(jobs);
 
     onProgress?.({ fraction: 1, label: t('menu:bootReady') });
-    prebakeFirePatchesWhenCalm();
-}
-
-/**
- * The burning ground's patch texture is baked on a match's first use, and that bake held the
- * match's start up for a moment. Baked here instead, in the menu — the page stands still for
- * that moment, so only once nobody has touched anything for a second. (Idea from PR #4,
- * Gadgetroch.)
- */
-function prebakeFirePatchesWhenCalm(): void {
-    let last = performance.now();
-    const touched = (): void => {
-        last = performance.now();
-    };
-    const inputs = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const;
-    for (const name of inputs) window.addEventListener(name, touched, { passive: true, capture: true });
-    const look = window.setInterval(() => {
-        if (document.hidden || performance.now() - last < 1000) return;
-        window.clearInterval(look);
-        for (const name of inputs) window.removeEventListener(name, touched, { capture: true });
-        // the size the match will ask for (fire off: the game still bakes the small one at a start)
-        firePatchTexture(fireGroundPatchesFine(prefs().fireVfx) ? 1024 : 512);
-    }, 250);
+    // the burning ground's patches, ready before a match asks for them (baked in a worker)
+    firePatchTexture(fireGroundPatchesFine(prefs().fireVfx) ? 1024 : 512);
 }

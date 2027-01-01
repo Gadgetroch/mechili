@@ -141,6 +141,12 @@
   "play": "Gioca",
   "inviteFriend": "+ Invita un amico",
   "horde": "Il Komtur",
+  "komturMood": {
+    "low": "Il Komtur mantiene l'equilibrio: attacca chi è in vantaggio",
+    "medium": "Mancano delle querce, e il Komtur le sta contando",
+    "high": "Il Komtur è furioso, siete entrambi nei guai",
+    "ultra": "Il Komtur vi vuole tutti morti"
+  },
   "advancedSettingsClosed": "Impostazioni avanzate ▸",
   "advancedSettingsOpen": "Impostazioni avanzate ▾",
   "imReady": "Sono pronto",
@@ -151,7 +157,6 @@
   "cancel": "Annulla",
   "ok": "OK",
   "roomMode": "Modalità",
-  "preset": "Preimpostazione",
   "presets": {
     "standard": "Standard",
     "classic": "Classico",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "una muraglia collinosa con varchi al centro, il resto piatto",
   "money": "Scorte",
   "startMoney": "Scorte iniziali",
+  "packSize": "Dimensione pack",
   "buysPerRound": "Acquisti per round",
   "walls": "Mura",
   "postedUnits": "Unità di presidio",

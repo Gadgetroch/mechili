@@ -71,6 +71,10 @@
                 "damage": {
                   "type": "number"
                 },
+                "buildingDamageMult": {
+                  "type": "number",
+                  "description": "× the damage against walls, gates and bought towers (hammer). Without it a strike hits walls and gates at its plain damage and spares the towers; base buildings take nothing either way."
+                },
                 "radius": {
                   "type": "number"
                 },

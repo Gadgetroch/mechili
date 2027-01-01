@@ -1614,7 +1614,7 @@ ${chatFloatStyles(u, pc, ec)}
     gap: 12px;
     width: 100%;
 }
-.mechili-menu .m-lobby-footer > .m-cancel, .mechili-menu .m-lobby-footer > .m-practice-tutorial { flex: none; width: auto; align-self: center; }
+.mechili-menu .m-lobby-footer > .m-cancel { flex: none; width: auto; align-self: center; }
 .mechili-menu .m-lobby-footer > [data-mode="startstar"] {
     flex: 1;
     width: auto;
@@ -1634,6 +1634,108 @@ ${chatFloatStyles(u, pc, ec)}
 .mechili-menu .m-lobby-basic .m-preset-field { grid-column: span 3; }
 @media (max-width: 719px) {
     .mechili-menu .m-lobby-basic .m-preset-field { grid-column: 1 / -1; }
+}
+/* the Komtur: his picture fading into the dark, his strength as skulls on a track that burns up to the chosen one */
+.mechili-menu .m-komtur {
+    --ember: #f0783a;
+    --at: 0;
+    grid-column: 1 / -1;
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    gap: 10px;
+    padding: 12px 16px 10px 38%;
+    border: 1.5px solid ${u.border};
+    border-radius: 4px;
+    background: #15100c;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 0 34px color-mix(in srgb, var(--ember) calc(var(--at) * 9%), transparent);
+    overflow: hidden;
+    transition: box-shadow 0.35s ease;
+}
+.mechili-menu .m-komtur::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    width: 42%;
+    background: var(--portrait) 42% 24% / 155% auto no-repeat;
+    -webkit-mask-image: linear-gradient(90deg, #000 55%, transparent);
+    mask-image: linear-gradient(90deg, #000 55%, transparent);
+    filter: brightness(calc(0.8 + var(--at) * 0.07)) saturate(calc(0.75 + var(--at) * 0.12));
+    transition: filter 0.35s ease;
+}
+.mechili-menu .m-komtur.is-off::before { filter: grayscale(1) brightness(0.5); }
+.mechili-menu .m-komtur.is-changed { border-color: ${u.brassLight}; box-shadow: 0 0 0 1px rgba(212, 184, 120, 0.35), 0 0 10px rgba(212, 184, 120, 0.35), inset 0 0 34px color-mix(in srgb, var(--ember) calc(var(--at) * 9%), transparent); }
+.mechili-menu .m-komtur-head { display: grid; gap: 2px; text-align: start; }
+.mechili-menu .m-komtur-title { font-size: 17px; font-weight: bold; letter-spacing: 0.5px; color: #ffe7b0; text-shadow: 0 1px 3px #000; }
+.mechili-menu .m-komtur-note { min-height: 2.6em; font-size: 12px; line-height: 1.3; color: ${u.cream}; opacity: 0.8; }
+.mechili-menu .m-komtur-note::first-letter { text-transform: uppercase; }
+.mechili-menu .m-komtur-track { position: relative; display: grid; grid-template-columns: repeat(var(--stops), 1fr); }
+/* the track from the first stop's middle to the last one's, and the burning part of it */
+.mechili-menu .m-komtur-track::before,
+.mechili-menu .m-komtur-track::after {
+    content: '';
+    position: absolute;
+    top: 21px;
+    inset-inline-start: calc(50% / var(--stops));
+    height: 5px;
+    border-radius: 3px;
+}
+.mechili-menu .m-komtur-track::before { width: calc(100% - 100% / var(--stops)); background: #2e241b; box-shadow: inset 0 1px 2px #000; }
+.mechili-menu .m-komtur-track::after {
+    width: calc(100% / var(--stops) * var(--at));
+    background: linear-gradient(90deg, #7a2f14, var(--ember) 70%, #ffd27a);
+    box-shadow: 0 0 10px rgba(240, 120, 58, 0.75);
+    transition: width 0.3s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+.mechili-menu .m-komtur-track:dir(rtl)::after { background: linear-gradient(270deg, #7a2f14, var(--ember) 70%, #ffd27a); }
+.mechili-menu .m-komtur-stop {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: none;
+    color: ${u.textMuted};
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: none;
+    letter-spacing: normal;
+    cursor: pointer;
+}
+.mechili-menu .m-komtur-stop:disabled { cursor: inherit; }
+.mechili-menu .m-komtur-mark { display: grid; place-items: center; width: 46px; height: 46px; }
+/* (the first stop, no waves: a plain knob) */
+.mechili-menu .m-komtur-mark:empty::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: #2e241b; border: 2px solid #5b4a38; box-sizing: border-box; }
+.mechili-menu .m-komtur-stop.is-active .m-komtur-mark:empty::before { background: ${u.cream}; border-color: ${u.brassLight}; }
+/* each strength's skull a little bigger than the one before; unlit ones cold and grey */
+.mechili-menu .m-komtur-skull {
+    width: calc(25px + var(--i) * 5px);
+    height: calc(25px + var(--i) * 5px);
+    margin: 0;
+    filter: grayscale(1) brightness(0.55);
+    transition: filter 0.25s ease, transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.mechili-menu .m-komtur-stop.is-lit .m-komtur-skull { filter: none; }
+.mechili-menu .m-komtur-stop.is-active .m-komtur-skull { transform: scale(1.18); filter: drop-shadow(0 0 7px rgba(255, 130, 50, 0.85)); }
+.mechili-menu .m-komtur-stop:hover:not(:disabled):not(.is-active) .m-komtur-skull { filter: brightness(0.9); transform: scale(1.08); }
+.mechili-menu .m-komtur-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mechili-menu .m-komtur-stop:hover:not(:disabled) .m-komtur-name { color: ${u.cream}; }
+.mechili-menu .m-komtur-stop.is-active .m-komtur-name { color: #ffd27a; }
+.mechili-menu .m-komtur-stop:focus-visible { outline: none; }
+.mechili-menu .m-komtur-stop:focus-visible .m-komtur-mark { border-radius: 50%; box-shadow: 0 0 0 2px ${u.brassLight}; }
+@media (max-width: 719px) {
+    .mechili-menu .m-komtur { padding: 10px 8px 8px; }
+    .mechili-menu .m-komtur-head { padding-inline-start: 34%; }
+    .mechili-menu .m-komtur::before { width: 40%; bottom: 56px; }
+    .mechili-menu .m-komtur-stop { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mechili-menu :is(.m-komtur, .m-komtur::before, .m-komtur-track::after, .m-komtur-skull) { transition: none; }
 }
 .mechili-menu .m-segmented {
     display: flex;
@@ -1670,6 +1772,8 @@ ${chatFloatStyles(u, pc, ec)}
     color: #ffe7b0;
     font-weight: bold;
 }
+/* the room's preset with a setting changed: "Standard*" */
+.mechili-menu .cg-preset > button.is-tuned::after { content: '*'; margin-inline-start: 2px; }
 .mechili-menu .m-segmented > button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px ${u.brassLight}; }
 .mechili-menu .m-segmented > button:disabled { cursor: inherit; }
 .mechili-menu .m-segmented > button:disabled:not(.is-active) { opacity: 0.85; }
@@ -2344,14 +2448,12 @@ html.m-site-pointing { cursor: pointer; }
     border-radius: 2px;
     cursor: nwse-resize;
 }
-.mechili-film-preview .fp-area-hint { font-size: 12px; color: ${u.textMuted}; }
-.mechili-film-preview .fp-area-hint[hidden] { display: none; }
-.mechili-film-preview .fp-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.mechili-film-preview .fp-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
 .mechili-film-preview .fp-gap { flex: 1; }
 .mechili-film-preview .fp-bar {
     position: relative;
     height: 22px;
-    margin: 2px 9px;
+    margin: 16px 9px 20px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid ${u.border};
     border-radius: 3px;
@@ -2360,6 +2462,17 @@ html.m-site-pointing { cursor: pointer; }
 }
 .mechili-film-preview .fp-sel { position: absolute; top: 0; bottom: 0; background: rgba(214, 170, 90, 0.32); }
 .mechili-film-preview .fp-head { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: ${u.text}; pointer-events: none; }
+.mechili-film-preview .fp-head span {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding-bottom: 2px;
+    font-size: 12px;
+    line-height: 14px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
 .mechili-film-preview .fp-handle {
     position: absolute;
     top: -5px;
@@ -2370,7 +2483,51 @@ html.m-site-pointing { cursor: pointer; }
     border-radius: 3px;
     cursor: ew-resize;
 }
+/* a multi preview: its cameras to cut to, and the cuts on the bar */
+.mechili-film-preview .fp-took { font-size: 12px; color: ${u.textMuted}; }
+.mechili-film-preview .fp-cams { display: grid; grid-template-columns: repeat(5, minmax(0, 130px)); justify-content: center; gap: 6px; }
+.mechili-film-preview .fp-cams button {
+    min-width: 0;
+    padding: 2px;
+    border: 2px solid ${u.border};
+    border-radius: 4px;
+    background: ${u.panelBg};
+    color: ${u.textMuted};
+    font-size: 11px;
+    cursor: pointer;
+}
+.mechili-film-preview .fp-cams button.is-on { color: ${u.brassLight}; border-color: ${u.brassLight}; }
+.mechili-film-preview .fp-cams canvas { display: block; width: 100%; }
+.mechili-film-preview .fp-cut {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    padding: 0 6px;
+    border-left: 2px solid ${u.brassLight};
+    color: ${u.text};
+    font-size: 12px;
+    line-height: 20px;
+    cursor: ew-resize;
+    user-select: none;
+    touch-action: none;
+}
+.mechili-film-preview .fp-cut.is-on { color: ${u.brassLight}; font-weight: 700; }
+/* the moving frame's markers, in a lane under the bar */
+.mechili-film-preview .fp-key {
+    position: absolute;
+    top: 27px;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    background: ${u.textMuted};
+    border-radius: 2px;
+    transform: rotate(45deg);
+    cursor: ew-resize;
+    touch-action: none;
+}
+.mechili-film-preview .fp-key.is-on { background: ${u.brassLight}; }
 .mechili-film-preview .fp-info { font-size: 12px; color: ${u.textMuted}; }
+.mechili-film-preview .fp-actions button[hidden] { display: none; }
 .mechili-film-preview .fp-actions button {
     padding: 7px 14px;
     border: 1.5px solid ${u.border};
@@ -2380,7 +2537,6 @@ html.m-site-pointing { cursor: pointer; }
     cursor: pointer;
 }
 .mechili-film-preview .fp-actions button.primary { color: ${u.brassLight}; }
-.mechili-film-preview .fp-actions button.fp-mix:not(.is-on) { opacity: 0.5; text-decoration: line-through; }
 .mechili-film-note {
     position: absolute;
     left: 50%;
@@ -2508,6 +2664,46 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-scenario-editor .te-sliders input[type='range'] { width: 100%; }
 .mechili-scenario-editor .te-status { min-height: 1em; font-size: 11px; color: ${u.brassLight}; }
 .mechili-scenario-editor .se-collapse { padding: 0 6px; border: none; background: none; font-size: 14px; }
+.mechili-scenario-editor .se-collapse :is(.se-fold-ico, .se-fold-x) { display: none; }
+/* phone (as the HUD's phone chrome): folded, the window is a small ✎ button like the ☰;
+   open, a sheet over everything (test battle result, the HUD's strips) — not dragged */
+@media (pointer: coarse), (max-width: 599px), (max-height: 540px) {
+    .mechili-scenario-editor.collapsed {
+        top: calc(64px + env(safe-area-inset-top)) !important;
+        left: calc(10px + env(safe-area-inset-left)) !important;
+        width: auto;
+        background: none;
+        border: none;
+        box-shadow: none;
+    }
+    .mechili-scenario-editor.collapsed .se-head { padding: 0; cursor: default; }
+    .mechili-scenario-editor.collapsed .se-title { display: none; }
+    .mechili-scenario-editor.collapsed .se-collapse {
+        min-width: 44px;
+        min-height: 40px;
+        padding: 6px 12px;
+        font-size: 20px;
+        line-height: 1;
+        ${WOOD_BUTTON}
+        border-radius: 3px;
+    }
+    .mechili-scenario-editor .se-collapse .se-fold-arrow { display: none; }
+    .mechili-scenario-editor.collapsed .se-collapse .se-fold-ico { display: inline; }
+    .mechili-scenario-editor:not(.collapsed) .se-collapse .se-fold-x { display: inline; }
+    .mechili-scenario-editor:not(.collapsed) .se-collapse { font-size: 18px; min-width: 40px; min-height: 36px; }
+    .mechili-scenario-editor:not(.collapsed) {
+        position: fixed;
+        z-index: 12500;
+        top: env(safe-area-inset-top) !important;
+        left: env(safe-area-inset-left) !important;
+        width: min(440px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)));
+        height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        max-height: none;
+        border-radius: 0;
+    }
+    .mechili-scenario-editor:not(.collapsed) .se-head { cursor: default; }
+    .mechili-scenario-editor:not(.collapsed) .se-body { flex: 1; min-height: 0; }
+}
 .mechili-scenario-editor .se-sel-name { font-weight: 600; }
 .mechili-scenario-editor .se-level { min-width: 1.6em; text-align: center; font-weight: 700; }
 /* the editor shop's tabs (Units · Horde · Buildings), between the header and the grid */
@@ -2589,7 +2785,7 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-scenario-editor .se-rule input[type='checkbox'] { margin-inline-start: auto; }
 .mechili-scenario-editor .se-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; font-size: 12px; }
 
-/* scenario editor test battle strip */
+/* scenario editor test battle result (shown once it is done) */
 .mechili-test-battle {
     position: absolute;
     top: calc(10px + env(safe-area-inset-top));
@@ -2609,12 +2805,9 @@ html.m-site-pointing { cursor: pointer; }
     color: ${u.text};
     pointer-events: auto;
 }
-.mechili-test-battle .tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.mechili-test-battle .tb-title { font-weight: 700; color: ${u.brassLight}; }
 .mechili-test-battle .tb-headline { font-size: 16px; font-weight: 700; }
 .mechili-test-battle .tb-side { border-inline-start: 4px solid var(--se-team); padding-inline-start: 6px; }
-.mechili-test-battle:not(.done) .tb-result { display: none; }
-.mechili-test-battle.done .tb-skip { display: none; }
+.mechili-test-battle:not(.done) { display: none; }
 .mechili-test-battle .tb-earlier-head { margin-top: 4px; font-size: 11px; color: ${u.textMuted}; }
 .mechili-test-battle .tb-earlier { font-size: 12px; color: ${u.text}; }
 .mechili-test-battle .tb-earlier.other { color: ${u.textMuted}; font-style: italic; }
@@ -3384,7 +3577,10 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
 .mechili-replays .rp-result.quit { color: #c88a38; }
 .mechili-replays .rp-names { font-size: 13px; overflow-wrap: anywhere; }
 .mechili-replays .rp-ai, .mechili-replays .rp-vs, .mechili-replays .rp-meta { color: ${u.textMuted}; font-size: 12px; }
-.mechili-replays .rp-watch { flex: none; white-space: nowrap; }
+.mechili-replays .rp-actions { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.mechili-replays .rp-films { display: flex; gap: 4px; }
+.mechili-replays .rp-watch { white-space: nowrap; }
+.mechili-replays .rp-films button { flex: 1; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
 .mechili-replays .rp-watch:disabled { opacity: 0.45; cursor: default; }
 /* leaves the dialog rather than committing it — full width, above the
    Cancel/Save pair, so it never reads as a third commit action */
@@ -3526,28 +3722,6 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     text-transform: uppercase;
     color: ${u.bronzeLight};
 }
-.mechili-settings .s-advanced {
-    margin-top: 10px;
-    border-top: 1px solid rgba(184, 146, 74, 0.18);
-    padding-top: 6px;
-}
-.mechili-settings .s-advanced > summary {
-    cursor: pointer;
-    list-style: none;
-    padding: 4px 0;
-    font-size: 12px;
-    letter-spacing: 0.4px;
-    color: ${u.creamMuted};
-    user-select: none;
-}
-.mechili-settings .s-advanced > summary::-webkit-details-marker { display: none; }
-.mechili-settings .s-advanced > summary::before {
-    content: '▸ ';
-    color: ${u.bronze};
-}
-:dir(rtl) .mechili-settings .s-advanced > summary::before { content: '◂ '; }
-.mechili-settings .s-advanced[open] > summary::before { content: '▾ '; }
-.mechili-settings .s-advanced > summary:hover { color: ${u.cream}; }
 .mechili-settings .s-row {
     display: flex;
     align-items: center;
@@ -3588,6 +3762,63 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
     color: ${u.cream};
     padding: 4px 6px;
 }
+/* not one of the preset's settings: a row of its own above it, its select in line with the preset's */
+.mechili-settings .s-resolution { flex-wrap: nowrap; padding: 0 11px; }
+.mechili-settings .s-resolution .s-dpr { min-width: 150px; }
+/* one frame round the preset and the groups it sets */
+.mechili-settings .s-preset-box {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    padding: 8px 10px 12px;
+    border: 1px solid ${u.bronze};
+    border-radius: 3px;
+    background: rgba(184, 146, 74, 0.14);
+}
+.mechili-settings .s-preset {
+    flex-wrap: nowrap;
+    padding-bottom: 8px;
+    border-bottom: 1px solid ${u.bronze};
+    font-weight: 700;
+}
+.mechili-settings .s-row .s-preset-select {
+    min-width: 150px;
+    padding: 6px 8px;
+    font-weight: 700;
+}
+.mechili-settings .s-row .s-preset-select.custom {
+    border-color: ${u.brassLight};
+    color: ${u.brassLight};
+}
+/* applying: the notice takes the preset's label place, so nothing moves */
+.mechili-settings .s-busy { display: none; align-items: center; gap: 9px; }
+.mechili-settings .s-busy::before {
+    content: '';
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    border: 3px solid rgba(90, 55, 20, 0.3);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: mechili-replay-spin 0.9s linear infinite;
+}
+.mechili-settings .busy .s-busy { display: flex; }
+.mechili-settings .busy .s-preset-label { display: none; }
+.mechili-settings .busy :is(.s-group, .s-group-tabs) { opacity: 0.45; }
+/* one column of controls down each group, the hint under its label */
+.mechili-settings .s-group .s-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+}
+.mechili-settings .s-group .s-row > span { grid-column: 1; }
+.mechili-settings .s-group .s-row > :is(select, input) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: end;
+}
+.mechili-settings .s-group .s-row > select { width: 136px; }
 .mechili-settings .s-row input { width: 16px; height: 16px; accent-color: ${u.bronze}; }
 .mechili-settings .s-hint {
     font-size: 12px;
@@ -3926,7 +4157,7 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
 }
 .mechili-settings .s-row input:focus-visible { outline: 2px solid ${u.bronze}; outline-offset: 1px; }
 /* Phone / narrow: edge-to-edge sheet — more room for tabs + graphics advanced. */
-@media (max-width: 719px) {
+@media (max-width: 719px), (max-height: 500px) {
     .mechili-settings {
         padding: 0;
         align-items: stretch;
@@ -3964,12 +4195,40 @@ ${hpTubeVal('.mechili-loading .hp-val', '16px', 'letter-spacing: 1px;')}
         flex-shrink: 0;
     }
 }
-@media (min-width: 720px) {
+@media (min-width: 720px) and (min-height: 501px) {
     .mechili-settings .box {
-        width: min(480px, calc(100vw - 48px));
+        width: min(780px, calc(100vw - 48px));
         padding: 22px 24px 18px;
     }
     .mechili-settings .s-title { font-size: 17px; letter-spacing: 0.26em; }
+}
+/* Two columns of sections as soon as they fit. */
+@media (min-width: 720px) {
+    .mechili-settings :is(.s-panel:not([hidden]), .s-preset-box) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 32px;
+        align-items: start;
+    }
+    .mechili-settings :is(.s-resolution, .s-preset-box, .s-preset, .s-group-tabs) { grid-column: 1 / -1; }
+}
+/* Graphics: every group at once where they fit without scrolling, else the picked one. */
+@media (min-width: 720px) and (min-height: 620px) {
+    .mechili-settings .s-group-tabs { display: none; }
+}
+@media (max-width: 719px), (max-height: 619px) {
+    .mechili-settings .s-group-tabs { flex-wrap: wrap; }
+    .mechili-settings .s-group-tabs .s-tab { flex: 1 1 auto; }
+    .mechili-settings .s-group:not(.active),
+    .mechili-settings .s-group > .s-section-head { display: none; }
+}
+@media (min-width: 720px) and (max-height: 619px) {
+    .mechili-settings .s-group {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 32px;
+    }
 }
 
 /* Shared phone sheet: profile / suggest / pause match settings fullscreen. */

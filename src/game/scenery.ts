@@ -69,7 +69,8 @@ import {
 } from './map';
 import { isSeaShape } from './terrainShapes';
 import { injectSeaSwell, SEA_DEPTH_SNIPPET, SEA_FRAGMENT_DECLS, SEA_REACH, SEA_SWELL_SNIPPET, SeaWorld, seaWaterGeometry } from './seaWorld';
-import { groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
+import { SLOPE_GROUND_FNS_BAKED, slopeNoiseUniform } from './slopeNoiseTexture';
+import { GROUND_ORDER, groundDetailCacheKey, groundMaterialProfile, PHOTO_BLEND, bindCloseTileUniforms, closeTileInjectGlsl, closeTileSampleGlsl, closeTileUniformDecls, closeTileVertexShader, closeTileWeightFallbackGlsl, HEX_MAP_FRAGMENT_GLSL, HEX_TILE_FNS, HEX_TILE_UNIFORM_DECL, hexNormalFragmentMapsGlsl, texRGBWhere, GRASS_VARIANTS, grassVariantsGlsl, grassVariantsMapFragment, grassVariantsMeadowEdge, LAWN_SNOW_COLOR_GLSL, OUTER_LAWN_EDGE, OUTER_LAWN_FADE, OUTER_LAWN_TINT_GLSL, SLOPE_GROUND_FNS, slopeGroundGlsl, SNOW_SLOPE_HOLD_GLSL, SOFT_BLOB_MASK_GLSL, textureBombGlsl, WINTER_BARE_GROUND_GLSL, slopeNoiseJs } from './groundQuality';
 import {
     barkUrl,
     foliageUrl,
@@ -94,9 +95,12 @@ import {
     loadSceneryVegetation,
     placeBillboardInstance,
     placeVegetationInstance,
-    sceneryBoardTrees3d,
+    sceneryBoardBushes3d,
     updateBillboardLight,
+    widestForestScale,
     sceneryHqVegetation,
+    pinesOnly,
+    solidForest,
     snapVegetationSeason,
     setVegetationSeason,
     setVegetationSnowCover,
@@ -113,8 +117,9 @@ import {
     type FloorPiecePlacement,
 } from './sceneryFloorPieces';
 import { GrassField } from './grassField';
-import { createOuterGroundGeometry, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
+import { createOuterGroundGeometry, drawnGroundHeight, lowerDrawnGround, MOUNTAIN_DENSE_FROM, OUTER_SCALE } from './outerGroundGrid';
 import { sculptUltraMountainPositions } from './mountainSculpt';
+import { MountainStreams } from './mountainStream';
 import { ensureOuterMaterialAttrs } from './landscapeMaterials';
 import { applyLandscapeToOuterGeometry, landscapeOuterSampler, type HeightSampler, type LandscapeData } from './landscape';
 import {
@@ -128,6 +133,8 @@ import { BillboardTreeShadows, type BlobShadowSource } from './blobShadows';
 /** Instance / mesh density for scenery tiers (trees stay InstancedMesh). */
 function sceneryDensity(quality: SceneryQuality): {
     outer: number;
+    /** meadow and board flowers */
+    flowers: number;
     field: number;
     meadow: number;
     lake: number;
@@ -147,6 +154,7 @@ function sceneryDensity(quality: SceneryQuality): {
     if (quality === 'ultra') {
         return {
             outer: 10,
+            flowers: 10,
             field: 1.6,
             meadow: 2.2,
             lake: 1.8,
@@ -166,6 +174,7 @@ function sceneryDensity(quality: SceneryQuality): {
         // Same dense forest belt as ultra, but low-poly cones/blobs (no Tripo GLBs).
         return {
             outer: 10,
+            flowers: 10,
             field: 1.6,
             meadow: 2.2,
             lake: 1.8,
@@ -179,10 +188,28 @@ function sceneryDensity(quality: SceneryQuality): {
             peakClouds: 18,
         };
     }
-    // medium — billboard forest (cheaper than high; no blob shadows / Tripo)
+    // medium — billboard forest (no blob shadows / Tripo): two thirds of high's, as near the board
+    if (quality === 'medium') {
+        return {
+            outer: 6.4,
+            flowers: 3.5,
+            field: 1.2,
+            meadow: 1,
+            lake: 1,
+            segs: 300,
+            margin: 400,
+            acceptBase: 0.85,
+            beltNear: 8,
+            beltRamp: 18,
+            beltFar: 360,
+            forestFogCards: 12,
+            peakClouds: 12,
+        };
+    }
+    // low — a thin billboard forest of pines, nothing else (off has none)
     return {
-        // ~3.5× former medium tree counts; still well under high/ultra (outer: 10)
-        outer: 3.5,
+        outer: 1.75,
+        flowers: 0,
         field: 1.2,
         meadow: 1,
         lake: 1,
@@ -303,6 +330,15 @@ const ALM_TILT = 0.26;
  * (OUTER_SCALE), so fewer carry the same forest — and cost less.
  */
 const FOREST_TREES = 0.65;
+
+/** beyond this distance from the playable cells the solid forest goes on as crossed pictures */
+const SOLID_FOREST_REACH = { ultra: 70, other: 45 } as const;
+
+/** how far a spot lies outside the playable cells (the rim not counted) */
+function forestRoom(map: BattleMap, x: number, z: number): number {
+    const rim = map.size.rimCells * CELL;
+    return Math.max(Math.abs(x) - (map.halfW - rim), Math.abs(z) - (map.halfH - rim), 0);
+}
 
 /** the range's one wind, blowing snow off the crests */
 const SNOW_WIND = { x: 0.82, z: 0.57 };
@@ -612,6 +648,54 @@ function pastBoard(halfW: number, halfH: number, x: number, z: number): number {
     return detHypot(ox, oz);
 }
 
+const FOREST_SECTORS = 8;
+
+function forestSector(x: number, z: number): number {
+    return Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * FOREST_SECTORS) % FOREST_SECTORS;
+}
+
+/** the land round the board without its textures (see paintBareLand) */
+const BARE_LAND = { grass: new Color(0x3f4f26), dryGrass: new Color(0x5a5c33), wood: new Color(0x18240f), rock: new Color(0x77706a), snow: new Color(0xe9eef2) };
+
+/** the standing grass: how far past the board, blades per square unit, blade size (fewer blades: bigger ones) */
+interface Lawn {
+    band: number;
+    density: number;
+    size: number;
+    /** × how far from the camera the blades reach; segments: bends per blade */
+    reach: number;
+    segments: number;
+    /** share of the grass left between the patches (default PATCHES.between) */
+    between?: number;
+}
+const LAWN: Partial<Record<SceneryQuality, Lawn>> = {
+    ultra: { band: 170, density: 9, size: 1.2, reach: 1, segments: 3 },
+    high: { band: 90, density: 8, size: 1.3, reach: 1, segments: 2 },
+};
+
+/** after the ground (GROUND_ORDER), before the overlays on it (1) */
+const SKY_LAST_ORDER = 0.7;
+
+/**
+ * The same sampler, not worked out again for a point asked for lately: the lawn's mask, its slope
+ * and shore tests all land on one grid, each point up to nine times. Exact: only the very same
+ * coordinates count as the same point.
+ */
+function rememberRecent(sample: HeightSampler): HeightSampler {
+    const SIDE = 256;
+    const xs = new Float64Array(SIDE * SIDE).fill(NaN);
+    const zs = new Float64Array(SIDE * SIDE);
+    const heights = new Float64Array(SIDE * SIDE);
+    return (x, z) => {
+        const slot = ((z * 2) & (SIDE - 1)) * SIDE + ((x * 2) & (SIDE - 1));
+        if (xs[slot] !== x || zs[slot] !== z) {
+            heights[slot] = sample(x, z);
+            xs[slot] = x;
+            zs[slot] = z;
+        }
+        return heights[slot]!;
+    };
+}
 /**
  * Everything around and above the battlefield, generated in code: sky dome,
  * sun glow, the outer world (ground, trees), horizon clouds, forest fog, rain/snow.
@@ -754,6 +838,8 @@ export class Scenery {
     private boardReedBase: Color[] = [];
     private boardPads: InstancedMesh | null = null;
     private boardBlossoms: InstancedMesh | null = null;
+    /** medium and up: streams that fall from the mountains into the lakes */
+    private streams: MountainStreams | null = null;
     /** high, ultra: fish in the board's water and the lakes round it */
     private fish: LakeFish | null = null;
     /** the water changed: the fish go back into it (at most once a second) */
@@ -1129,7 +1215,7 @@ export class Scenery {
         };
         // a static map replaces the procedural ring outright — placement,
         // paint and the gameplay height below all read the same surface
-        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : proceduralHeight;
+        this.terrainHeight = landscape ? landscapeOuterSampler(landscape) : rememberRecent(proceduralHeight);
         const boardAtBuild = map.reliefSampler();
         this.buildGround = (x, z) => boardAtBuild(x, z) + this.terrainHeight(x, z);
 
@@ -1148,7 +1234,8 @@ export class Scenery {
         // the camera rig uses this to stay above the mountains
         registerOuterHeight((x, z) => this.terrainHeight(x, z));
 
-        this.skyGroup.add(this.createSkyDome(), this.createSunGlow());
+        this.skyDome = this.createSkyDome();
+        this.skyGroup.add(this.skyDome, this.createSunGlow());
         this.group.add(this.skyGroup);
         this.group.add(this.createOuterGround(map));
         if (sea) {
@@ -1164,10 +1251,12 @@ export class Scenery {
             this.createLakeDetails(rng);
             this.createForest(map, rng);
             this.createMeadowDetails(map, rng);
-            if (this.quality === 'ultra') this.createGrassField(map, seed);
+            const lawn = LAWN[this.quality];
+            if (lawn) this.createGrassField(map, seed, lawn);
         } else if (this.quality === 'low') {
-            // no decoration, but the lake basins are real ground: fill them
+            // little decoration, but the lake basins are real ground: fill them
             this.group.add(this.createFlatWater());
+            this.createForest(map, rng);
         }
         this.createCloudAssets(rng);
         if (this.detailed) this.createHorizonCloudMeshes(map, rng);
@@ -1566,8 +1655,11 @@ export class Scenery {
      * piled at cliff bases (stones fall and stock up), not open slopes.
      */
     private screeAccumAt(x: number, z: number, h: number): number {
-        if (h < 14) return 0;
+        // (nor above the band's end, see the last factors below)
+        if (h < 14 || h >= 285) return 0;
         const hAt = (dx: number, dz: number) => this.terrainHeight(x + dx, z + dz);
+        const inBand = (scree: number) =>
+            Math.min(1, scree * (smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85))) * (0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8)));
         // sample at mountain scale — gullies/corners are tens of wu wide, not mesh-sized
         const near = 18;
         const far = 48;
@@ -1582,6 +1674,7 @@ export class Scenery {
                 hAt(near, near)) /
             8;
         const pocket = smooth01((ring8 - h) / 5.5);
+        if (pocket >= 1) return inBand(1); // nothing below can add to it
         const lapFar =
             (hAt(-far, 0) + hAt(far, 0) + hAt(0, -far) + hAt(0, far) - 4 * h) / far;
         const concave = smooth01(Math.max(0, lapFar) * 0.45);
@@ -1600,10 +1693,7 @@ export class Scenery {
         const dhdz = (hAt(0, fine) - hAt(0, -fine)) / (2 * fine);
         const localSlope = Math.hypot(dhdx, dhdz);
         const talusBed = (1 - smooth01((localSlope - 0.28) / 0.42)) * cliffNearby;
-        let scree = Math.max(pocket, concave * 0.88, talusBed * 0.72);
-        scree *= smooth01((h - 14) / 22) * (1 - smooth01((h - 200) / 85));
-        scree *= 0.78 + 0.22 * this.noise(x / 23 + 61.3, z / 23 + 14.8);
-        return Math.min(1, scree);
+        return inBand(Math.max(pocket, concave * 0.88, talusBed * 0.72));
     }
 
     /** 0..1 — moss only on mid-elevation mountains (not foothills or high peaks). */
@@ -1816,6 +1906,12 @@ export class Scenery {
             this.seaWorld.farUniform.value = cameraFar;
         }
         this.weather?.update(dtSeconds, cameraPos);
+        // by day after everything solid, so only the sky that shows is painted; at night before the stars
+        if (this.skyDome) {
+            const stars = this.weather?.starsShown ?? false;
+            this.skyDome.renderOrder = stars ? -2 : SKY_LAST_ORDER;
+            this.seaWorld?.orderMainland(this.skyDome.renderOrder, stars);
+        }
         updateVegetationSeason(dtSeconds);
         windTimeUniform.value = this.time;
         if (this.weather) {
@@ -1863,6 +1959,7 @@ export class Scenery {
         this.time += dtSeconds;
         if (this.waterTimeUniform) this.waterTimeUniform.value = this.time;
         if (this.lakeDepthUsed) this.ensureLakeDepth();
+        this.streams?.update(dtSeconds, this.waterFreezeUniform?.value ?? 0, this.groundSnowCover);
         this.lakeTimeUniform.value = this.time;
         lakeShared.time.value = this.time;
         this.updateFish(dtSeconds);
@@ -2556,8 +2653,8 @@ export class Scenery {
         this.grassField?.setClearRects(rects);
     }
 
-    /** Ultra: real grass blades in a band around the board (see grassField.ts). */
-    private createGrassField(map: BattleMap, seed: number): void {
+    /** Real grass blades on the board and in a band around it, by quality (see LAWN, grassField.ts). */
+    private createGrassField(map: BattleMap, seed: number, lawn: Lawn): void {
         const anchors = map.baseAnchors();
         const field = new GrassField(
             {
@@ -2568,9 +2665,13 @@ export class Scenery {
                 // foothills, out to where the rock of the range begins (grassAt below keeps it off
                 // sand, shores, rock and water; the camera-distance culling keeps the drawn
                 // amount near the camera)
-                band: Math.min(this.reach - 20 * this.os, 170 * this.os),
+                band: Math.min(this.reach - 20 * this.os, lawn.band * this.os),
                 // (dense: only the chunks near the camera are drawn in full — see GrassField.updateView)
-                density: 8,
+                density: lawn.density,
+                size: lawn.size,
+                reach: lawn.reach,
+                segments: lawn.segments,
+                between: lawn.between,
                 seed,
                 // (a look test: the board is covered too — its relief at build time; blades do not
                 // follow later craters and ridges yet)
@@ -2628,6 +2729,7 @@ export class Scenery {
                 if (pastBoard(map.halfW, map.halfH, x, z) >= this.reach) continue;
                 const h = this.terrainHeight(x, z);
                 if (h < -0.3 || h > maxH) continue;
+                if (this.streams?.covers(x, z)) continue;
                 // grass stands on grass: not on the sandy dry patches, the gravel/sand shore of a
                 // lake, or where the ground has turned to stone
                 if (grassOnly) {
@@ -3159,6 +3261,8 @@ export class Scenery {
         return this.sea ? this.worldSize * 10 : this.worldSize;
     }
 
+    private skyDome: Mesh | null = null;
+
     /** big back-side sphere with a painted zenith-to-horizon gradient */
     private createSkyDome(): Mesh {
         const s = THEME.scenery;
@@ -3189,11 +3293,13 @@ export class Scenery {
         };
         this.repaintSky(s.skyZenith, s.skyMid, s.skyHorizon);
 
-        const mesh = new Mesh(
-            new SphereGeometry(850, 32, 16),
-            new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false }),
-        );
-        mesh.renderOrder = -2; // very first: the stars (order -1) draw right on top of it
+        const material = new MeshBasicMaterial({ map: texture, side: BackSide, fog: false, depthWrite: false });
+        // at the very back of the depth range: some peaks stand further out than the dome
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.999999;');
+        };
+        const mesh = new Mesh(new SphereGeometry(850, 32, 16), material);
+        mesh.renderOrder = -2; // see update: the stars (order -1) draw right on top of it
         return mesh;
     }
 
@@ -3327,6 +3433,17 @@ export class Scenery {
             colors[i * 3 + 1] = c.g;
             colors[i * 3 + 2] = c.b;
         }
+        if (this.detailed && !this.landscape && !this.seaWorld) {
+            this.streams = new MountainStreams({
+                heightAt: this.terrainHeight,
+                lakeAt: this.lakeAt,
+                halfW: map.halfW,
+                halfH: map.halfH,
+                reach: this.reach,
+                waterLevel: WATER_LEVEL_Y,
+                seed: this.seed,
+            });
+        }
         // Ultra procedural folds on the procedural terrain; a static map brings
         // its own overhangs (lean) and paint, the same on every tier.
         if (this.quality === 'ultra' && !this.landscape) {
@@ -3336,8 +3453,12 @@ export class Scenery {
                 noise: this.noise,
                 seed: this.seed,
                 scale: this.os,
-                keepOut: this.almSites.map((site) => ({ x: site.x, z: site.z, r: ALM_RADIUS + ALM_EASE })),
+                keepOut: [...this.almSites.map((site) => ({ x: site.x, z: site.z, r: ALM_RADIUS + ALM_EASE })), ...(this.streams?.keepOut() ?? [])],
             });
+        }
+        // only ultra's mountains are fine enough to hold a channel
+        if (this.quality === 'ultra') {
+            this.streams?.carve(pos, (x, z) => drawnGroundHeight(geometry, x, z) ?? this.terrainHeight(x, z), (x, z, to) => lowerDrawnGround(geometry, x, z, to));
         }
         pos.needsUpdate = true;
         geometry.setAttribute('color', new BufferAttribute(colors, 3));
@@ -3348,6 +3469,10 @@ export class Scenery {
         ensureOuterMaterialAttrs(geometry);
         if (this.landscape) applyLandscapeToOuterGeometry(geometry, this.landscape, { heights: false });
         geometry.computeVertexNormals();
+        if (this.streams) {
+            this.streams.build((x, z) => (drawnGroundHeight(geometry, x, z) ?? this.terrainHeight(x, z)) - 0.05);
+            this.group.add(this.streams.group);
+        }
         const normalAttr = geometry.attributes.normal!;
         const mossArr = new Float32Array(pos.count);
         for (let i = 0; i < pos.count; i++) {
@@ -3362,9 +3487,11 @@ export class Scenery {
             );
         }
         geometry.setAttribute('aMoss', new BufferAttribute(mossArr, 1));
+        if (!this.detailed && !this.landscape) this.paintBareLand(pos, normalAttr, colors);
 
         const material = new MeshStandardMaterial({
-            color: s.outerGround,
+            // without the meadow's textures the land carries its own colours (paintBareLand)
+            color: this.detailed || this.landscape ? s.outerGround : 0xffffff,
             vertexColors: true,
             roughness: THEME.terrain.groundRoughness,
             metalness: 0,
@@ -3377,10 +3504,39 @@ export class Scenery {
         mesh.position.y = -0.05;
         mesh.receiveShadow = true;
         mesh.name = 'outer-ground';
+        mesh.renderOrder = GROUND_ORDER;
         this.outerGroundMesh = mesh;
         if (this.detailed) this.meadowReady = this.applyMeadowTexture(material, map, SIZE);
         else this.applyOuterGroundSnowOnly(material);
         return mesh;
+    }
+
+    /**
+     * 'low' / 'off': no textures and few or no trees out here, so the land's look is painted into its
+     * vertices once: grass like the board's, dark patches of wood on the lower slopes, rock
+     * where it is steep or high, snow on the summits.
+     */
+    private paintBareLand(pos: BufferGeometry['attributes'][string], normal: BufferGeometry['attributes'][string], colors: Float32Array): void {
+        const c = new Color();
+        const other = new Color();
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const z = pos.getZ(i);
+            const h = pos.getY(i);
+            const broad = this.noise(x / 70 + 3, z / 70 + 9);
+            const fine = this.noise(x / 19 + 41, z / 19 + 17);
+            c.copy(BARE_LAND.grass).lerp(other.copy(BARE_LAND.dryGrass), broad * 0.7);
+            const outside = Math.max(Math.abs(x) - this.map.halfW, Math.abs(z) - this.map.halfH);
+            const wood = smooth01((outside - 18) / 30) * (1 - smooth01((h - 70) / 45)) * smooth01((h - 0.5) / 2) * smooth01((broad * 0.5 + fine * 0.5 - 0.3) / 0.2);
+            c.lerp(other.copy(BARE_LAND.wood).multiplyScalar(0.75 + fine * 0.5), wood * 0.9);
+            const steep = 1 - smooth01((normal.getY(i) - 0.55) / 0.27);
+            const rock = Math.max(steep, smooth01((h - 55 - 30 * broad) / 50));
+            c.lerp(other.copy(BARE_LAND.rock).multiplyScalar(0.65 + 0.7 * fine), rock);
+            c.lerp(other.copy(BARE_LAND.snow), smooth01((h - 135 - 30 * fine) / 35) * (1 - 0.6 * steep));
+            colors[i * 3] = c.r;
+            colors[i * 3 + 1] = c.g;
+            colors[i * 3 + 2] = c.b;
+        }
     }
 
     /** Outer heightfield mesh (meadow + mountains) for the mountain editor. */
@@ -3407,7 +3563,7 @@ export class Scenery {
     }
 
     paintAuthoredPlant(kind: VegetationKind, x: number, z: number, sc: number, yaw: number): void {
-        if (!this.detailed) return;
+        if (this.quality === 'off') return;
         this.authoredPlants.push({ kind, x, z, sc, yaw });
         const mesh = this.authoredMeshes.get(kind);
         if (!mesh || mesh.count >= mesh.instanceMatrix.count) {
@@ -3450,7 +3606,7 @@ export class Scenery {
     }
 
     private plantClearedAt(x: number, z: number): boolean {
-        return pointInPlantClear(this.plantClears, x, z) || this.underWater(x, z);
+        return pointInPlantClear(this.plantClears, x, z) || this.underWater(x, z) || !!this.streams?.covers(x, z);
     }
 
     /** the ground here lies in water (or right at its edge) — the real ground, under any ice */
@@ -3537,13 +3693,13 @@ export class Scenery {
     }
 
     private async rebuildAuthoredPlantMeshes(): Promise<void> {
-        if (!this.detailed) return;
+        if (this.quality === 'off') return;
         // a newer rebuild supersedes this one — only the latest may add meshes
         const gen = ++this.authoredRebuildGen;
         for (const mesh of this.authoredMeshes.values()) {
             this.drownedPlants.delete(mesh);
             this.group.remove(mesh);
-            mesh.dispose(); // instance buffers only; geometry + material are the shared billboard asset
+            mesh.dispose(); // instance buffers only; geometry + material are the shared forest tree
         }
         this.authoredMeshes.clear();
         if (this.authoredPlants.length === 0) return;
@@ -3818,7 +3974,8 @@ export class Scenery {
     private applyOuterGroundSnowOnly(material: MeshStandardMaterial): void {
         material.onBeforeCompile = (shader) => {
             // Drive this uniform from the weather system (see update loop).
-            shader.uniforms.uSnowCover = { value: 0 };
+            shader.uniforms.uSnowCover = { value: this.groundSnowCover };
+            shader.uniforms.uSlopeNoise = slopeNoiseUniform;
             this.outerGroundSnowUniform = shader.uniforms.uSnowCover as { value: number };
             shader.uniforms.uAlpineCap = this.outerGroundAlpineUniform;
             shader.uniforms.uDryGrass = summerDryUniform;
@@ -3831,26 +3988,35 @@ export class Scenery {
                 );
 
             const inject = `
+    // no texture out here: tree tops and rubble are this mottling, gone where a grain is under a pixel
+    float grain = 1.0 - smoothstep( 1.5, 5.0, length( fwidth( vWorldXZ ) ) );
+    float mottle = slopeNoise( vWorldXZ / 11.0 );
+    diffuseColor.rgb *= 0.5 + mottle;
+    if ( grain > 0.0 ) diffuseColor.rgb *= 1.0 + grain * ( slopeNoise( vWorldXZ / 3.1 ) - 0.5 );
     float meadowSnowHold = 1.0;
 ${OUTER_MOUNTAIN_SNOW_GLSL}
     snowF = clamp( mix( snowF, 1.0, vSnow ) * ( 1.0 - vGrass * ( 1.0 - smoothstep( 0.25, 0.7, uSnowCover ) ) ) * ( 1.0 - vRock * 0.85 ), 0.0, 1.0 );
     float rockTint = clamp( vRock * ( 1.0 - vGrass ) * ( 1.0 - snowF ), 0.0, 1.0 );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.6, 0.56 ), rockTint );
     diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowF);
+    // the slopes still read under deep snow
+    diffuseColor.rgb *= 1.0 - snowF * mountainZone * ( 0.4 * smoothstep( 0.1, 0.55, vSlope ) + 0.22 * mottle );
 ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             `;
 
             let frag =
                 'varying float vBeach;\nvarying float vGrass;\nvarying float vRock;\nvarying float vSnow;\nvarying float vTerrainH;\nvarying vec2 vWorldXZ;\nvarying float vSlope;\nvarying vec3 vWorldN;\n' +
+                (slopeNoiseUniform.value ? SLOPE_GROUND_FNS_BAKED : SLOPE_GROUND_FNS) +
                 'uniform float uSnowCover;\nuniform float uAlpineCap;\nuniform float uDryGrass;\n' +
-                shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>${inject}`);
+                // after the painted colours (color_fragment), so snow covers them
+                shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${inject}`);
 
             // Keep Three's chunk boundaries stable; only assign once so the compiler
             // sees a single coherent shader.
             shader.fragmentShader = frag;
         };
 
-        material.customProgramCacheKey = () => `outer-meadow-snowonly-v18-${groundDetailCacheKey(
+        material.customProgramCacheKey = () => `outer-meadow-snowonly-v20-${groundDetailCacheKey(
             groundMaterialProfile(),
         )}`;
         material.needsUpdate = true;
@@ -3990,7 +4156,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}
             shader.uniforms.uLakeDepthSpan = this.lakeDepthSpanUniform;
             shader.uniforms.uLakeTime = this.lakeTimeUniform;
             shader.uniforms.uLakeFreeze = this.waterFreezeUniform ?? { value: 0 };
-            shader.uniforms.uSnowCover = { value: 0 };
+            shader.uniforms.uSnowCover = { value: this.groundSnowCover };
             this.outerGroundSnowUniform = shader.uniforms.uSnowCover as { value: number };
             shader.uniforms.uAlpineCap = this.outerGroundAlpineUniform;
             shader.uniforms.uDryGrass = summerDryUniform;
@@ -4355,6 +4521,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 if (h < -0.4) continue; // no trees in the lakes
                 if (!this.isGrassy(x, z)) continue; // no trees on rock/snow
                 if (this.plantClearedAt(x, z)) continue;
+                if (this.quality === 'low' && groundY(x, z) < -0.4) continue; // the coarse land lies under water here
                 // thin near the field, dense toward foothills, easing out past
                 // beltFar (the crest cut above stops it for good)
                 const belt =
@@ -4401,13 +4568,21 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         // (the undeformed relief: reseatGroundedDecorations measures every instance against it,
         // so placing on ground a spell already reshaped would count that change twice)
         const boardRelief = map.reliefSampler();
-        const groundY = (x: number, z: number) => this.terrainHeight(x, z) + boardRelief(x, z);
+        const land = this.quality === 'low' ? this.outerGroundMesh?.geometry : undefined;
+        // low's land is so coarse that a tree at the true height would hang over it or sink in
+        const groundY = (x: number, z: number) =>
+            ((land && drawnGroundHeight(land, x, z)) ?? this.terrainHeight(x, z)) + boardRelief(x, z);
+
+        if (this.quality === 'low') {
+            void this.addHqVegetation(map, rng, { forestSpot, fieldSpot, groundY }).then(() => this.rebuildAuthoredPlantMeshes());
+            return;
+        }
 
         const dummy = new Object3D();
         const color = new Color();
         const white = new Color(0xffffff);
         const lighten = (c: Color) => c.lerp(white, 0.45);
-        // Ultra: Tripo on the board, billboards outside (via addHqVegetation).
+        // Ultra: bushes only on the board, the forest outside (via addHqVegetation).
         // High: Tripo on the board, billboards outside (with blob shadows).
         // Medium: billboards everywhere (no low-poly cones, no blob shadows).
         const billboardMix = this.quality === 'high' || this.quality === 'medium';
@@ -4432,7 +4607,11 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             z: (rng() * 2 - 1) * Math.max(0, beltHalf - 4),
         });
 
-        const treeCapacity = PINES + LEAFY + FIELD_PINES + FIELD_LEAFY + BELT_PINES + BELT_LEAFY;
+        // no oak or pine where units move: those spots still roll their dice, nothing is planted
+        const treeCapacity = PINES + LEAFY;
+        const skipDraws = (count: number) => {
+            for (let n = 0; n < count; n++) rng();
+        };
         const bushCapacity = BUSHES + FIELD_BUSHES + BELT_BUSHES;
         const placeProceduralTrees = treeCapacity > 0 && !billboardMix;
 
@@ -4450,12 +4629,12 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             cones = new InstancedMesh(
                 new ConeGeometry(2.6, 6, 7),
                 new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
-                (PINES + FIELD_PINES + BELT_PINES) * 2,
+                PINES * 2,
             );
             blobs = new InstancedMesh(
                 new IcosahedronGeometry(2.4, 1),
                 new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }),
-                (LEAFY + FIELD_LEAFY + BELT_LEAFY) * 2,
+                LEAFY * 2,
             );
             attachVegetationSnow(trunks.material as MeshStandardMaterial, { strength: 0.55 });
             attachVegetationSnow(cones.material as MeshStandardMaterial, { strength: 0.92 });
@@ -4514,6 +4693,10 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const sc = onField ? 0.7 + rng() * 0.5 : 0.8 + rng() * 1.1;
             if (routeBillboard(onField, 'pine', x, z, sc)) continue;
             if (!trunks || !cones) continue;
+            if (onField) {
+                skipDraws(4); // trunk, colour, two cones
+                continue;
+            }
             const h = groundY(x, z);
             placeTrunk(x, z, sc, h);
             lighten(color.set(s.pine).lerp(new Color(s.pineLight), rng()));
@@ -4540,6 +4723,10 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             const sc = onField ? 0.75 + rng() * 0.55 : 0.9 + rng() * 1.2;
             if (routeBillboard(onField, 'oak', x, z, sc)) continue;
             if (!trunks || !blobs) continue;
+            if (onField) {
+                skipDraws(4); // trunk, colour, two crowns
+                continue;
+            }
             const h = groundY(x, z);
             placeTrunk(x, z, sc, h);
             lighten(color.set(s.leaf).lerp(new Color(s.leafLight), rng()));
@@ -4608,7 +4795,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         }
 
         // wildflowers: 3/4 outer meadow, 1/4 playable board
-        const FLOWERS_TOTAL = scaleCount(280, dens.outer); // half of former 560
+        const FLOWERS_TOTAL = scaleCount(280, dens.flowers); // half of former 560
         const MEADOW_FLOWERS = Math.round(FLOWERS_TOTAL * 0.75);
         const FIELD_FLOWERS = FLOWERS_TOTAL - MEADOW_FLOWERS;
         const FLOWERS = MEADOW_FLOWERS + FIELD_FLOWERS;
@@ -4947,8 +5134,8 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
     }
 
     /**
-     * Ultra: Tripo mid-poly on the board only; outer forest = billboards
-     * (same color language as high — no lit-PBR vs unlit-card seam outside).
+     * Trees only around the board; on it, bushes (Tripo meshes on ultra and high). The outer
+     * forest is the light unlit one (no lit-PBR seam between tiers).
      */
     private async addHqVegetation(
         map: BattleMap,
@@ -4959,19 +5146,21 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             groundY: (x: number, z: number) => number;
         },
     ): Promise<void> {
-        const boardTrees3d = sceneryBoardTrees3d(this.quality);
-        await Promise.all([boardTrees3d ? loadSceneryVegetation() : Promise.resolve(), loadSceneryBillboards()]);
+        const boardBushes3d = sceneryBoardBushes3d(this.quality);
+        await Promise.all([boardBushes3d ? loadSceneryVegetation() : Promise.resolve(), loadSceneryBillboards()]);
         const dens = this.density;
         const { forestSpot, fieldSpot, groundY } = helpers;
 
         const trees = dens.outer * FOREST_TREES;
-        const OAK = scaleCount(120, trees);
-        const PINE = scaleCount(200, trees);
-        const BUSH_R = scaleCount(50, trees);
-        const BUSH_T = scaleCount(40, trees);
+        // one round tree to three pines
+        const pines = pinesOnly(this.quality);
+        const OAK = pines ? 0 : scaleCount(80, trees);
+        const PINE = scaleCount(pines ? 410 : 240, trees);
+        const BUSH_R = pines ? 0 : scaleCount(50, trees);
+        const BUSH_T = pines ? 0 : scaleCount(40, trees);
         const FIELD_OAK = scaleCount(3, dens.field);
         const FIELD_PINE = scaleCount(3, dens.field);
-        const FIELD_BUSH = scaleCount(22, dens.field);
+        const FIELD_BUSH = pines ? 0 : scaleCount(22, dens.field);
 
         type Plant = { kind: VegetationKind; x: number; z: number; sc: number; near: boolean };
         const plants: Plant[] = [];
@@ -5029,12 +5218,21 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
         const kinds: VegetationKind[] = ['oak', 'pine', 'bushRound', 'bushTall'];
         let nearN = 0;
         let farN = 0;
+        let solidN = 0;
         const shadows: BlobShadowSource[] = [];
 
         for (const kind of kinds) {
-            // (without 3D board trees, the board's trees are billboards like the forest's)
-            const nearList = plants.filter((p) => p.kind === kind && p.near && boardTrees3d && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
-            const farList = plants.filter((p) => p.kind === kind && (!p.near || !boardTrees3d) && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
+            // (without detailed board bushes, the board's are drawn like the forest's)
+            const open = plants.filter((p) => p.kind === kind && !this.plantClearedAt(p.x, p.z) && !this.onDryPatch(p.x, p.z));
+            // every spot rolls its turn, so the forest keeps its looks; oaks and pines stay off the board
+            const turned = (list: Plant[]) =>
+                list.map((p) => ({ ...p, yaw: rng() * Math.PI * 2 })).filter((p) => !p.near || (kind !== 'oak' && kind !== 'pine'));
+            const nearList = turned(open.filter((p) => p.near && boardBushes3d));
+            // from the board outwards: seen from over it the front ones are drawn first and hide the rest
+            const farList = turned(open.filter((p) => !p.near || !boardBushes3d))
+                .map((p) => ({ p, room: p.near ? 0 : forestRoom(map, p.x, p.z) }))
+                .sort((a, b) => a.room - b.room)
+                .map(({ p }) => p);
 
             if (nearList.length > 0) {
                 const mesh = createVegetationInstances(kind, nearList.length);
@@ -5048,10 +5246,9 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                             groundY(p.x, p.z),
                             p.z,
                             p.sc,
-                            rng() * Math.PI * 2,
+                            p.yaw,
                             dummy,
                         );
-                        this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
                     }
                     mesh.instanceMatrix.needsUpdate = true;
                     this.group.add(mesh);
@@ -5062,35 +5259,49 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 }
             }
 
-            if (farList.length > 0) {
-                const mesh = createBillboardInstances(kind, farList.length);
-                if (!mesh) {
+            // far from the board the pictures do: a tree is only ever seen small there
+            const reach = this.quality === 'ultra' ? SOLID_FOREST_REACH.ultra : SOLID_FOREST_REACH.other;
+            const isFar = (p: Plant) => !p.near && forestRoom(map, p.x, p.z) > reach;
+            for (const far of [false, true]) {
+                const list = farList.filter((p) => isFar(p) === far);
+                if (list.length === 0) continue;
+                // one mesh per sector round the board: the ones out of view are not drawn
+                const inSector = new Array<number>(FOREST_SECTORS).fill(0);
+                for (const p of list) inSector[forestSector(p.x, p.z)]!++;
+                const meshes = inSector.map((n) => createBillboardInstances(kind, n, far));
+                if (meshes.every((mesh) => !mesh)) {
                     console.warn(`[scenery] billboard '${kind}' missing`);
                 } else {
-                    for (const p of farList) {
-                        const sc = p.sc * BILLBOARD_SCALE;
+                    for (const p of list) {
+                        // a tree at the rim is kept small enough not to reach over the playable cells
+                        const room = p.near ? Infinity : forestRoom(map, p.x, p.z);
+                        const sc = Math.min(p.sc * BILLBOARD_SCALE, widestForestScale(kind, room));
                         placeBillboardInstance(
-                            mesh,
+                            meshes[forestSector(p.x, p.z)]!,
                             p.x,
                             groundY(p.x, p.z) - BILLBOARD_Y_SINK,
                             p.z,
                             sc,
-                            rng() * Math.PI * 2,
+                            p.yaw,
                             dummy,
                         );
                         this.notePerch(kind, p.x, groundY(p.x, p.z), p.z, p.sc);
                         shadows.push({ x: p.x, z: p.z, radius: billboardShadowRadius(kind, sc) });
                     }
-                    mesh.instanceMatrix.needsUpdate = true;
-                    this.group.add(mesh);
-                    farN += mesh.count;
+                    for (const mesh of meshes) {
+                        if (!mesh) continue;
+                        mesh.instanceMatrix.needsUpdate = true;
+                        this.group.add(mesh);
+                        if (far || !solidForest(this.quality)) farN += mesh.count;
+                        else solidN += mesh.count;
+                    }
                 }
             }
         }
 
-        // medium draws no tree shadows (as before)
-        this.treeShadows.setSources(this.quality === 'medium' ? [] : shadows);
-        console.info(`[scenery] HQ vegetation: board3D=${nearN} outerBillboards=${farN}`);
+        // medium and low draw no tree shadows
+        this.treeShadows.setSources(solidForest(this.quality) ? shadows : []);
+        console.info(`[scenery] HQ vegetation: board3D=${nearN} outer3D=${solidN} outerBillboards=${farN}`);
     }
 
     /**
