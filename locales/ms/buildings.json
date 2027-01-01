@@ -11,6 +11,14 @@
     "name": "Penggalak Serangan",
     "description": "Peningkatan kerosakan kekal seluruh tentera. Peringkat pertama +{{attackPct}}%; beli peringkat mengikut susunan (kos {{costs}})."
   },
+  "unit_level": {
+    "name": "Unit tahap 2",
+    "description": "Sepanjang baki perlawanan, unit yang dibeli tiba pada tahap {{level}} dan harganya {{pct}} lebih mahal."
+  },
+  "pack_size": {
+    "name": "Saiz pek ×2",
+    "description": "Sepanjang baki perlawanan, pek yang dibeli mengandungi sehingga {{n}}× unit pada harga {{n}}×. Tiada pek melebihi harga {{max}}."
+  },
   "hp_boost": {
     "name": "Penggalak HP",
     "description": "Peningkatan HP kekal seluruh tentera. Peringkat pertama +{{hpPct}}%; beli peringkat mengikut susunan (kos {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Laluan kumpul",
-    "description": "Tambahkan satu caj laluan rali pada jalur jampi anda. Sekali setiap perlawanan."
+    "description": "Tambahkan satu caj laluan rali pada jalur jampi anda."
   },
   "move_pack": {
     "name": "Gerakkan Pack",

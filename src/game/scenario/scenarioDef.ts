@@ -36,6 +36,8 @@ export interface SceneUnit {
     at: { col: number; row: number; rotated?: boolean; flipped?: boolean };
     /** 1 = recruit level */
     level: number;
+    /** the pack holds this many times its type's units (the Church's pack size: 2–4; omitted = 1) */
+    packSize?: number;
     /** runes on this pack */
     items?: string[];
     /** a wall: how many of its posts are manned (its posts' unit type); a carrier (UnitType.mount): its riders */
@@ -75,6 +77,10 @@ export interface SceneUpgrades {
     /** tiers of the army-wide damage / HP boost */
     attackBoost?: number;
     hpBoost?: number;
+    /** the level its units are bought at (2 and up; omitted = 1) */
+    unitLevel?: number;
+    /** how many times as big its packs are bought (2–4; omitted = 1) */
+    packSize?: number;
 }
 
 /**

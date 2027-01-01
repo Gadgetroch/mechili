@@ -141,6 +141,12 @@
   "play": "Spil",
   "inviteFriend": "+ Inviter en ven",
   "horde": "Komturen",
+  "komturMood": {
+    "low": "Komturen holder balancen: han går efter den, der fører",
+    "medium": "Der mangler egetræer, og Komturen tæller",
+    "high": "Komturen er rasende, I er begge i knibe",
+    "ultra": "Komturen vil se jer alle døde"
+  },
   "advancedSettingsClosed": "Avancerede indstillinger ▸",
   "advancedSettingsOpen": "Avancerede indstillinger ▾",
   "imReady": "Jeg er klar",
@@ -151,7 +157,6 @@
   "cancel": "Ophæve",
   "ok": "Okay",
   "roomMode": "Tilstand",
-  "preset": "Forudindstilling",
   "presets": {
     "standard": "Standard",
     "classic": "Klassisk",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "en bakket vold med huller i midten, resten fladt",
   "money": "Forsyninger",
   "startMoney": "Startforsyninger",
+  "packSize": "Pakkestørrelse",
   "buysPerRound": "Køb pr. runde",
   "walls": "Mure",
   "postedUnits": "Postede enheder",

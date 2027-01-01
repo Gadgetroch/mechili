@@ -141,6 +141,12 @@
   "play": "Spela",
   "inviteFriend": "+ Bjud in en vän",
   "horde": "Komturen",
+  "komturMood": {
+    "low": "Komturen håller balansen: han ger sig på den som leder",
+    "medium": "Det saknas ekar, och Komturen räknar",
+    "high": "Komturen är rasande, ni ligger båda illa till",
+    "ultra": "Komturen vill se er alla döda"
+  },
   "advancedSettingsClosed": "Avancerade inställningar ▸",
   "advancedSettingsOpen": "Avancerade inställningar ▾",
   "imReady": "Jag är redo",
@@ -151,7 +157,6 @@
   "cancel": "Avboka",
   "ok": "OK",
   "roomMode": "Läge",
-  "preset": "Förval",
   "presets": {
     "standard": "Standard",
     "classic": "Klassisk",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "en kuperad vall med luckor i mitten, resten platt",
   "money": "Förråd",
   "startMoney": "Startförråd",
+  "packSize": "Packstorlek",
   "buysPerRound": "Köp per runda",
   "walls": "Murar",
   "postedUnits": "Postade enheter",

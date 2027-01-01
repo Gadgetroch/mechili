@@ -141,6 +141,12 @@
   "play": "Jogar",
   "inviteFriend": "+ Convide um amigo",
   "horde": "O Komtur",
+  "komturMood": {
+    "low": "O Komtur mantém o equilíbrio: ataca quem vai à frente",
+    "medium": "Faltam carvalhos, e o Komtur está a contá-los",
+    "high": "O Komtur está furioso, estão ambos em apuros",
+    "ultra": "O Komtur quer-vos a todos mortos"
+  },
   "advancedSettingsClosed": "Definições avançadas ▸",
   "advancedSettingsOpen": "Definições avançadas ▾",
   "imReady": "Estou pronto",
@@ -151,7 +157,6 @@
   "cancel": "Cancelar",
   "ok": "OK",
   "roomMode": "Modo",
-  "preset": "Predefinição",
   "presets": {
     "standard": "Padrão",
     "classic": "Clássico",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "uma muralha de colinas com brechas no centro, o resto plano",
   "money": "Provisões",
   "startMoney": "Provisões iniciais",
+  "packSize": "Tamanho do pack",
   "buysPerRound": "Compras por ronda",
   "walls": "Muralhas",
   "postedUnits": "Unidades postadas",

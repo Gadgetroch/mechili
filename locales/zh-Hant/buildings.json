@@ -11,6 +11,14 @@
     "name": "攻擊強化",
     "description": "永久全軍傷害提升。第一層 +{{attackPct}}%；按順序購買層級（費用 {{costs}}）。"
   },
+  "unit_level": {
+    "name": "單位等級 2",
+    "description": "本場對局剩餘時間內，購買的單位以 {{level}} 級到場，價格提高 {{pct}}。"
+  },
+  "pack_size": {
+    "name": "部隊規模 ×2",
+    "description": "本場對局剩餘時間內，購買的部隊最多擁有 {{n}} 倍單位，價格為 {{n}} 倍。任何部隊的價格都不會超過 {{max}}。"
+  },
   "hp_boost": {
     "name": "生命強化",
     "description": "永久全軍生命提升。第一層 +{{hpPct}}%；按順序購買層級（費用 {{costs}}）。"
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "集結路線",
-    "description": "向法術欄添加一次集結路線充能。每場對局一次。"
+    "description": "向法術欄添加一次集結路線充能。"
   },
   "move_pack": {
     "name": "移動編隊",

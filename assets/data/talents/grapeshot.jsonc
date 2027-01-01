@@ -2,7 +2,7 @@
 // troops (20 stones × 12 = the old four-tube mortar volley, scattered wide), hardly anything
 // against walls and buildings. Owned for the type, so once bought every catapult throws it.
 // Multipliers on the catapult's ball (units/mortar.jsonc): damage 200 → 12 per stone,
-// 1 → 20 stones, splash 4 → 5.5, scatter 2 → 6.5, × buildings 8 → 1, stone size 1.6 → 0.5.
+// 1 → 20 stones, splash 4 → 5.5, scatter 2 → 6.5, × buildings 30 → 2, stone size 1.6 → 0.5.
 {
     "id": "grapeshot",
     "name": "Grapeshot",
@@ -13,7 +13,7 @@
         "groundSize": 0.71, // each pebble's fire / frost / acid: half the big ball's area (its radius × 1/√2)
         "splashRadius": 1.375,
         "aimSpread": 3.25,
-        "buildingDamage": 0.2,
+        "buildingDamage": 0.0667,
         "projectileScale": 0.496,
     },
     "icon": "tech-grapeshot",

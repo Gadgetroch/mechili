@@ -22,6 +22,9 @@ with `"instancedSkin": true` and an `animation` block in `assets/data/models/<id
    `far-triangles.bin` (the .glb stays as it is). Skipped, the unit is drawn in full at any distance.
 7. **Config**: `yawDeg` from the rig's facing (the game wants −Z forward; Tripo
    models face +X by default), `death.fallLocal` from where the clip lays the body.
+8. **Measure**: `npm run models:measure` — the sim fights with the numbers in
+   `assets/data/modelGeometry.json` (height, width, muzzle, standing spots), not with the model.
+   After every change to a model or its config; `npm run check:content` fails when it is missing.
 
 A rig nobody can animate by hand can be keyframed by script —
 `glb-animate-crow.mjs` is how the crow rider's clips were made. A static model with no

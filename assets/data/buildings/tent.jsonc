@@ -13,6 +13,7 @@
     "formation": { "cols": 1, "rows": 1 },
     "meshScale": 2.25,
     "structure": true,
+    "noSiegeBonus": true, // no extra damage from siege weapons (buildingDamageMult): that is for walls and towers
     // canvas / wood — burns like troops, not stone masonry
     "targets": { "ground": false, "air": false },
     "collisionRadius": 9.12, // footprint tiles × CELL × 0.57

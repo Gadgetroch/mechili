@@ -60,12 +60,14 @@ import {
 } from './forgeRecipes';
 import { AiOpponent, type Opponent } from './ai';
 import { AI_WALL_ID, orderedWallPlan, planGateSlots } from './aiWalls';
-import type { AiThinkHost } from './aiThink';
+import type { AiThinkHost, Board } from './aiThink';
 import { AiThinkMatch } from './aiThinkMatch';
+import { boardOf, boardToJson } from './battleRun';
+import type { SimConfig } from './simConfig';
 import { DEFAULT_AI_DIFFICULTY, DEFAULT_AI_PERSONALITY, resolvePersonality, type AiDifficulty, type AiStyle } from './aiProfile';
 import { recordBattle, type BattleRecord } from './aiThreat';
 import { applyFlags, changedFlags, orNone, packCells, snapshotFlags, type BattleCarry } from './battleCarry';
-import type { BoostSettings } from './settings';
+import type { BoostSettings, PackSizeSettings } from './settings';
 import { TutorialAi } from './tutorialAi';
 import {
     isTutorial,
@@ -226,7 +228,7 @@ import { reachToward } from './terrainCombat';
 import { BattleOverlays, type BattleOverlaysHost } from './battleOverlays';
 import { HudViews, type EnemyIntelSnapshot, type HudViewsHost } from './hudViews';
 import { SelectionInfoBuilder, type BuildingIntelSeat, type BuildingIntelSnapshot, type SelectionInfoHost } from './selectionInfo';
-import { getUnitAttackNodeLocal, getUnitVisualHeight, hoofprintsOf, instancedSkinOf, modelGeometryFingerprint, modelGeometrySnapshot, usesWingFlapModel } from './unitModels';
+import { getUnitAttackNodeLocal, getUnitVisualHeight, hoofprintsOf, instancedSkinOf, usesWingFlapModel } from './unitModels';
 import { holdInstancedSkinBeam, instancedSkinAttackWorld, instancedSkinBoneAt, instancedSkinFoot, playInstancedSkinLoop, updateInstancedSkins } from './instancedSkin';
 import { BirdFlocks } from './birdFlocks';
 import { setWallBatches, WallBatches } from './wallBatch';
@@ -309,6 +311,7 @@ import {
     clampTacticEnd,
     clampTacticPoint,
     pointInSafeZone,
+    rallyStartTakes,
     safeZoneDisks,
     usesSpellPlacement,
     type OilStamp,
@@ -355,6 +358,7 @@ import {
 } from './seats';
 import { getAvatarDataUrl } from './avatar';
 import { HpBars } from '../ui/hpBars';
+import { SaleTags, type SaleTag } from '../ui/saleTags';
 import { editorShopTypes, Hud, isCompactChrome, type GameOverDetails, type GroupSelectionInfo, type Phase, type SelectionInfo } from '../ui/hud';
 import { groupSteps, type GroupActionId, type GroupStep } from './groupActions';
 import type { YearProgress } from '../ui/yearTally';
@@ -373,8 +377,9 @@ import type { ScenarioDef, ScenePlacement, SceneUpgrades } from './scenario/scen
 import { applyScenario, type AppliedScene, type ScenarioHost } from './scenario/applyScenario';
 import { testedSide, type TestBattleSummary } from '../ui/scenarioEditor';
 import { getUnitInstanceRenderer } from './unitInstances';
+import { simGeometryFingerprint, simGeometrySnapshot } from './simGeometry';
 import { nextEscortStep } from './escort';
-import { AIM_MODES, spawnLevel } from './units';
+import { AIM_MODES, boughtPackSize, packSizeOf, packSizeType, spawnLevel } from './units';
 
 /** scratch for hoofprint foot positions */
 const _domeAt = new Vector3();
@@ -662,6 +667,7 @@ export class Game {
     private readonly debug: DebugOverlay;
     private readonly cpuSampler = new CpuSampler();
     private readonly hpBars = new HpBars();
+    private saleTags: SaleTags | null = null;
     private readonly hpDrawFx: HpDrawFx;
     private readonly projectileRenderer: ProjectileRenderer;
     private readonly stuckBolts: StuckBoltRenderer;
@@ -689,7 +695,7 @@ export class Game {
     private readonly acidFx: AcidFx;
     private readonly forgeFx = new ForgeFx();
     private readonly garrisonFx = new GarrisonFx();
-    private readonly strongholdFlags = new StrongholdFlags();
+    private readonly strongholdFlags = new StrongholdFlags((...at) => this.fireFx.wallFlame(...at));
     private readonly strongholdCommanders: StrongholdCommanders;
     private readonly hordeMarkers: HordeMarkers;
     private readonly towerDebuffFx: TowerDebuffFx;
@@ -1006,9 +1012,13 @@ export class Game {
     private readonly watcherName: string | null;
     /** per-team recruit level for the running round (the once-per-round level-2 switch) */
     private readonly recruitLevel: number[]; // per seat
+    /** per seat: the level bought units arrive at for the rest of the match (1 = none bought; the Church's unit level) */
+    private readonly unitLevel: number[];
+    /** per seat: how many times as big its packs are bought for the rest of the match (1–4; the Church's pack size) */
+    private readonly packSize: number[];
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
-    /** per-SEAT: how many Rally Route unlocks bought this match (Tent: up to 2) */
+    /** per-SEAT: how many Rally Route charges bought this match (see rallyRouteBuyMax) */
     private readonly rallyRouteBought: number[];
     /** per seat: which of its commander's spells it has bought at the Stronghold */
     private readonly forgeSpellOwned: string[][];
@@ -2054,7 +2064,7 @@ export class Game {
         // always available: read-only look at this round's horde camps
         (window as unknown as { mechiliHorde?: () => unknown }).mechiliHorde = () => this.hordeDebugInfo();
         // dev server (or ?mechiliTest): the running match, for scripted checks (the tutorial walkthrough test)
-        if (import.meta.env.DEV || location.search.includes('mechiliTest')) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
+        if (scriptable()) (window as unknown as { mechiliGame?: Game }).mechiliGame = this;
         // console-callable graphics benchmark: mechiliBenchmark() or mechiliBenchmark({ stepMs: 3000 })
         (window as unknown as { mechiliBenchmark?: (opts?: BenchmarkOptions) => Promise<unknown> }).mechiliBenchmark =
             (opts) => {
@@ -2227,6 +2237,8 @@ export class Game {
             settings.startMoney,
         );
         this.recruitLevel = this.seats.map(() => 1);
+        this.unitLevel = this.seats.map(() => 1);
+        this.packSize = this.seats.map(() => settings.packSize.start);
         this.creditUsed = this.seats.map(() => false);
         this.creditDebt = this.seats.map(() => false);
         this.starterPicked = this.seats.map(() => false);
@@ -2453,6 +2465,7 @@ export class Game {
         installScreenShake(this.rig.camera, () => this.rig.target);
         this.hpDrawFx = new HpDrawFx(this.scene);
         this.placement = new PlacementController(this.rig, this.map, this.economy, this.scene, surface, this.types);
+        this.placement.rallyMarks = () => this.rallyMarks();
         this.wallJoins = new WallJoins(this.map);
         this.placement.hasTech = (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId);
         // spectator watching a LIVE match (not a replay, which has no
@@ -3003,6 +3016,9 @@ export class Game {
             deploySettings: settings.deploy,
             boostSettings: settings.boosts,
             recruitLevel: this.recruitLevel,
+            unitLevel: this.unitLevel,
+            packSize: this.packSize,
+            packSizeSettings: settings.packSize,
             sellState: this.sellState,
             rallyRouteBought: this.rallyRouteBought,
             forgeSpellOwned: this.forgeSpellOwned,
@@ -3130,6 +3146,9 @@ export class Game {
         this.hud.onTouchRotate = () => this.placement.rotateSelected();
         this.hud.onTouchPickUp = () => this.placement.pickUpSelected();
         this.hud.onUnlockPick = (typeId) => this.unlockUnit(typeId);
+        this.hud.buyLevelOf = () => this.recruitLevel[this.humanSeat]!;
+        this.hud.packTypeOf = (type) => this.boughtPack(type);
+        this.hud.baseCostOf = (type) => this.economy.costOf(type);
         this.hud.unlockCostOf = (typeId) =>
             unlockCostFor(typeId, this.starterCardOfSeat(this.humanSeat), this.types);
         this.hud.onBuyRune = (itemId) => this.buyRune(itemId);
@@ -3397,6 +3416,20 @@ export class Game {
             if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'armyBoosts') || unit.team !== 'player') return;
             if (this.tutorial?.blocksBuyBoost(boost)) return;
             this.dispatchPlayer({ kind: 'buyBoost', team: 'player', boost });
+        };
+        this.hud.onBuyPackSize = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'packSize') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyPackSize', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the bigger packs
+            }
+        };
+        this.hud.onBuyUnitLevel = () => {
+            const unit = this.placement.selectedUnit;
+            if (this.phase !== 'build' || !unit || !hasAbility(unit.type, 'unitLevel') || unit.team !== 'player') return;
+            if (this.dispatchPlayer({ kind: 'buyUnitLevel', team: 'player' })) {
+                this.hud.refreshCosts(); // unit buttons now show the higher level's price
+            }
         };
         this.hud.onBuySellAbility = () => {
             const unit = this.placement.selectedUnit;
@@ -4413,6 +4446,7 @@ export class Game {
         this.tutorial?.dispose();
         this.hud.destroy();
         this.hpBars.destroy();
+        this.saleTags?.destroy();
         this.hpDrawFx.destroy();
         clearScreenShake();
         this.debug.destroy();
@@ -4811,6 +4845,9 @@ export class Game {
                 this.runeWorks.levels[seat] = 1;
                 this.boostState.attack[seat] = bought.attackBoost ?? 0;
                 this.boostState.hp[seat] = bought.hpBoost ?? 0;
+                this.unitLevel[seat] = bought.unitLevel ?? 1;
+                this.packSize[seat] = bought.packSize ?? this.settings.packSize.start;
+                this.recruitLevel[seat] = this.lastingUnitLevel(seat);
             },
             place: (seat, p) => this.placeFromScenario(seat, p),
         };
@@ -4834,6 +4871,8 @@ export class Game {
             ...(forge.join() !== fresh.picks.slice(0, fresh.slots).join() ? { forge } : {}),
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
+            ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
+            ...(this.packSize[seat]! > 1 ? { packSize: this.packSize[seat]! } : {}),
         };
     }
 
@@ -5289,9 +5328,9 @@ export class Game {
         // the horde stands on the board from deployment start — both players
         // see the wave and place against it (not while editing the board)
         if (this.editorMode !== 'author') this.spawnHordeWave();
-        // a commander's recruit level (Elite Prince: 2) is permanent and free of premium
+        // back to what lasts: the commander's recruit level (Elite Prince: 2), the Church's unit level
         for (let seat = 0; seat < this.seats.length; seat++) {
-            this.recruitLevel[seat] = this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1;
+            this.recruitLevel[seat] = this.lastingUnitLevel(seat);
         }
         this.sellState.used.fill(0);
         this.deployState.extra.fill(0);
@@ -5908,6 +5947,8 @@ export class Game {
         }
         if (
             stamped.kind === 'buyBoost' ||
+            stamped.kind === 'buyUnitLevel' ||
+            stamped.kind === 'buyPackSize' ||
             stamped.kind === 'buyRune' ||
             stamped.kind === 'applyItem' ||
             stamped.kind === 'removeItem' ||
@@ -6191,6 +6232,8 @@ export class Game {
         moatsOffered: () => boolean;
         armyBoosts: () => { settings: BoostSettings; attack: number; hp: number };
         roundRecruitLevel: () => number;
+        packSizes: () => { size: number; settings: PackSizeSettings };
+        lastingUnitLevel: () => number;
         upgradeCostOf: (building: Unit) => number | null;
         difficulty: AiDifficulty;
         style: AiStyle;
@@ -6249,6 +6292,8 @@ export class Game {
             moatsOffered: () => this.secretUnits[this.humanSeat]!,
             armyBoosts: () => ({ settings: this.settings.boosts, attack: this.boostState.attack[seat] ?? 0, hp: this.boostState.hp[seat] ?? 0 }),
             roundRecruitLevel: () => this.recruitLevel[seat] ?? 1,
+            packSizes: () => ({ size: this.packSize[seat] ?? 1, settings: this.settings.packSize }),
+            lastingUnitLevel: () => this.lastingUnitLevel(seat),
             upgradeCostOf: (building: Unit) => {
                 const up = buildingUpgradeFor(building, seat, this.settings.towers);
                 return up && !up.maxed ? up.cost : null;
@@ -8922,7 +8967,7 @@ export class Game {
                 phase: this.phase,
                 hashParts: parts,
                 // the model geometry the sim reads (the hash's `models` section), raw
-                modelGeometry: modelGeometrySnapshot(),
+                modelGeometry: simGeometrySnapshot(),
                 // seed + settings + every action so far: the match can be replayed exactly
                 replay: this.exportReplay(),
                 events: this.debugLog.history(),
@@ -9057,11 +9102,10 @@ export class Game {
             h = Math.imul(h ^ buffer.getUint32(4), 0x9e3779b1);
         };
         mix(this.round);
-        // model-derived geometry the sim reads (muzzle / aim heights): a peer
-        // whose GLB failed to load flies projectiles differently from the same
-        // log, so catch it here instead of a round later — see
-        // modelGeometryFingerprint
-        mix(modelGeometryFingerprint());
+        // the models' measures the sim reads (muzzle / aim heights): a level's own are
+        // measured on each client, and one whose GLB failed to load would fly
+        // projectiles differently from the same log — see simGeometryFingerprint
+        mix(simGeometryFingerprint());
         // `hp`/`side` are canonical now (0 = 'a'/host, on every client) — no
         // per-client reordering needed (that's what the old hostFirst/
         // teamOrder tricks existed for), and this iterates however many
@@ -10543,6 +10587,11 @@ export class Game {
     }
 
     private syncRallyVisuals(): void {
+        this.rallyVisuals.sync(this.visibleRallyRoutes(), this.rallyDraft());
+    }
+
+    /** the rally route being laid, as far as it is set (the rest at the pointer) */
+    private rallyDraft(): RallyDraft | null {
         const pointer = this.placement.lastPointer;
         let draft: RallyDraft | null = null;
         if (this.armedTactic === RALLY_ROUTE_ID && pointer) {
@@ -10594,7 +10643,48 @@ export class Game {
                 }
             }
         }
-        this.rallyVisuals.sync(this.visibleRallyRoutes(), draft);
+        return draft;
+    }
+
+    /**
+     * Whom a rally route takes along, for the deployment to blink: the one being laid, else the
+     * one whose tile in the spell strip is pointed at. By the battle's own rules
+     * (BattleSim.assignRallyRoutes): every walking body of the side touching the start circle —
+     * none still arriving from a flank, none a later route starting there takes.
+     */
+    private rallyMarks(): { x: number; z: number; radius: number; bodies: Group[] } | null {
+        if (this.phase !== 'build' || this.hud.isUiHidden || !this.playerCanAct) return null;
+        const draft = this.rallyDraft();
+        const hovered = draft ? null : this.hud.hoveredRallyRoute();
+        const route = hovered === null ? null : this.rallyRoutes.find((r) => r.id === hovered);
+        const start = draft ?? route;
+        if (!start) return null;
+        const later = route ? this.rallyRoutes.filter((r) => r.team === 'player' && r.id > route.id) : [];
+        const bodies: Group[] = [];
+        for (const u of this.placement.allUnits()) {
+            if (u.team !== 'player' || u.type.structure || u.type.extra || u.consumed || u.destroyed || u.pinnedY != null) continue;
+            if (this.flankSpawnDue(u)) continue;
+            const radius = u.type.collisionRadius;
+            for (const m of u.members) {
+                const x = u.world.x + m.home.x;
+                const z = u.world.z + m.home.z;
+                if (!rallyStartTakes(x, z, radius, start.startX, start.startZ)) continue;
+                if (later.some((r) => rallyStartTakes(x, z, radius, r.startX, r.startZ))) continue;
+                bodies.push(m.mesh);
+            }
+        }
+        return { x: start.startX, z: start.startZ, radius: RALLY_ROUTE_RADIUS, bodies };
+    }
+
+    /** a pack standing on a flank, not yet arrived: it spawns slowly in the coming battle (once ever) */
+    private flankSpawnDue(unit: Unit): boolean {
+        return (
+            !unit.flankSpawnDone &&
+            !unit.summoned &&
+            !unit.type.structure &&
+            !unit.type.extra &&
+            this.placement.isOnFlank(unit)
+        );
     }
 
     /** the aim preview while a spell is armed + this round's placed markers */
@@ -10854,7 +10944,7 @@ export class Game {
             );
         }
         if (tacticId === SELL_UNIT_ID) {
-            return (!unit.type.structure || !!unit.type.extra) && !this.placement.hasPosts(unit);
+            return this.dispatcher.saleValue(this.humanSeat, unit) !== null;
         }
         return !unit.type.structure;
     }
@@ -11437,7 +11527,7 @@ export class Game {
         // Rooftop commander decoration is off for now — all five pads are
         // archer slots. Re-enable later when the commander returns as a unit.
         this.strongholdCommanders.sync([], () => null, false);
-        this.strongholdFlags.update(this.time, this.placement.allUnits(), this.seats, this.scene);
+        this.strongholdFlags.update(this.time, this.placement.allUnits(), this.seats, this.scene, this.sim?.actors);
     }
 
     /**
@@ -11517,7 +11607,7 @@ export class Game {
     private levelablePacksOf(type: UnitType): Unit[] {
         return this.placement
             .allUnits()
-            .filter((u) => u.seat === this.humanSeat && u.type === type && this.canLevel(u))
+            .filter((u) => u.seat === this.humanSeat && u.type.id === type.id && this.canLevel(u))
             .sort((a, b) => a.id - b.id);
     }
 
@@ -11569,11 +11659,7 @@ export class Game {
             affordable: this.economy.balance(this.humanSeat) >= cost,
             all:
                 readyPacks.length >= 2
-                    ? {
-                          count: readyPacks.length,
-                          cost: cost * readyPacks.length,
-                          affordable: this.economy.balance(this.humanSeat) >= cost * readyPacks.length,
-                      }
+                    ? (this.levelSumOf(readyPacks) ?? undefined) // (packs of several sizes: each at its own price)
                     : undefined,
         };
     }
@@ -11663,14 +11749,37 @@ export class Game {
         if (!this.hydrating && !this.watching) this.broadcast({ type: 'speed', multiplier: 1 });
     }
 
+    /** the level a seat's buys arrive at every round: its commander's, or what it bought in the Church */
+    private lastingUnitLevel(seat: SeatId): number {
+        return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
+    }
+
+    /**
+     * The pack the player buys of a type: grown by its pack size, as far as it goes for it — and,
+     * while it may still buy a pack, as far as its supply goes (none within reach: the full size).
+     */
+    private boughtPack(type: UnitType): UnitType {
+        const seat = this.humanSeat;
+        const most = boughtPackSize(type, this.packSize[seat]!, this.settings.packSize.maxPackCost);
+        const { limit, extra, used } = this.deployState;
+        if (limit[seat]! + extra[seat]! - used[seat]! > 0) {
+            for (let size = most; size >= 1; size--) {
+                const pack = packSizeType(type, size);
+                if (this.packCost(pack) <= this.economy.balance(seat)) return pack;
+            }
+        }
+        return packSizeType(type, most);
+    }
+
+    /** a pack's price with the premium of the level it is bought at */
+    private packCost(pack: UnitType): number {
+        return this.economy.costOf(pack) + (this.recruitLevel[this.humanSeat]! - 1) * levelCost(pack, this.settings.leveling);
+    }
+
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
-        const extra = this.recruitLevel[this.humanSeat]! - 1;
-        return (
-            this.economy.costOf(type) +
-            extra * levelCost(type, this.settings.leveling)
-        );
+        return this.packCost(this.boughtPack(type));
     }
 
     /** The Year so far, for the HUD: round winners, length, the local side's role */
@@ -11760,7 +11869,8 @@ export class Game {
         // Drop the pack under a visible screen point (not the orbit target —
         // that sits behind the compact shop sheet on phone/small desktop).
         const aim = this.buyAimWorld();
-        const anchor = this.placement.findBuySpotNear(type, aim.x, aim.z);
+        const pack = this.boughtPack(type);
+        const anchor = this.placement.findBuySpotNear(pack, aim.x, aim.z);
         if (!anchor) return false;
         const ok = this.dispatchPlayer({
             kind: 'buy',
@@ -11768,6 +11878,7 @@ export class Game {
             typeId: type.id,
             anchor,
             rotated: false,
+            ...(packSizeOf(pack) > 1 ? { packSize: packSizeOf(pack) } : {}),
         });
         // buy already syncs the guide via dispatchPlayer
         return ok;
@@ -12236,6 +12347,7 @@ export class Game {
         this.towerDebuffFx.clear();
         this.collapseFx.clear();
         this.buildingHazardFx.mend();
+        this.strongholdFlags.mend();
         if (!this.hydrating) {
             // (their colours too: read off the models once)
             for (const u of this.placement.allUnits()) if (u.type.structure && u.members[0]) buildingColorsOf(u.shownModelId, u.members[0].mesh);
@@ -12626,7 +12738,7 @@ export class Game {
         // Here, not in the BattleSim: other sims (fire-coverage probe, AI) share this terrain and
         // must never touch a running battle's ice.
         this.map.terrain.resetBattleIce();
-        this.sim = new BattleSim(this.placement.allUnits(), {
+        const config: SimConfig = {
             terrain: this.map.terrain,
             water: water.water,
             waterFrozen: water.frozen,
@@ -12639,14 +12751,13 @@ export class Game {
             hasTech: (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId),
             flankSpawnSeconds: this.settings.deploy.flankSpawnSeconds ?? 5,
             flankSpawnMult: (seat) => (seat < 0 ? 1 : this.flankSpawnMult[seat]!),
-            needsFlankSpawn: (unit) =>
-                // mechs on flank at battle start — not tied to a specific round, only to flank tiles
-                !unit.flankSpawnDone &&
-                !unit.summoned &&
-                !unit.type.structure &&
-                !unit.type.extra &&
-                this.placement.isOnFlank(unit),
-            rallyRoutes: this.rallyRoutes.filter((r) => r.team === 'player' || r.team === 'enemy'),
+            // mechs on flank at battle start — not tied to a specific round, only to flank tiles
+            needsFlankSpawn: (unit) => this.flankSpawnDue(unit),
+            // by id, as the spells: the last one wins where start circles overlap, and
+            // the list itself is in the order the actions arrived, which differs per client
+            rallyRoutes: this.rallyRoutes
+                .filter((r) => r.team === 'player' || r.team === 'enemy')
+                .sort((a, b) => a.id - b.id),
             oilField: this.oilField,
             oilExpiresRound: this.round + OIL_SPILL_DURATION_ROUNDS - 1,
             spellStrikes,
@@ -12661,7 +12772,9 @@ export class Game {
             loadoutOf: (seat: SeatId) => this.loadoutOf(seat),
             types: this.types,
             strongholdLifeline: this.settings.strongholdMode === 'lifeline',
-        });
+        };
+        if (scriptable()) this.battleBoard = boardOf(this.placement.allUnits(), config, this.seats.length, postedUnitsRules(this.settings.postedUnits).scores);
+        this.sim = new BattleSim(this.placement.allUnits(), config);
         const hashParts = this.stateHashParts();
         this.battleStartHash = hashParts.total;
         this.battleStartFlags = snapshotFlags(this.placement.allUnits());
@@ -12845,6 +12958,19 @@ export class Game {
             }
         }
         return { x: cx + ox, z: cz + oz };
+    }
+
+    /** the last battle as it began, to work out variations of (battleBatch); kept on the dev server only */
+    battleBoard: Board | null = null;
+
+    /** …as a file for `npm run batch -- … --board` (from the console: mechiliGame.saveBoard()) */
+    saveBoard(): void {
+        if (!this.battleBoard) throw new Error('no battle yet');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([boardToJson(this.battleBoard)], { type: 'application/json' }));
+        link.download = `board-round-${this.round}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
     }
 
     /**
@@ -13422,6 +13548,7 @@ export class Game {
             else unit.resetFormation();
         }
         this.buildingHazardFx.mend();
+        this.strongholdFlags.mend();
         this.placement.refaceAll();
         if (this.star && !this.hydrating) {
             // Rooms don't wait on splash / celebrate: overlay them and start
@@ -14201,6 +14328,7 @@ export class Game {
                 this.syncTerrainMeshes();
                 const sceneryShields = livingShieldDisks(this.placement.allUnits());
                 this.buildingHazardFx.spawnFromEvents(battleEvents, this.sim.actors, sceneryShields);
+                this.strongholdFlags.struck(battleEvents);
                 for (const ev of battleEvents) {
                     if (ev.kind === 'spellMeteor') {
                         this.meteorFx.spawnShardImpact(ev.x, ev.z, ev.at);
@@ -15230,9 +15358,33 @@ export class Game {
         };
     }
 
+    /** the sell spell in hand: what each piece brings, over every piece it can take */
+    private syncSaleTags(): void {
+        const tags: SaleTag[] = [];
+        let hovered: number | null = null;
+        if (this.armedTactic === SELL_UNIT_ID && this.phase === 'build' && this.playerCanAct && !this.hud.isUiHidden) {
+            const { width, height } = this.wrapper.getBoundingClientRect();
+            for (const u of this.placement.allUnits()) {
+                // (a crew on its wall or tower can't be clicked on its own: no tag of its own either)
+                if (!this.placement.garrisonPickable(u)) continue;
+                const value = this.dispatcher.saleValue(this.humanSeat, u);
+                if (value === null) continue;
+                const { x, z } = u.view.position;
+                const feet = u.pinnedY ?? groundHeightAt(x, z) + (u.flightCeiling() > 0 ? u.memberBaseY() : 0);
+                const s = this.rig.worldToScreen(x, feet + getUnitVisualHeight(u.type.modelId ?? u.type.id) * u.visualHeightScale() + 1, z, width, height);
+                if (s && s.x > 0 && s.y > 0 && s.x < width && s.y < height + 20) tags.push({ id: u.id, value, x: s.x, y: s.y });
+            }
+            const pointer = this.placement.lastPointer;
+            hovered = (pointer && this.placement.unitAtPoint(pointer.x, pointer.y)?.id) ?? null;
+        }
+        if (tags.length > 0) this.saleTags ??= new SaleTags(this.wrapper);
+        this.saleTags?.sync(tags, hovered);
+    }
+
     private updateSelectionUi(): void {
         if (this.disposed) return;
         this.overlays.update();
+        this.syncSaleTags();
         if (this.phase === 'battle' && this.sim) {
             if (this.selectedActor && !this.selectedActor.alive) this.selectedActor = null;
             this.hpBars.update(
@@ -15411,6 +15563,8 @@ export class Game {
                 creditUsed: s.creditUsed[seat] ?? false,
                 boostAttack: s.boostAttack[seat] ?? 0,
                 boostHp: s.boostHp[seat] ?? 0,
+                unitLevel: s.unitLevel[seat] ?? 1,
+                packSize: s.packSize[seat] ?? 1,
                 sellOwned: s.sellOwned[seat] ?? false,
                 rallyBought: s.rallyBought[seat] ?? 0,
                 movePackOwned: s.movePackOwned[seat] ?? false,
@@ -15424,6 +15578,8 @@ export class Game {
             creditUsed: this.creditUsed[seat]!,
             boostAttack: this.boostState.attack[seat]!,
             boostHp: this.boostState.hp[seat]!,
+            unitLevel: this.lastingUnitLevel(seat),
+            packSize: this.packSize[seat]!,
             sellOwned: this.sellState.owned[seat]!,
             rallyBought: this.rallyRouteBought[seat]!,
             movePackOwned: this.movePackOwned[seat]!,
@@ -15439,6 +15595,8 @@ export class Game {
             creditUsed: this.creditUsed.slice(),
             boostAttack: this.boostState.attack.slice(),
             boostHp: this.boostState.hp.slice(),
+            unitLevel: this.seats.map((_, seat) => this.lastingUnitLevel(seat)),
+            packSize: this.packSize.slice(),
             sellOwned: this.sellState.owned.slice(),
             rallyBought: this.rallyRouteBought.slice(),
             movePackOwned: this.movePackOwned.slice(),
@@ -15545,6 +15703,9 @@ export class Game {
     }
 
 }
+
+/** the dev server (or ?mechiliTest): the match is there for scripts, as window.mechiliGame */
+const scriptable = () => import.meta.env.DEV || location.search.includes('mechiliTest');
 
 /** yaw so local +Z points from (ax,az) toward (bx,bz); 0 if the points coincide */
 function yawToward(ax: number, az: number, bx: number, bz: number): number {

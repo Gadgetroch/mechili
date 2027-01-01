@@ -8,7 +8,8 @@ From the repo root, after `npm install` (needs Blender and node):
   blender --background --factory-startup --python scripts/bake_tree_billboard.py
 
 The meshes and leaf colours are read from src/game/forestTrees.ts, the leaves from
-forest-tufts.webp, and each picture is coloured like the solid tree's shader (front view).
+forest-tufts.webp, and each picture is coloured like the solid tree's shader. They are seen from a
+little above, as in the game: straight from the side a pine shows only the edges of its flat boughs.
 """
 
 import json
@@ -29,6 +30,8 @@ SIZE = 512
 OVERSAMPLE = 4
 # the card is this much wider than high (see crossGeometry in forestCards.ts)
 CARD_ASPECT = 1.05
+# how far from above the tree is looked at (degrees); steeper, and the front boughs hang below the foot
+PITCH = 25
 # the game's alpha test is 0.4; seen small it thickens the leaves by about a quarter
 ALPHA_CUT = 0.32
 # the snow picture replaces the instance's brightness, so it carries the mean one itself
@@ -98,7 +101,8 @@ def edge_on(tree):
     """per vertex: a tuft seen edge-on thins out and goes (see KEEP_COVER)"""
     corners = np.array(tree["position"]).reshape(-1, 3, 3)
     face = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    seen = np.abs(face[:, 2]) / np.maximum(np.linalg.norm(face, axis=1), 1e-12)
+    pitch = np.radians(PITCH)
+    seen = np.abs(face[:, 1] * np.sin(pitch) + face[:, 2] * np.cos(pitch)) / np.maximum(np.linalg.norm(face, axis=1), 1e-12)
     # bark and the plain cores (all corners on one texel) stay
     uv = np.array(tree["uv"]).reshape(-1, 3, 2)
     leafy = (np.array(tree["shade"]).reshape(-1, 3, 2)[:, 0, 1] < 0.5) & (np.ptp(uv, axis=1).sum(axis=1) > 1e-6)
@@ -180,8 +184,11 @@ def studio(height):
 
 def plant(scene, tree):
     position = np.array(tree["position"]).reshape(-1, 3)
-    # three's (x, y up, z front) to Blender's, squeezed into the square render
-    points = np.stack([position[:, 0] / CARD_ASPECT, -position[:, 2], position[:, 1]], axis=1)
+    # three's (x, y up, z front) to Blender's, squeezed into the square render. The card stands upright and the
+    # game foreshortens it again, so what lies in front is moved down, not the whole tree tilted: foot and top stay
+    x, y, z = position.T
+    pitch = np.radians(PITCH)
+    points = np.stack([x / CARD_ASPECT, -(z * np.cos(pitch) + y * np.sin(pitch)), y - z * np.tan(pitch)], axis=1)
     mesh = bpy.data.meshes.new("tree")
     mesh.from_pydata(points.tolist(), [], np.arange(len(points)).reshape(-1, 3).tolist())
     uv = mesh.uv_layers.new()
@@ -234,7 +241,8 @@ def luma(rgba):
 
 def png(rgba):
     """RGBA bytes to a PNG, each row filtered the way that compresses best"""
-    rows = rgba.reshape(SIZE, -1).astype(np.int16)
+    size = len(rgba)
+    rows = rgba.reshape(size, -1).astype(np.int16)
     left = np.zeros_like(rows)
     left[:, 4:] = rows[:, :-4]
     up = np.zeros_like(rows)
@@ -248,7 +256,7 @@ def png(rgba):
     best = np.abs(filtered.astype(np.int8).astype(np.int32)).sum(axis=2).argmin(axis=0)
     data = b"".join(bytes([kind]) + filtered[kind, y].tobytes() for y, kind in enumerate(best))
     chunk = lambda name, body: struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
-    header = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(data, 9)) + chunk(b"IEND", b"")
 
 
@@ -268,6 +276,14 @@ def write(name, colour, alpha):
         if len(data) <= heaviest:
             break
     (TEXTURES / f"billboard-{name}.png").write_bytes(data)
+    if name.startswith("pine"):
+        # low's: 2 x 2 pixels to one, weighted by coverage
+        half = lambda a: a.reshape(SIZE // 2, 2, SIZE // 2, 2, -1).mean(axis=(1, 3))
+        cover = half(alpha)
+        small = half(full * alpha) / np.maximum(cover, 1e-6)
+        small = np.where(cover > 0, small, half(full))
+        small = np.concatenate([np.round(to_srgb(small * dim) * 255).clip(0, 255), np.round(cover * 255)], axis=2)
+        (TEXTURES / f"billboard-{name}-small.png").write_bytes(png((np.round(small / step) * step).clip(0, 255).astype(np.uint8)))
     print(f"[billboard] {name}: luma {luma(rgba):.1f}/{brightest} dim {dim:.2f} {len(data)}/{heaviest} bytes, step {step}")
 
 

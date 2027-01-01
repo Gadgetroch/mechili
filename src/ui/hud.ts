@@ -16,7 +16,7 @@ import { emoteById, type ChatItem } from '../game/emotes';
 import { inputMode } from '../game/inputCapabilities';
 import { onPrefsChange, prefs } from '../game/prefs';
 import type { SettingGroup } from '../game/settings';
-import { isPlayerBuyable, type UnitType } from '../game/units';
+import { isPlayerBuyable, packSizeOf, type UnitType } from '../game/units';
 import {
     getLanguage,
     t,
@@ -363,6 +363,10 @@ export interface SelectionInfo {
     movePackAbility?: { cost: number; owned: boolean; affordable: boolean };
     /** permanent army-wide boost tracks (Research Center only); label shows the NEXT tier */
     boosts?: { id: 'attack' | 'hp'; label: string; cost: number; affordable: boolean; maxed: boolean }[];
+    /** the level units are bought at for the rest of the match (Church): the NEXT one to buy, `pct` dearer than level 1 */
+    unitLevel?: { level: number; pct: number; cost: number; affordable: boolean; maxed: boolean };
+    /** how many times as big packs are bought for the rest of the match (Church): the NEXT step; no pack grows past the price `max` */
+    packSize?: { size: number; max: number; cost: number; affordable: boolean; maxed: boolean };
     /** gift supply to your ally (Stronghold only, team modes) */
     /** ally supply gift (Stronghold, duo+); shown whenever the building is selected */
     sendSupply?: { amount: number; affordable: boolean };
@@ -480,10 +484,18 @@ export class Hud {
      * so the picker never shows a price the dispatcher would reject.
      */
     unlockCostOf: (typeId: string) => number = (typeId) => this.types.unlockCost(typeId);
+    /** a unit's plain level 1 price, whatever level this seat buys at — what the unlock picker shows (set by Game) */
+    baseCostOf: (type: UnitType) => number = (type) => type.cost;
+    /** the pack this seat buys of a type: the type itself, or grown by its pack size (set by Game) */
+    packTypeOf: (type: UnitType) => UnitType = (type) => type;
+    /** the level this seat's units are bought at right now (set by Game) */
+    buyLevelOf: () => number = () => 1;
     onBuyDeploySlot: (() => void) | null = null;
     onBuyRoundRangeBoost: (() => void) | null = null;
     onBuyRoundSpeedBoost: (() => void) | null = null;
     onBuyCredit: (() => void) | null = null;
+    onBuyUnitLevel: (() => void) | null = null;
+    onBuyPackSize: (() => void) | null = null;
     onBuyBoost: ((boost: 'attack' | 'hp') => void) | null = null;
     /** team modes only: gift supply to your ally, delivered at the start of next round */
     onSendSupply: ((amount: number) => void) | null = null;
@@ -1041,9 +1053,11 @@ export class Hud {
             button.className = 'shop-tile';
             const name = unitName(type.id, type.name);
             button.innerHTML =
-                `<span class="title">${name}</span>` +
+                // (dir: the grid fills from the right, its tiles' names still read their own way)
+                `<span class="title" dir="auto">${name}</span>` +
                 `<span class="art"></span>` +
-                `<span class="cost">${costOf(type)}</span>`;
+                `<span class="cost">${costOf(type)}</span>` +
+                `<span class="rune-lvl"></span>`;
             // Framed hover window, same one the shop runes use — the native
             // title could not show the player's chosen talents. The unit name,
             // its base stats (so nobody buys blind: does it hit air?), then
@@ -1347,6 +1361,8 @@ export class Hud {
             else if (button.dataset.runeslot) {
                 this.onSetRuneSlot?.(Number(button.dataset.runeslot), button.dataset.runenext ?? '');
             }
+            else if (button.dataset.packsize) this.onBuyPackSize?.();
+            else if (button.dataset.unitlevel) this.onBuyUnitLevel?.();
             else if (button.dataset.boost) this.onBuyBoost?.(button.dataset.boost as 'attack' | 'hp');
             else if (button.dataset.tech) this.onBuyTech?.(button.dataset.tech);
         });
@@ -3482,6 +3498,16 @@ export class Hud {
         for (const { el, type } of this.buttons) {
             setText(el.querySelector('.cost')!, String(this.costOf(type)));
             if (type.extra) continue;
+            const pack = this.packTypeOf(type);
+            const size = packSizeOf(pack);
+            const name = unitName(type.id, type.name);
+            setText(el.querySelector('.title')!, size > 1 ? `${size}× ${name}` : name);
+            el.dataset.ttitle = packTitle(pack, name);
+            // the level it arrives at, as the runes show theirs (level 1 shows none)
+            const level = this.buyLevelOf();
+            const badge = el.querySelector<HTMLElement>('.rune-lvl')!;
+            setText(badge, level > 1 ? String(level) : '');
+            badge.style.setProperty('--rune-lvl', levelTintCss(level) || null);
             const cost = this.costOf(type);
             const blocked = this.deploysLeft <= 0;
             const locked = !this.shopUnlocked.includes(type.id);
@@ -3624,7 +3650,7 @@ export class Hud {
                 name: unitName(type.id, type.name),
                 unlockCost,
                 baseUnlockCost: this.types.unlockCost(id),
-                deployCost: this.costOf(type),
+                deployCost: this.baseCostOf(type),
                 affordable: unlockCost <= this.shopBalance,
             };
         });
@@ -4075,6 +4101,28 @@ export class Hud {
                 state: b.maxed ? 'owned' : b.affordable ? 'buy' : 'locked',
             });
         }
+        if (info.unitLevel) {
+            const ul = info.unitLevel;
+            tiles.push({
+                data: 'data-unitlevel="1"',
+                icon: 'ability-unit-level',
+                title: t('hud:unitLevel', { level: ul.level }),
+                desc: t('hud:unitLevelDesc', { level: ul.level, pct: `${ul.pct}%` }),
+                cost: ul.maxed ? undefined : ul.cost,
+                state: ul.maxed ? 'owned' : ul.affordable ? 'buy' : 'locked',
+            });
+        }
+        if (info.packSize) {
+            const ps = info.packSize;
+            tiles.push({
+                data: 'data-packsize="1"',
+                icon: 'ability-pack-size',
+                title: t('hud:packSize', { n: ps.size }),
+                desc: t('hud:packSizeDesc', { n: ps.size, max: ps.max }),
+                cost: ps.maxed ? undefined : ps.cost,
+                state: ps.maxed ? 'owned' : ps.affordable ? 'buy' : 'locked',
+            });
+        }
         if (info.deploySlot) {
             tiles.push({
                 data: 'data-deployslot="1"',
@@ -4160,19 +4208,16 @@ export class Hud {
         }
         if (info.rallyRouteAbility) {
             const rally = info.rallyRouteAbility;
-            for (let i = 0; i < rally.max; i++) {
-                const slotOwned = i < rally.owned;
-                // only the next slot is for sale; the ones after it wait their turn
-                const next = i === rally.owned;
-                tiles.push({
-                    data: 'data-rallyroute="1"',
-                    icon: 'tactic-rally',
-                    title: t('hud:buyRally'),
-                    desc: t('hud:buyRallyDesc', { tactics: DISPLAY.tactics }),
-                    cost: rally.cost,
-                    state: slotOwned ? 'owned' : next && rally.affordable ? 'buy' : 'locked',
-                });
-            }
+            // one tile for all of them, as the army boosts: how many are bought stands in its title
+            const all = rally.owned >= rally.max;
+            tiles.push({
+                data: 'data-rallyroute="1"',
+                icon: 'tactic-rally',
+                title: `${t('hud:buyRally')} (${rally.owned}/${rally.max})`,
+                desc: t('hud:buyRallyDesc', { tactics: DISPLAY.tactics }),
+                cost: all ? undefined : rally.cost,
+                state: all ? 'owned' : rally.affordable ? 'buy' : 'locked',
+            });
         }
         if (info.movePackAbility) {
             tiles.push({
@@ -6216,6 +6261,7 @@ export class Hud {
         if (key === this.lastSupplyKey) return;
         this.lastSupplyKey = key;
         this.lastShopKey = '';
+        this.refreshCosts(); // (a bigger pack shrinks to what the supply buys)
         for (const { el, type } of this.buttons) {
             const cost = this.costOf(type);
             const blocked = type.extra
@@ -6311,6 +6357,12 @@ export class Hud {
         }, 16);
     }
 
+    /** the placed rally route whose tile in the spell strip is under the pointer (asked, not tracked: the strip is redrawn under it) */
+    hoveredRallyRoute(): number | null {
+        const tile = this.inventoryEl.querySelector<HTMLElement>(`.inv-item[data-tactic="${RALLY_ROUTE_ID}"][data-route-id]:hover`);
+        return tile ? Number(tile.dataset.routeId) : null;
+    }
+
     private fxHoverSpell: HTMLElement | null = null;
     private fxRuneNewsAt: number | null = null;
     /** the round the top bar showed last (-1: none yet — the first one shows without a flare) */
@@ -6357,7 +6409,7 @@ export class Hud {
         if (d.forgespell) {
             uiFx.arcaneBurst(r);
             this.stopSpellHoverFx();
-        } else if (d.levelup || d.levelall || d.levelposted || d.towerupgrade || d.runeworksup || d.recruit) {
+        } else if (d.levelup || d.levelall || d.levelposted || d.towerupgrade || d.runeworksup || d.recruit || d.unitlevel || d.packsize) {
             // the runes rise out of the level box the moment it shows the new level (the game
             // answers a few frames later); a level that doesn't come (refused) has none
             const levelNow = () => this.panel.querySelector('.lvl-big .lvl-num')?.textContent ?? '';

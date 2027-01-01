@@ -77,7 +77,30 @@
         },
         "leaderScale": {
           "type": "number",
-          "description": "The pack's leader — the middle of its front row (`formationRows`) — drawn this much bigger than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`."
+          "description": "The pack's leader — the middle of its middle row, of two the front one (`formationRows`) — drawn this much bigger than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`."
+        },
+        "grownPacks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "footprint": {
+                "$ref": "#/definitions/GridExtent"
+              },
+              "formationRows": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "footprint",
+              "formationRows"
+            ],
+            "additionalProperties": false
+          },
+          "description": "How its packs stand when the Church's pack size grows them: twice, three times, four times the units, in this order — the ground and the members per row (front row first; together that many times the plain pack's). Omitted: worked out (grownFormation)."
         },
         "walkAnimRate": {
           "type": "number",
@@ -124,6 +147,10 @@
         "structure": {
           "type": "boolean",
           "description": "structures don't bob and never rotate to face anything (but are valid facing targets)"
+        },
+        "noSiegeBonus": {
+          "type": "boolean",
+          "description": "A structure that takes no extra damage from siege weapons (buildingDamageMult above 1 counts as 1; a weakness below 1 still holds): the base's own buildings. Omit = it takes it, as walls, gates, towers and any other military building do."
         },
         "baseAnchor": {
           "type": "string",
@@ -298,7 +325,8 @@
             "perSeat",
             "unitTypeId"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "Units can be posted onto this building's authored `UnitN` pads, one at a time, from its panel — each like a bought pack: the posted type's own `cost`, and one of the round's buys. Posted units get Unit.hostUnitId = this building."
         },
         "mount": {
           "type": "object",
@@ -740,9 +768,44 @@
           "type": "boolean",
           "description": "Ballistic shooters: lead a flyer on attack runs (UnitType.strafe.runs) along its flight — the curve it is turning, its climb or dive — instead of in a straight line. Omit = straight lead."
         },
+        "zeroIn": {
+          "type": "object",
+          "properties": {
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "hit": {
+              "type": "number"
+            },
+            "spot": {
+              "type": "number"
+            },
+            "wallSpot": {
+              "type": "number"
+            },
+            "movingMiss": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "steps",
+            "hit",
+            "spot",
+            "wallSpot",
+            "movingMiss"
+          ],
+          "additionalProperties": false,
+          "description": "A single-shot lobber with a fireConeDeg that finds its range (the catapult). On a standing target every throw at the same spot scatters less: × `steps` (first throw, second, … the last one holds), and once a throw has struck its target × `hit`. The spot holds while the shooter stays put and its next target stands within `spot` of the last (`wallSpot` from one wall piece to another); a volley (Grapeshot) never narrows. On a moving target it first misjudges the way: the throw lands `movingMiss` units off, short or long (first throw at that pack, second, … the last one holds; at full range, less when nearer). Another pack starts over."
+        },
         "buildingDamageMult": {
           "type": "number",
-          "description": "× this unit's damage against buildings and walls — a siege weapon. Omit = 1."
+          "description": "× this unit's damage against walls, gates, towers and other military buildings — a siege weapon. A bonus (above 1) never counts against noSiegeBonus buildings (Stronghold, Church, Garrison, Tent). Omit = 1."
         },
         "siege": {
           "type": "boolean",
@@ -773,7 +836,7 @@
         },
         "projectileBallisticTimeScale": {
           "type": "number",
-          "description": "Ballistic only: stretch the solved parabola in time (same path, longer hang). 1 = normal; 2 = twice as slow. When set ≠ 1, aim is the target's position at fire time (no lead) so movers walk out from under the lob."
+          "description": "Ballistic only: stretch the solved parabola in time (same path, longer hang). 1 = normal; 2 = twice as slow. The shot leads its target by this longer flight, in a straight line: who turns or stops still gets away."
         },
         "homing": {
           "type": "boolean",
@@ -934,7 +997,8 @@
           "required": [
             "doubleEvery"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "description": "Continuous damage beam that ramps exponentially while locked on one target (Melting Point / Arcane Prism Cannon). Reach uses the unit's normal range . Starting DPS is the unit's resolved damage (talents included). At lock time t: `min(maxDps, damage × 2^(t / doubleEvery))`, then the normal hit-damage stack (level, tower debuff, vs-layer). Lock resets when the beam breaks (death, out of range, ward block). Optional `muzzleLocal` is rest-local (before meshScale) when the GLB has no AttackNode — typically the barrel mouth on a static siege mesh."
         },
         "flame": {
           "type": "object",
@@ -1454,10 +1518,6 @@
           "$ref": "#/definitions/EntityVoice",
           "description": "Spoken VO casting (authoring / future gen). Runtime still plays shipped cues; `externalIds` + `prompt` are for Voice Design / TTS tools."
         },
-        "poisonImmune": {
-          "type": "boolean",
-          "description": "immune to poison-cloud spells (default: affected)"
-        },
         "hp": {
           "type": "number",
           "description": "combat stats, per individual mech"
@@ -1598,14 +1658,16 @@
         "speedBoost",
         "credit",
         "armyBoosts",
-        "selling",
-        "rallyRoute",
+        "unitLevel",
+        "packSize",
         "movePack",
         "vanguardSpells",
         "runeWorks",
         "forge",
         "forgeSpells",
-        "sendSupply"
+        "sendSupply",
+        "selling",
+        "rallyRoute"
       ],
       "description": "Panel actions a building can offer. Each is implemented once (HUD + action dispatcher); a building lists the ones it offers in UnitType.abilities ."
     },
@@ -1628,7 +1690,7 @@
         "steep"
       ],
       "additionalProperties": false,
-      "description": "What battlements do for a unit posted behind them: blasts reach him at `splash` × their damage; a straight hit (arrow, bolt, beam) from the front — or from outside a building — at `shot` ×, unless it comes in steeper than `steep` degrees from above, or from a flyer: over the crown."
+      "description": "What battlements do for a unit posted behind them: blasts reach him at `splash` × their damage; a straight hit (arrow, bolt, beam) from the front — or from outside a building — at `shot` ×, unless it comes in steeper than `steep` degrees from above, or from a flyer: over the crown. See the wall type's `posts.cover`."
     },
     "TalentMod": {
       "type": "object",

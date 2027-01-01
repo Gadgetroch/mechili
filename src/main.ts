@@ -151,6 +151,7 @@ import {
     type YearRoundWinner,
     type GameSettings,
 } from './game/settings';
+import { komturCardHtml } from './menu/komturCard';
 import { ROOM_PRESETS } from './menu/roomPresets';
 import { localizeRoster, type CanonicalSeatDef, type SeatId } from './game/seats';
 import {
@@ -1135,11 +1136,13 @@ menu.innerHTML = `
                         <select class="cg-players"></select>
                     </label>
                     <!-- the kind of match: a preset writes its values over the settings below -->
-                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:preset"></span>
+                    <div class="m-field m-preset-field"><span class="m-field-label" data-i18n="menu:roomMode"></span>
                         <div class="m-segmented cg-preset" role="radiogroup">
                             ${ROOM_PRESETS.map((p) => `<button type="button" role="radio" data-preset="${p.id}"></button>`).join('')}
                         </div>
                     </div>
+                    <!-- the Komtur: how strong his waves are -->
+                    ${komturCardHtml()}
                 </div>
                 <!-- the advanced toggle, and Reset whenever any setting (basic or advanced) is gold -->
                 <div class="m-lobby-settings-row">
@@ -1183,11 +1186,11 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:stronghold"></span>
                         <select class="cg-stronghold"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:horde"></span>
-                        <select class="cg-horde"></select>
-                    </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:pace"></span>
                         <select class="cg-pace"></select>
+                    </label>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:packSize"></span>
+                        <select class="cg-pack-size"></select>
                     </label>
                     <hr class="m-field-line">
                     <!-- the place -->
@@ -4521,15 +4524,17 @@ function wireHostedHub(
             let changed = false;
             for (const [key, value] of Object.entries(incoming)) {
                 // the player count goes by lobbyResize; nothing but what a setting can hold
-                if (key === 'mode' || value === undefined) continue;
+                if (key === 'mode' || value === undefined || (key === 'map' && value === null)) continue;
                 const was = target[key];
-                if (was !== undefined && typeof value !== typeof was) continue;
+                // (the fixed side HP is a number or null: either may follow the other)
+                const fits = key === 'fixedSideHp' ? value === null || typeof value === 'number' : was === undefined || typeof value === typeof was;
+                if (!fits) continue;
                 if (JSON.stringify(was) === JSON.stringify(value)) continue;
                 target[key] = value;
                 changed = true;
             }
-            // no scenario picked any more: the generated terrain
-            if (!('map' in incoming) && target.map !== undefined) {
+            // no scenario picked any more (left out, or null by the wire): the generated terrain
+            if (incoming.map == null && target.map !== undefined) {
                 delete target.map;
                 changed = true;
             }

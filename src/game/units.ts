@@ -47,7 +47,6 @@ import { BOAT_KEEL_Y } from './water';
 import {
     attackNodeWorld,
     cloneUnitModel,
-    getUnitSlotLocal,
     getUnitVisualHeight,
     hasUnitModel,
     loadUnitModels,
@@ -64,6 +63,7 @@ import {
     setCrowWingRestOnProxy,
 } from './crowWingFlap';
 import { cloneAnimatedModel, hasAnimatedModel, loadAnimatedModels, resetAnimatedUnit } from './unitAnimated';
+import { simModelHeight, simSlot } from './simGeometry';
 import { getUnitInstanceRenderer, UnitInstanceRenderer } from './unitInstances';
 import { beginBuildingCollapse, beginHammerCrush, clearHammerCrush, groundTipAt, hammerCrushSpin, HAMMER_CRUSH_SEAT_Y } from './buildingCollapse';
 import { clearCorpsePose, clearDeathClip, clearDeathFall, clearDeathTip } from './deathFall';
@@ -147,7 +147,7 @@ export interface TechDef {
         /** extra projectiles per attack (summed across owned talents) */
         projectileCountAdd: number;
         splashRadius: number;
-        /** × the type's damage against buildings and walls (UnitType.buildingDamageMult) */
+        /** × the type's damage against walls and towers (UnitType.buildingDamageMult) */
         buildingDamage: number;
         /** × aim scatter (UnitType.aimSpread; a type without one counts as 1) */
         aimSpread: number;
@@ -457,7 +457,7 @@ export function bloodColorOf(
 export function projectileAimY(type: UnitType): number {
     if (type.aimY !== undefined) return type.aimY;
     // Mid-body of the rendered mesh — collider centers are often near the feet.
-    const visualH = getUnitVisualHeight(type.modelId ?? type.id);
+    const visualH = simModelHeight(type.modelId ?? type.id);
     if (visualH > 0.15) return visualH * 0.5;
     const c = type.colliders[0]?.y ?? 0.5;
     if (!type.flying && type.colliders.length > 0 && c < 0.55) return 0.65;
@@ -493,8 +493,8 @@ export type BuildingAbilityId =
     | 'credit'
     // permanent tracks (normally the Command Tower)
     | 'armyBoosts'
-    | 'selling'
-    | 'rallyRoute'
+    | 'unitLevel'
+    | 'packSize'
     | 'movePack'
     // spells that carry a `vanguardCost` (normally the Command Tower / Vanguard)
     | 'vanguardSpells'
@@ -502,7 +502,9 @@ export type BuildingAbilityId =
     | 'runeWorks'
     | 'forge'
     | 'forgeSpells'
-    | 'sendSupply';
+    | 'sendSupply'
+    | 'selling'
+    | 'rallyRoute';
 
 /**
  * Per-talent fine-tune on a unit ({@link UnitType.talentMod}), keyed by talent id.
@@ -634,10 +636,16 @@ export interface UnitType {
      */
     sizeVariance?: number;
     /**
-     * The pack's leader — the middle of its front row (`formationRows`) — drawn this much bigger
+     * The pack's leader — the middle of its middle row, of two the front one (`formationRows`) — drawn this much bigger
      * than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`.
      */
     leaderScale?: number;
+    /**
+     * How its packs stand when the Church's pack size grows them: twice, three times, four times
+     * the units, in this order — the ground and the members per row (front row first; together
+     * that many times the plain pack's). Omitted: worked out (grownFormation).
+     */
+    grownPacks?: readonly { footprint: GridExtent; formationRows: readonly number[] }[];
     /**
      * GPU-skinned walk playback at a ground speed of 1.0; the clip plays at this × the
      * unit's current speed, so `speed` (and slows) never need a leg retune. Without it
@@ -667,6 +675,12 @@ export interface UnitType {
     sandPadScale?: number;
     /** structures don't bob and never rotate to face anything (but are valid facing targets) */
     structure?: boolean;
+    /**
+     * A structure that takes no extra damage from siege weapons ({@link buildingDamageMult} above 1
+     * counts as 1; a weakness below 1 still holds): the base's own buildings. Omit = it takes it,
+     * as walls, gates, towers and any other military building do.
+     */
+    noSiegeBonus?: boolean;
     /**
      * A base building every side starts with, and where it stands: the
      * Stronghold at the back center, the research and command towers per seat
@@ -727,12 +741,6 @@ export interface UnitType {
      */
     diesWithHost?: boolean;
     /**
-     * Units can be posted onto this building's authored `UnitN` pads, one at a
-     * time, from its panel — each like a bought pack: the posted type's own
-     * `cost`, and one of the round's buys. Posted units get
-     * {@link Unit.hostUnitId} = this building.
-     */
-    /**
      * An aura this type projects onto allies around it. The effect is
      * implemented once in the sim; a type chooses it and sets the numbers.
      * Applied once shortly after battle start and to units that arrive later.
@@ -752,6 +760,12 @@ export interface UnitType {
      * forge: runes are dropped on it, it can be lit, and its chimney smokes.
      */
     abilities?: readonly BuildingAbilityId[];
+    /**
+     * Units can be posted onto this building's authored `UnitN` pads, one at a
+     * time, from its panel — each like a bought pack: the posted type's own
+     * `cost`, and one of the round's buys. Posted units get
+     * {@link Unit.hostUnitId} = this building.
+     */
     garrison?: {
         /** `UnitN` pad numbers on the model, in fill order */
         slots: readonly number[];
@@ -1072,8 +1086,20 @@ export interface UnitType {
      */
     projectileLeadCurve?: boolean;
     /**
-     * × this unit's damage against buildings and walls — a siege weapon.
-     * Omit = 1.
+     * A single-shot lobber with a {@link fireConeDeg} that finds its range (the catapult).
+     * On a standing target every throw at the same spot scatters less: × `steps` (first throw,
+     * second, … the last one holds), and once a throw has struck its target × `hit`. The spot
+     * holds while the shooter stays put and its next target stands within `spot` of the last
+     * (`wallSpot` from one wall piece to another); a volley (Grapeshot) never narrows.
+     * On a moving target it first misjudges the way: the throw lands `movingMiss` units off, short
+     * or long (first throw at that pack, second, … the last one holds; at full range, less when
+     * nearer). Another pack starts over.
+     */
+    zeroIn?: { steps: number[]; hit: number; spot: number; wallSpot: number; movingMiss: number[] };
+    /**
+     * × this unit's damage against walls, gates, towers and other military buildings — a siege
+     * weapon. A bonus (above 1) never counts against {@link noSiegeBonus} buildings (Stronghold,
+     * Church, Garrison, Tent). Omit = 1.
      */
     buildingDamageMult?: number;
     /**
@@ -1112,8 +1138,8 @@ export interface UnitType {
     projectileLaunchAngleDeg?: number;
     /**
      * Ballistic only: stretch the solved parabola in time (same path, longer
-     * hang). 1 = normal; 2 = twice as slow. When set ≠ 1, aim is the target's
-     * position at fire time (no lead) so movers walk out from under the lob.
+     * hang). 1 = normal; 2 = twice as slow. The shot leads its target by this
+     * longer flight, in a straight line: who turns or stops still gets away.
      */
     projectileBallisticTimeScale?: number;
     /** homing shots re-aim mid-flight and hit ONLY their victim — a guaranteed hit (shields still block) */
@@ -1141,17 +1167,6 @@ export interface UnitType {
      * a drain of the target's current HP ({@link TechDef.lightning}).
      */
     lightning?: { targets: number };
-    /**
-     * Continuous damage beam that ramps exponentially while locked on one
-     * target (Melting Point / Arcane Prism Cannon). Reach uses the unit's
-     * normal {@link range}. Starting DPS is the unit's resolved {@link damage}
-     * (talents included). At lock time t:
-     * `min(maxDps, damage × 2^(t / doubleEvery))`, then the normal hit-damage
-     * stack (level, tower debuff, vs-layer). Lock resets when the beam breaks
-     * (death, out of range, ward block). Optional `muzzleLocal` is rest-local
-     * (before meshScale) when the GLB has no AttackNode — typically the barrel
-     * mouth on a static siege mesh.
-     */
     /**
      * Seconds a unit stays rooted after each shot: no walking, and the crowd can't shove it (others
      * give way instead) — it may still turn to aim. Firing again before it runs out renews it, so a
@@ -1199,6 +1214,17 @@ export interface UnitType {
          */
         hull?: { halfLength: number; halfWidth: number };
     };
+    /**
+     * Continuous damage beam that ramps exponentially while locked on one
+     * target (Melting Point / Arcane Prism Cannon). Reach uses the unit's
+     * normal {@link range}. Starting DPS is the unit's resolved {@link damage}
+     * (talents included). At lock time t:
+     * `min(maxDps, damage × 2^(t / doubleEvery))`, then the normal hit-damage
+     * stack (level, tower debuff, vs-layer). Lock resets when the beam breaks
+     * (death, out of range, ward block). Optional `muzzleLocal` is rest-local
+     * (before meshScale) when the GLB has no AttackNode — typically the barrel
+     * mouth on a static siege mesh.
+     */
     rampBeam?: {
         doubleEvery: number;
         maxDps?: number;
@@ -1454,8 +1480,6 @@ export interface UnitType {
      * cues; `externalIds` + `prompt` are for Voice Design / TTS tools.
      */
     voice?: EntityVoice;
-    /** immune to poison-cloud spells (default: affected) */
-    poisonImmune?: boolean;
     /** combat stats, per individual mech */
     hp: number;
     damage: number;
@@ -1927,7 +1951,7 @@ export function strongholdArcherSlotWorld(
     const ring = keep.type.garrison?.ring;
     // a bought tower wears another type's model (modelId): its pads are that model's
     const model = keep.type.modelId ?? keep.type.id;
-    const pad = getUnitSlotLocal(model, ring ? ring.pad : slot);
+    const pad = simSlot(model, ring ? ring.pad : slot);
     if (!pad) return null;
     let local = pad;
     // a big post (postAs) nudged on its pad where the model wants it (garrison.bigPostNudge)
@@ -1937,7 +1961,7 @@ export function strongholdArcherSlotWorld(
         const posts = keep.type.garrison!.slots;
         const i = posts.indexOf(slot);
         const a = ((ring.startDeg ?? 45) * Math.PI) / 180 + ((i < 0 ? 0 : i) * 2 * Math.PI) / Math.max(1, posts.length);
-        const r = ring.radius * getUnitVisualHeight(model);
+        const r = ring.radius * simModelHeight(model);
         local = { x: pad.x + r * detCos(a), y: pad.y, z: pad.z + r * detSin(a) };
     }
     const footY = worldHeightAt(keep.world.x, keep.world.z) + GROUND_UNIT_Y;
@@ -1986,11 +2010,11 @@ export function nextWallTurn(rotated: boolean, flipped: boolean): { rotated: boo
     return { rotated: step % 2 === 1, flipped: step >= 2 };
 }
 
-/** see the wall type's `posts.cover` */
 /**
  * What battlements do for a unit posted behind them: blasts reach him at `splash` × their damage;
  * a straight hit (arrow, bolt, beam) from the front — or from outside a building — at `shot` ×,
  * unless it comes in steeper than `steep` degrees from above, or from a flyer: over the crown.
+ * See the wall type's `posts.cover`.
  */
 export interface WallCover {
     splash: number;
@@ -2128,6 +2152,14 @@ export function formationSlots(
     return slots;
 }
 
+/** the slot (formationSlots' key) of a pack's leader: the middle of its middle row — of two rows, the front one */
+export function leaderKeyOf(type: UnitType): number {
+    const rows = type.formationRows;
+    if (!rows?.length) return -1;
+    const row = Math.floor((rows.length - 1) / 2);
+    return Math.floor((rows[row]! - 1) / 2) * 131 + row * 7919;
+}
+
 /**
  * The one man of a pack type that stands on a post (a wall's walkway, a keep's battlement, a basket):
  * the same type — same id, stats and upgrades — with a formation of one. Its HP withdraw stays a
@@ -2142,6 +2174,87 @@ export function postSoloType(type: UnitType): UnitType {
         postSolos.set(type, solo);
     }
     return solo;
+}
+
+/** the packs of a type grown by the Church's pack size, by how many times (cached: one object per type and size) */
+const sizedPacks = new WeakMap<UnitType, Map<number, UnitType>>();
+/** how many times its type's own pack a sized type holds */
+const packSizes = new WeakMap<UnitType, number>();
+
+/**
+ * The ground and rows of a pack grown to `size` times its own: the type's `grownPacks`, else one that stands in a single row
+ * (a lone archer or hammerer too) gets longer: all side by side. A block grows both ways and
+ * stays broad, its units closer together than in the plain pack; a pack of uneven rows (`formationRows`)
+ * spreads its number over them, the odd ones in every other row from the front.
+ */
+function grownFormation(type: UnitType, size: number): Pick<UnitType, 'footprint' | 'formation' | 'formationRows'> {
+    const own = type.grownPacks?.[size - 2];
+    if (own) return { ...own, formation: { cols: Math.max(...own.formationRows), rows: own.formationRows.length } };
+    const { cols, rows } = type.footprint;
+    const ranks = type.formationRows?.length || type.formation.rows;
+    if (ranks === 1) {
+        // a lone small one (archer, hammerer) has more ground than it needs, so it isn't set on
+        // a single tile: each one more takes only one tile more
+        const roomy = type.formation.cols === 1 && cols * CELL >= 6 * type.collisionRadius;
+        return { footprint: { cols: roomy ? cols + size - 1 : cols * size, rows }, formation: { cols: type.formation.cols * size, rows: 1 } };
+    }
+    const count = formationHeadcount(type) * size;
+    // closer together than the plain pack, which has room to spare: a tile wider each time, one
+    // deeper from the third on — unless they would stand on each other's feet
+    let footprint = { cols: cols + size - 1, rows: size > 2 ? rows + 1 : rows };
+    if ((footprint.cols * footprint.rows * CELL * CELL) / count < (2.6 * type.collisionRadius) ** 2) {
+        const k = Math.sqrt(size);
+        footprint = { cols: Math.round(cols * k), rows: Math.ceil(rows * k - 1e-9) };
+    }
+    // as many rows as leave each unit the most room, beside it and behind it
+    let deep = 1;
+    let bestRoom = 0;
+    for (let n = 1; n <= count; n++) {
+        // (a plain rectangle stays one: rows of the same length)
+        if (!type.formationRows && count % n !== 0) continue;
+        const room = Math.min(footprint.cols / Math.ceil(count / n), footprint.rows / n);
+        if (room > bestRoom) {
+            bestRoom = room;
+            deep = n;
+        }
+    }
+    const lines = Array.from({ length: deep }, () => Math.floor(count / deep));
+    const order = [...lines.keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+    for (let i = 0; i < count % deep; i++) lines[order[i]!]!++;
+    return { footprint, formation: { cols: Math.max(...lines), rows: deep }, formationRows: lines };
+}
+
+/**
+ * A type's pack grown to `size` times its own: the same type — same id, stats and upgrades — with
+ * that many times the units on as much more ground (grownFormation), at that many times the price.
+ */
+export function packSizeType(type: UnitType, size: number): UnitType {
+    if (size <= 1) return type;
+    let sizes = sizedPacks.get(type);
+    if (!sizes) sizedPacks.set(type, (sizes = new Map()));
+    let grown = sizes.get(size);
+    if (!grown) {
+        grown = {
+            ...type,
+            cost: type.cost * size,
+            ...(type.levelBasis === undefined ? {} : { levelBasis: type.levelBasis * size }),
+            ...grownFormation(type, size),
+        };
+        sizes.set(size, grown);
+        packSizes.set(grown, size);
+    }
+    return grown;
+}
+
+/** how many times its type's own pack this one holds (1 = a plain pack) */
+export function packSizeOf(type: UnitType): number {
+    return packSizes.get(type) ?? 1;
+}
+
+/** the size a seat with this pack size (1–4) buys the type in: only as far as the grown pack stays within `maxCost` */
+export function boughtPackSize(type: UnitType, packSize: number, maxCost: number): number {
+    if (type.extra || type.structure || type.cost <= 0) return 1;
+    return Math.max(1, Math.min(packSize, Math.floor(maxCost / type.cost)));
 }
 
 /**
@@ -2198,16 +2311,16 @@ export class Unit {
      */
     revealed = true;
     /**
+     * Spawned straight into the world with no grid cell — {@link Unit.cell} is
+     * a {0,0} placeholder and must never be used to position anything.
+     */
+    gridless = false;
+    /**
      * Absolute world Y this pack is pinned to, instead of standing on the
      * terrain under it — a Stronghold archer up on his keep's battlement. Set
      * once when the pack is created and never animated: he does not bob, climb
      * or walk, so every consumer can treat it as a constant.
      */
-    /**
-     * Spawned straight into the world with no grid cell — {@link Unit.cell} is
-     * a {0,0} placeholder and must never be used to position anything.
-     */
-    gridless = false;
     pinnedY: number | null = null;
     /**
      * Outward direction this pack may shoot along, as `detAtan2(dx, dz)` of the
@@ -2267,7 +2380,7 @@ export class Unit {
     productionTechId: string | null = null;
     /** lifetime EFFECTIVE damage dealt (capped at each victim's remaining hp) */
     damageDealt = 0;
-    /** lifetime individual mechs killed (a wiped 24-dwarf pack counts 24) */
+    /** lifetime individual mechs killed (a wiped 20-dwarf pack counts 20) */
     kills = 0;
     /** lifetime HP lost (shields and overkill don't count) */
     damageTaken = 0;
@@ -2349,6 +2462,8 @@ export class Unit {
      */
     techFlying: number | null = null;
     inDeployment = true;
+    /** units without a model to look at: battles worked out in a worker (battleRun) */
+    static bare = false;
     /** Pack origin xz — tracks movement for crow-rider wing flap during deployment. */
     private wingLastOx = 0;
     private wingLastOz = 0;
@@ -2413,14 +2528,14 @@ export class Unit {
                                 type.shield.height / type.shield.radius,
                             );
                         }
-                    } else {
+                    } else if (!Unit.bare) {
                         buildProcedural(type, new PartFactory(mesh, team));
                     }
                 }
                 // (each member its own size, if the type wants it: fixed by its slot, so the same on every client)
                 if (type.sizeVariance) mesh.userData.sizeJitter = 1 + (hash01(slot.key + 7919) * 2 - 1) * type.sizeVariance;
-                // the leader: the middle of the front row (formationSlots keys it i·131, row 0)
-                if (type.leaderScale && type.formationRows?.length && slot.key === Math.floor((type.formationRows[0]! - 1) / 2) * 131) {
+                // the leader: the middle of the pack (leaderKeyOf)
+                if (type.leaderScale && slot.key === leaderKeyOf(type)) {
                     mesh.userData.sizeJitter = type.leaderScale;
                 }
                 mesh.scale.setScalar(type.meshScale * (mesh.userData.sizeJitter ?? 1));
@@ -2775,7 +2890,6 @@ export class Unit {
         this.stoneGateShown = stone;
     }
 
-    /** Mesh tint by level (packs only); base buildings scale up instead. */
     /**
      * A small pennant in its seat's colour on each member's back, so an
      * ally's otherwise identical Stronghold archers can be told apart. Pure
@@ -2802,6 +2916,7 @@ export class Unit {
         }
     }
 
+    /** Mesh tint by level (packs only); base buildings scale up instead. */
     applyLevelLook(level = this.level): void {
         if (this.type.wall?.stoneGate) this.showGate(level >= this.type.wall.stoneGate.level);
         for (const m of this.members) {

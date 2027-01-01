@@ -11,6 +11,14 @@
     "name": "Peningkatan Serangan",
     "description": "Peningkatan kerusakan permanen untuk seluruh pasukan. Tingkat pertama +{{attackPct}}%; beli tingkatan secara berurutan (biayanya {{costs}})."
   },
+  "unit_level": {
+    "name": "Unit level 2",
+    "description": "Selama sisa pertandingan, unit yang dibeli tiba di level {{level}} dan harganya {{pct}} lebih mahal."
+  },
+  "pack_size": {
+    "name": "Ukuran pack ×2",
+    "description": "Selama sisa pertandingan, pack yang dibeli berisi hingga {{n}}× unit dengan harga {{n}}×. Tidak ada pack yang melewati harga {{max}}."
+  },
   "hp_boost": {
     "name": "Peningkatan HP",
     "description": "Peningkatan HP permanen untuk seluruh pasukan. Tingkat pertama +{{hpPct}}%; beli tingkatan secara berurutan (biayanya {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Rute kumpul",
-    "description": "Tambahkan satu muatan rute reli ke strip mantra Anda. Sekali per pertandingan."
+    "description": "Tambahkan satu muatan rute reli ke strip mantra Anda."
   },
   "move_pack": {
     "name": "Pindahkan Pack",

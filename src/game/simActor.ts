@@ -3,12 +3,50 @@ import type { Crossing, RoutePoint, StoneState } from './sim';
 import type { Group } from 'three';
 import { FIRE_TINT_NORMAL, FIRE_TINT_NOSCAR } from './fire';
 import type { SeatId } from './seats';
+import { settleFields } from './settleFields';
 import type { RallyRoute } from './tactics';
-import { type BattleTeam, type DeathWear, type Unit, type UnitType, type WallCover } from './units';
+import { type BattleTeam, type DeathWear, type TechDef, type Unit, type UnitType, type WallCover } from './units';
+import type { ResolvedStats } from './tech';
 import type { TypeRegistry } from './content/typeRegistry';
+
+/** a shooter's found range ({@link UnitType.zeroIn}): the spot, where it stood, throws at it so far */
+export interface ZeroedIn {
+    x: number;
+    z: number;
+    fromX: number;
+    fromZ: number;
+    wall: boolean;
+    throws: number;
+    hit: boolean;
+}
+
+/** the talents that apply to an actor, and what is asked of them all the time — for this hex state, type and seat */
+export interface ActorTechs {
+    hexed: boolean;
+    type: UnitType;
+    seat: SeatId;
+    list: readonly TechDef[];
+    /** product of the talents' range factors against flyers / the ground */
+    airRange: number;
+    groundRange: number;
+    /** some talent mends (regen, healPulse) */
+    mends: boolean;
+    /** levelScaleMultFromTechs for the range at `level` */
+    level: number;
+    levelRange: number;
+    /** the layers it attacks, asked for `nativeSeat`; null = not yet */
+    natives: { ground: boolean; air: boolean } | null;
+    nativeSeat: number;
+}
 
 export interface Actor {
     unit: Unit;
+    /** the talents that apply to it now, kept (BattleSim.techProfiles) */
+    techs?: ActorTechs;
+    /** its pack's resolved stats, kept (BattleSim.statsOf) */
+    stats?: ResolvedStats;
+    /** the deepest water step it walks, kept (BattleSim.wadeStepOf) */
+    wades?: number;
     mesh: Group;
     x: number;
     z: number;
@@ -122,8 +160,8 @@ export interface Actor {
     /**
      * Riding a carrier (UnitType.mount, the oliphant's basket): its seat there — carried along
      * each step ({@link BattleSim.carryRiders}). Set at battle start from its host.
+     * `hostFacing`: the host's facing when last carried — its turn since is the rider's too.
      */
-    /** `hostFacing`: the host's facing when last carried — its turn since is the rider's too */
     ride?: { host: Actor; slot: number; hostFacing: number };
     /** last sim-step displacement — used to lead ballistic shots */
     mvX: number;
@@ -147,6 +185,12 @@ export interface Actor {
     prevTurretYaw: number;
     /** a vehicle's crush: the last time it hit each big enemy (by actor index) */
     crushHitAt?: Map<number, number>;
+    /** how far it has found its range on a standing target ({@link UnitType.zeroIn}); none yet = undefined */
+    zeroed?: ZeroedIn;
+    /** the pack it last threw at and how often in a row ({@link UnitType.zeroIn}, moving targets) */
+    ranged?: { unit: Unit; throws: number };
+    /** volleys let go so far (seeds the miss of {@link UnitType.zeroIn}) */
+    volleys?: number;
     /** a trampler's lost speed (UnitType.trample): 0 = full, won back over time */
     trampleSlow?: number;
     /** a wall crawler off the ground (UnitType.wallCrawler, the sim's stepCrawl): its feet's height, unset on the ground */
@@ -587,6 +631,11 @@ class ActorRecord {
         this.fellFrom = undefined;
         this.shutUntilStep = undefined;
         this.targetBy = undefined;
+        this.techs = undefined;
+        this.stats = undefined;
+        this.wades = undefined;
+        this.dome = undefined;
+        this.burst = undefined;
         this.recoil = undefined;
         this.impulseX = undefined;
         this.impulseZ = undefined;
@@ -601,8 +650,76 @@ class ActorRecord {
         this.stompTx = undefined;
         this.stompTy = undefined;
         this.stompTz = undefined;
+        this.healNextAt = undefined;
+        this.healCastAt = undefined;
+        this.healCastShown = undefined;
+        this.zeroed = undefined;
+        this.ranged = undefined;
+        this.volleys = undefined;
+        this.trampleSlow = undefined;
+        this.crawlY = undefined;
+        this.crawlDir = undefined;
+        this.crawlWantX = undefined;
+        this.crawlWantZ = undefined;
+        this.crawlShownY = undefined;
+        this.digTaken = undefined;
+        this.escortHost = undefined;
+        this.escortU = undefined;
+        this.escortV = undefined;
+        this.escortWall = undefined;
+        this.escortIdleSince = undefined;
+        this.burrowed = undefined;
+        this.digUpAt = undefined;
+        this.digFightAt = undefined;
+        this.digShown = undefined;
+        this.digDirtAt = undefined;
+        this.digClock = undefined;
+        this.breathPitch = undefined;
+        this.breathPitchAt = undefined;
+        this.chargeMomentum = undefined;
+        this.shotAim = undefined;
+        this.shownPitch = undefined;
+        this.shownPitchAt = undefined;
+        this.goreBusyUntil = undefined;
+        this.runPhase = undefined;
+        this.runTarget = undefined;
+        this.runOutUntil = undefined;
+        this.runAway = undefined;
+        this.turnVel = undefined;
+        this.runSince = undefined;
+        this.climbVel = undefined;
+        this.speedNow = undefined;
+        this.bankShown = undefined;
+        this.iceFallAlt = undefined;
+        this.iceFallVel = undefined;
+        this.drownFrom = undefined;
+        this.dazedUntil = undefined;
+        this.shownGroundY = undefined;
+        this.fallSpeed = undefined;
+        this.fallClock = undefined;
+        this.body = undefined;
     }
 }
+
+/** fields that only ever hold whole numbers */
+const WHOLE_FIELDS: ReadonlySet<string> = new Set(['index', 'allegianceSeat', 'flyPassPhase', 'flameStamps', 'flameScorches', 'meleePendingFocus']);
+
+// one record that has held every kind of value, made before any battle (settleFields)
+settleFields(
+    new ActorRecord({
+        unit: { type: { collisionRadius: 0.5 }, seat: 0 } as unknown as Unit,
+        mesh: {} as Group,
+        x: 0.5,
+        z: 0.5,
+        maxHp: 0.5,
+        shieldMax: 0.5,
+        cooldown: 0.5,
+        index: 0,
+        altitude: 0.5,
+        facing: 0.5,
+    }),
+    WHOLE_FIELDS,
+);
 
 /**
  * A fresh battle actor: where it stands, its health, first cooldown, index,
@@ -717,6 +834,8 @@ export interface Projectile {
     target?: Actor;
     /** a shot at a wall: stone it meets within {@link WALL_AIM_PAD} of this wall's strikes this wall */
     aimWall?: Actor;
+    /** thrown by a shooter finding its range: striking `target` with its blast settles it */
+    zeroing?: { at: ZeroedIn; target: Actor };
     ttl: number;
     /** a physical stone (bounces, rolls, keeps striking) — see {@link StoneState} */
     stone?: StoneState;

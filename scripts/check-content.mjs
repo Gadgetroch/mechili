@@ -84,11 +84,32 @@ try {
             `wings flap on ${Object.keys(models.MODEL_SPECS).filter(models.usesWingFlapModel).sort().join(', ')}`,
     );
 
+    // ---- the models' measures the sim fights with are those of the models
+    {
+        const { measureModels, staleModels } = await import('./measure-models.mjs');
+        const measured = await measureModels(server);
+        const stale = staleModels(measured);
+        if (stale.length) {
+            failed = true;
+            console.error(`FAIL assets/data/modelGeometry.json is stale (${stale.join(', ')}) — run: npm run models:measure`);
+        } else console.log(`ok   model geometry matches the models (${Object.keys(measured).length})`);
+    }
+
     // ---- talents: behaviour comes from attributes, lookups go through the registry
     {
         const tech = await server.ssrLoadModule('/src/game/tech.ts');
         const sim = await server.ssrLoadModule('/src/game/sim.ts');
         const T = units.BASE_TYPES;
+        // packs grown by the Church's pack size hold exactly that many times the units
+        for (const t of T.all()) {
+            (t.grownPacks ?? []).forEach((g, k) => {
+                const want = units.formationHeadcount(t) * (k + 2);
+                const have = g.formationRows.reduce((a, b) => a + b, 0);
+                if (have === want) return;
+                failed = true;
+                console.log(`FAIL ${t.id}: grownPacks ×${k + 2} holds ${have} units, not ${want}`);
+            });
+        }
         const owns = (...ids) => (seat, typeId, techId) => ids.includes(techId);
         const wizard = T.require('wizard');
         const crow = T.require('crowRider');

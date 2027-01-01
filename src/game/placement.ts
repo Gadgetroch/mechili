@@ -657,6 +657,9 @@ export class PlacementController {
     private readonly minRangeMesh: Mesh;
     /** a selected group's range rings, one (and a dead-zone one) per shooter in it — grown as needed */
     private readonly groupRangeMeshes: Mesh[] = [];
+    /** a rally route's start circle and the bodies it takes along, to blink like an escort (null: none) — asked every frame */
+    rallyMarks: (() => { x: number; z: number; radius: number; bodies: Group[] } | null) | null = null;
+    private rallyRing: Mesh | null = null;
     /** the selected engine's escort circle, and one ring under each pack that follows it */
     private readonly escortMeshes: Mesh[] = [];
     /** the bodies of the packs that follow the selected engine, pulsing (the debuff tint) — this frame's and the last */
@@ -4424,6 +4427,7 @@ export class PlacementController {
         [this.escortPulseWas, this.escortPulse] = [this.escortPulse, this.escortPulseWas];
         this.escortPulse.clear();
         this.endEscortPulse(timeSeconds);
+        this.showRallyMarks(timeSeconds);
         this.itemDropHovering = false;
         this.itemDropOnForge = false;
 
@@ -4675,21 +4679,38 @@ export class PlacementController {
             }
             const p = posOf(host);
             placeRangeRing(ring, p.x, p.z, escortRadius(host));
-            // it blinks with its packs: deep to pale, in step with their glow
-            const pulse = 0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE);
-            const mat = ring.material as MeshBasicMaterial;
-            mat.color.setHex(ESCORT_COLOR).lerp(_escortBright, pulse);
-            mat.opacity = 0.5 + 0.45 * pulse;
+            this.blinkEscortRing(ring, timeSeconds);
             this.escortPulseUnit(host, timeSeconds);
         }
         for (const [u, h] of followers) if (shown.has(h)) this.escortPulseUnit(u, timeSeconds);
     }
 
+    /** the circle blinks with its packs: deep to pale, in step with their glow */
+    private blinkEscortRing(ring: Mesh, timeSeconds: number): void {
+        const pulse = 0.5 + 0.5 * Math.sin(timeSeconds * ESCORT_PULSE_RATE);
+        const mat = ring.material as MeshBasicMaterial;
+        mat.color.setHex(ESCORT_COLOR).lerp(_escortBright, pulse);
+        mat.opacity = 0.5 + 0.45 * pulse;
+    }
+
     private escortPulseUnit(u: Unit, timeSeconds: number): void {
-        for (const m of u.members) {
-            this.escortPulse.add(m.mesh);
-            syncBattleTint(m.mesh, 'escort', timeSeconds);
-        }
+        for (const m of u.members) this.escortPulseBody(m.mesh, timeSeconds);
+    }
+
+    private escortPulseBody(mesh: Group, timeSeconds: number): void {
+        this.escortPulse.add(mesh);
+        syncBattleTint(mesh, 'escort', timeSeconds);
+    }
+
+    /** Deployment, a rally route being laid or pointed at in the spell strip: whom it takes along blinks, as an escort does */
+    private showRallyMarks(timeSeconds: number): void {
+        if (this.rallyRing) this.rallyRing.visible = false;
+        const marks = this.enabled ? this.rallyMarks?.() : null;
+        if (!marks) return;
+        this.rallyRing ??= createRangeRing(this.scene);
+        placeRangeRing(this.rallyRing, marks.x, marks.z, marks.radius);
+        this.blinkEscortRing(this.rallyRing, timeSeconds);
+        for (const mesh of marks.bodies) this.escortPulseBody(mesh, timeSeconds);
     }
 
     /**

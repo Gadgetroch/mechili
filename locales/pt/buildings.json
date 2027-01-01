@@ -11,6 +11,14 @@
     "name": "Aumento de ataque",
     "description": "Aumento permanente de dano para todo o exército. Primeiro nível +{{attackPct}}%; compre os níveis em ordem (custa {{costs}})."
   },
+  "unit_level": {
+    "name": "Unidades de nível 2",
+    "description": "Durante o resto da partida, as unidades compradas chegam no nível {{level}} e custam mais {{pct}}."
+  },
+  "pack_size": {
+    "name": "Tamanho do pack ×2",
+    "description": "Durante o resto da partida, os packs comprados têm até {{n}}× as unidades por {{n}}× o preço. Nenhum pack ultrapassa o preço de {{max}}."
+  },
   "hp_boost": {
     "name": "Aumento de HP",
     "description": "Aumento permanente de HP para todo o exército. Primeiro nível +{{hpPct}}%; compre os níveis em ordem (custa {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Rota de reunião",
-    "description": "Adicione uma carga de rota de reunião à sua faixa de feitiços. Uma vez por partida."
+    "description": "Adicione uma carga de rota de reunião à sua faixa de feitiços."
   },
   "move_pack": {
     "name": "Mover Pack",

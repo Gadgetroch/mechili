@@ -165,6 +165,8 @@ Unused by every AI today. They make the army stronger, so they belong to the arm
 - **Army boosts** (`buyBoost`, Command Tower; the Siege attacker has none): permanent, army-wide; +10 % / +20 % attack and +15 % / +30 % HP, tiers at 100 and 300.
   - **Medium:** buys them at some point, when supply allows.
   - **Hard:** as soon as the boost is worth more than another pack, i.e. once its army is big enough. That comes early for an army that stays all match (Practice).
+- **Pack size** (`buyPackSize`, Church; Medium, Hard): before the army, once supply covers the price, the dearest pack in every slot and the levels ready to buy. A pack then comes grown where supply still covers a plain one in each slot after it. The Learner also tries it in its plans.
+- **Unit level** (`buyUnitLevel`, Church; Medium, Hard): after the pack size, by the same rule, with the packs priced at the new level (their premium included). The Learner also tries it in its plans.
 - **Recruit level 2:** the AI doesn't buy it; level 1 packs are enough.
 - **Stronghold archers** (`buyStrongholdArcher`): more archers on the keep's battlements (5 per seat, an archer's price each). A Defender's purchase (every difficulty, within its defence share), and the Siege defender's.
 - **Posted archers are buys** (keep, Vanguard and wall archers alike): each uses one of the round's buys, like a pack. Before its army (Easy, Medium) the AI posts archers only from buys beyond the two it keeps for packs (`PACK_BUYS`); after it (Hard) from whatever buys are left.
@@ -257,7 +259,7 @@ Not yet: Medium using the list; personality preferences (a Rusher's faster units
 - **Deterministic from the match seed.** The Rusher's side and Random's pick come from the match seed and the seat, not from a running random stream, so resume, reconnect and a new host get the same AI.
 - **Buildings by ability, not by name:**
   - **Research Centre:** +1 buy, recruit level 2, credit, range and speed boosts.
-  - **Command Tower:** army boosts, selling, rally route, vanguard spells.
+  - **Command Tower:** army boosts, unit level, vanguard spells (selling and rally route: the Stronghold).
   - **Stronghold:** forge, sending supply, battlement archers.
   - **Tent** (Siege attacker): the Research Centre's round abilities, forge spells and rally route.
 

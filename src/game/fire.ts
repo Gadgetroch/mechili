@@ -885,6 +885,7 @@ export class HazardField {
 
     /** oil cannot remain under active flame — burned away immediately */
     consumeOilUnderFire(now: number): void {
+        if (!this.anyFire(now)) return;
         for (let i = 0; i < this.oilExpires.length; i++) {
             if (this.fireUntil[i]! > now && this.oilExpires[i]! !== 0) {
                 this.oilExpires[i] = 0;
@@ -897,6 +898,7 @@ export class HazardField {
      * (e.g. pitch bolted next to an existing blaze).
      */
     igniteOilTouchingFire(now: number): number {
+        if (!this.anyFire(now)) return 0;
         const seeds: number[] = [];
         let until = now;
         let intensity = 0;

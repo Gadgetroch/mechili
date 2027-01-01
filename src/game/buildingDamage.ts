@@ -11,9 +11,10 @@
  * Merlons melt another way ({@link meltMerlons}): they sag to about half their height.
  * Hooked in by attachBuildingSnow for materials marked `breakable` (BREAKABLE_MODELS).
  * How much of it is shown is the player's `buildingDamage` setting: no holes, no shader cost.
- * (a leaf module: imports only three and the prefs)
+ * (a leaf module: imports only three, the prefs and another leaf)
  */
 import { MeshDepthMaterial, Vector3, Vector4, type Material, type MeshStandardMaterial } from 'three';
+import { FLAG_WALL_COLOR, FLAG_WALL_HEAD, flagWallUniforms } from './flagWall';
 import { onPrefsChange, prefs, type BuildingDamageQuality } from './prefs';
 
 /** the buildings that take holes and fall apart (model ids; walls and gates only fall apart, see buildingBreakup.ts) */
@@ -579,6 +580,7 @@ export function attachBuildingDamage(material: MeshStandardMaterial): void {
     material.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(material, shader, renderer);
         const slots = slotsOf(material);
+        Object.assign(shader.uniforms, flagWallUniforms);
         if (slots === 0) {
             // no holes: only the pieces' broken sides
             shader.vertexShader =
@@ -587,8 +589,9 @@ export function attachBuildingDamage(material: MeshStandardMaterial): void {
             shader.fragmentShader =
                 WOOD_FN +
                 WRECK_FRAGMENT_HEAD +
+                FLAG_WALL_HEAD +
                 shader.fragmentShader
-                    .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_BACK.replace('BD_COLD', '')}`)
+                    .replace('#include <color_fragment>', `#include <color_fragment>\n${FLAG_WALL_COLOR}${FRAGMENT_BACK.replace('BD_COLD', '')}`)
                     // (after the normal map; the walls' own shader has replaced that include)
                     .replace('#include <clearcoat_normal_fragment_begin>', `${WRECK_NORMAL}\n#include <clearcoat_normal_fragment_begin>`);
             return;
@@ -598,8 +601,9 @@ export function attachBuildingDamage(material: MeshStandardMaterial): void {
         shader.fragmentShader =
             fragmentHead(slots) +
             WRECK_FRAGMENT_HEAD +
+            FLAG_WALL_HEAD +
             shader.fragmentShader
-                .replace('#include <color_fragment>', `#include <color_fragment>\n${fragmentColor(slots)}`)
+                .replace('#include <color_fragment>', `#include <color_fragment>\n${FLAG_WALL_COLOR}${fragmentColor(slots)}`)
                 .replace(
                     '#include <roughnessmap_fragment>',
                     '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, mix(1.0, 0.45, bdMelt * (1.0 - bdHollowIn)), bdIn);\nroughnessFactor = mix(roughnessFactor, 0.6, bdRun);',
@@ -612,7 +616,7 @@ export function attachBuildingDamage(material: MeshStandardMaterial): void {
                 .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bdGlow;');
     };
     material.customProgramCacheKey = function () {
-        return (prevKey ? prevKey.call(this) : '') + `|building-damage-v10:${slotsOf(material)}`;
+        return (prevKey ? prevKey.call(this) : '') + `|building-damage-v11:${slotsOf(material)}`;
     };
     material.needsUpdate = true;
 }

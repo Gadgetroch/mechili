@@ -11,6 +11,14 @@
     "name": "Tăng sức tấn công",
     "description": "Tăng sát thương vĩnh viễn cho toàn bộ quân đội. Cấp độ đầu tiên +{{attackPct}}%; mua các cấp độ tiếp theo theo thứ tự (giá {{costs}})."
   },
+  "unit_level": {
+    "name": "Đơn vị cấp 2",
+    "description": "Trong phần còn lại của trận đấu, đơn vị bạn mua sẽ đến ở cấp {{level}} và đắt hơn {{pct}}."
+  },
+  "pack_size": {
+    "name": "Cỡ gói ×2",
+    "description": "Trong phần còn lại của trận đấu, gói bạn mua có tối đa {{n}}× số đơn vị với giá {{n}}×. Không gói nào vượt quá giá {{max}}."
+  },
   "hp_boost": {
     "name": "Tăng công suất HP",
     "description": "Tăng HP vĩnh viễn cho toàn quân. Cấp độ đầu tiên +{{hpPct}}%; mua các cấp độ tiếp theo theo thứ tự (giá {{costs}})."
@@ -37,7 +45,7 @@
   },
   "rally_route": {
     "name": "Đường tập hợp",
-    "description": "Thêm một lượt tấn công theo tuyến đường tập hợp vào bộ phép của bạn. Chỉ một lần mỗi trận đấu."
+    "description": "Thêm một lượt tấn công theo tuyến đường tập hợp vào bộ phép của bạn."
   },
   "move_pack": {
     "name": "Di chuyển Pack",

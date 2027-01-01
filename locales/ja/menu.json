@@ -141,6 +141,12 @@
   "play": "プレイ",
   "inviteFriend": "+ 友人を招待",
   "horde": "コムトゥール",
+  "komturMood": {
+    "low": "コムトゥールは均衡を保つ：優勢な者を狙う",
+    "medium": "樫の木が足りない。コムトゥールは数えている",
+    "high": "コムトゥールは激怒している。お前たちは二人とも窮地だ",
+    "ultra": "コムトゥールは全員の死を望む"
+  },
   "advancedSettingsClosed": "詳細設定 ▸",
   "advancedSettingsOpen": "詳細設定 ▾",
   "imReady": "準備完了",
@@ -151,7 +157,6 @@
   "cancel": "キャンセル",
   "ok": "OK",
   "roomMode": "モード",
-  "preset": "プリセット",
   "presets": {
     "standard": "スタンダード",
     "classic": "クラシック",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "中央に切れ目のある丘の壁、他は平ら",
   "money": "補給",
   "startMoney": "開始時の補給",
+  "packSize": "パックサイズ",
   "buysPerRound": "ラウンドごとの購入数",
   "walls": "城壁",
   "postedUnits": "配置ユニット",

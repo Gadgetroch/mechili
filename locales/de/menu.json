@@ -141,6 +141,12 @@
   "play": "Spielen",
   "inviteFriend": "+ Einen Freund einladen",
   "horde": "Der Komtur",
+  "komturMood": {
+    "low": "Der Komtur wahrt das Gleichgewicht: Er geht auf den los, der vorne liegt",
+    "medium": "Es fehlen Eichen, und der Komtur zählt mit",
+    "high": "Der Komtur tobt, ihr steckt beide in Schwierigkeiten",
+    "ultra": "Der Komtur will euch alle tot sehen"
+  },
   "advancedSettingsClosed": "Erweiterte Einstellungen ▸",
   "advancedSettingsOpen": "Erweiterte Einstellungen ▾",
   "imReady": "Ich bin bereit",
@@ -151,7 +157,6 @@
   "cancel": "Abbrechen",
   "ok": "OK",
   "roomMode": "Modus",
-  "preset": "Vorlage",
   "presets": {
     "standard": "Standard",
     "classic": "Klassisch",
@@ -310,6 +315,7 @@
   "terrainIslandsDesc": "zwei Inseln, dazwischen eine schmale Landbrücke, ringsum das Meer",
   "money": "Vorrat",
   "startMoney": "Startvorrat",
+  "packSize": "Packgröße",
   "buysPerRound": "Käufe pro Runde",
   "walls": "Mauern",
   "postedUnits": "Posten-Einheiten",

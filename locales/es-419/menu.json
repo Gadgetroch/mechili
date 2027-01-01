@@ -141,6 +141,12 @@
   "play": "Jugar",
   "inviteFriend": "+ Invita a un amigo",
   "horde": "El Komtur",
+  "komturMood": {
+    "low": "El Komtur mantiene el equilibrio: va tras quien lleva la ventaja",
+    "medium": "Faltan robles, y el Komtur los está contando",
+    "high": "El Komtur está furioso, los dos están en problemas",
+    "ultra": "El Komtur los quiere muertos a todos"
+  },
   "advancedSettingsClosed": "Configuración avanzada ▸",
   "advancedSettingsOpen": "Configuración avanzada ▾",
   "imReady": "Estoy listo",
@@ -151,7 +157,6 @@
   "cancel": "Cancelar",
   "ok": "DE ACUERDO",
   "roomMode": "Modo",
-  "preset": "Ajuste",
   "presets": {
     "standard": "Estándar",
     "classic": "Clásico",
@@ -301,6 +306,7 @@
   "terrainWallDesc": "una muralla de colinas con huecos en el centro, el resto plano",
   "money": "Suministros",
   "startMoney": "Suministros iniciales",
+  "packSize": "Tamaño de pack",
   "buysPerRound": "Compras por ronda",
   "walls": "Murallas",
   "postedUnits": "Unidades apostadas",

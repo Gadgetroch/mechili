@@ -22,8 +22,9 @@ import type { ResolvedStats } from './tech';
 import type { Loadout } from './techCatalog';
 import type { LevelingSettings, TowerSettings } from './settings';
 import type { SeatId } from './seats';
+import type { SimConfig } from './simConfig';
 import type { WaterMap } from './water';
-import type { Team, Unit } from './units';
+import { packSizeOf, type Team, type Unit } from './units';
 import { mulberry32 } from './map';
 import { describePlan, mutatePlan, placedName, placementsOf, planKey, positionSpots, withPlacement, withSwap, type EnemyPack, type MutationContext, type MutationSize, type Placed, type Plan, type PlacementRef } from './aiPlan';
 import { CELL } from './map';
@@ -47,6 +48,8 @@ export const THINK_REFINES_PER_ROUND = 12;
 /** one unit of a plan's board, as the worker rebuilds it */
 export interface ThinkUnit {
     typeId: string;
+    /** its pack holds this many times the type's units (packSizeType) */
+    packSize: number;
     cell: { col: number; row: number };
     team: Team | 'horde';
     world: [number, number, number];
@@ -105,11 +108,18 @@ export interface ThinkJob {
     boardHalfW: number;
     boardHalfZ: number;
     strongholdLifeline: boolean;
+    /** units posted on walls and buildings count in the HP damage (setting Posted units) */
+    postedScore: boolean;
     /** the board's water, painted and the moats (sim config.water) */
     water?: WaterMap;
     waterFrozen: boolean;
+    /** spells, rally routes, oil: what was cast and lies there (left out of the AI's boards) */
+    cast?: CastOnBoard;
     terrain: { cols: number; rows: number; halfW: number; halfH: number; heights: Float32Array; iceTop: number | null } | null;
 }
+
+/** what decides a battle besides the packs: the sim's config of the same names, and the oil field's own fields */
+export type CastOnBoard = Pick<SimConfig, 'rallyRoutes' | 'oilExpiresRound' | 'spellStrikes' | 'spellZones' | 'spellIgnites' | 'spellRises' | 'hazardPours'> & { oil?: object };
 
 /** a board as the job carries it — the rest of a job is the test's own */
 export type Board = Omit<ThinkJob, 'id' | 'aiTeam' | 'variants'>;
@@ -155,6 +165,7 @@ export function thinkUnitOf(u: Unit, stats: ResolvedStats, flank: boolean): Thin
     for (const m of u.members) homes.push(m.home.x, m.home.y, m.home.z);
     return {
         typeId: u.type.id,
+        packSize: packSizeOf(u.type),
         cell: { col: u.cell.col, row: u.cell.row },
         team: u.team,
         world: [u.world.x, u.world.y, u.world.z],
@@ -569,7 +580,7 @@ export class AiThinkSession {
                 typeId: u.typeId,
                 col: (u.world[0] + board.boardHalfW) / CELL,
                 row: (board.boardHalfZ - u.world[2]) / CELL,
-                value: (board.costs[u.typeId] ?? 0) * Math.max(1, Number(u.fields.level) || 1),
+                value: (board.costs[u.typeId] ?? 0) * u.packSize * Math.max(1, Number(u.fields.level) || 1),
             }));
     }
 
