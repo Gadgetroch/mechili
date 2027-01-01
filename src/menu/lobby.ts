@@ -338,7 +338,8 @@ function markChangedLobbySettings(cfg: CustomGameConfig): void {
 /** each room setting's box and whether it is off the room's default (the gold ones) */
 function changedLobbySettings(cfg: CustomGameConfig): [HTMLSelectElement, boolean][] {
     const preset = roomPresetOf(cfg).values;
-    const d = { ...(activeLobbyHost?.save ? defaultPracticeSettings() : defaultLobbySettings()), ...preset };
+    // (a guest's room has a `save` too — it is a Custom Game all the same)
+    const d = { ...(activeLobbyHost?.save && !activeLobbyHost.guest ? defaultPracticeSettings() : defaultLobbySettings()), ...preset };
     return [
         [cgPlayersEl, cfg.mode === '2v2'],
         [cgSiegeEl, !!cfg.siege !== preset.siege],
