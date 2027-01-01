@@ -103,7 +103,7 @@ export function plainStats(type: Unit['type']): ResolvedStats {
 function rebuild(t: ThinkUnit, types: TypeRegistry): Unit | null {
     const base = types.byId(t.typeId);
     if (!base) return null;
-    const type = packSizeType(base, t.packSize);
+    const type = packSizeType(base, t.packSize ?? 1); // (a board saved before there were sizes)
     const u = new Unit(type, { ...t.cell }, t.team, new Vector3(...t.world), t.rotated);
     // (its own copies: the next battle starts from the same board)
     for (const [k, v] of Object.entries(t.fields)) (u as unknown as Record<string, unknown>)[k] = v && typeof v === 'object' ? structuredClone(v) : v;

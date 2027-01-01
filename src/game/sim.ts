@@ -1573,7 +1573,8 @@ export class BattleSim {
                 if (carrier) a.ride = { host: carrier, slot: a.unit.strongholdArcherSlot, hostFacing: carrier.facing };
             }
         }
-        this.carryRiders();
+        // (the list of riders is made further down: enlist)
+        this.carryRiders(this.actors);
 
         // flank tax: packs standing on the flanks spawn slowly this battle —
         // paid exactly once ever (attempting counts, even if the pack dies
@@ -6738,8 +6739,8 @@ export class BattleSim {
      * Riders (Actor.ride) onto their seats on their carriers as those stand now: position and
      * height (they keep their own facing, to aim). Deterministic: sim state, det trig.
      */
-    private carryRiders(): void {
-        for (const a of this.riders) {
+    private carryRiders(among: readonly Actor[] = this.riders): void {
+        for (const a of among) {
             const ride = a.ride;
             if (!a.alive || !ride) continue;
             const h = ride.host;

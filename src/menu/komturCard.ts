@@ -41,7 +41,9 @@ export class KomturCard {
         this.stops.forEach((b, i) => {
             b.addEventListener('click', () => this.pick(i));
             b.addEventListener('keydown', (e) => {
-                const step = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+                const ahead = this.el.matches(':dir(rtl)') ? 'ArrowLeft' : 'ArrowRight';
+                const back = ahead === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
+                const step = e.key === ahead || e.key === 'ArrowUp' ? 1 : e.key === back || e.key === 'ArrowDown' ? -1 : 0;
                 const to = this.stops[i + step];
                 if (!step || !to) return;
                 e.preventDefault();
