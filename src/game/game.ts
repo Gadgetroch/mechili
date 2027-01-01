@@ -6233,6 +6233,7 @@ export class Game {
         armyBoosts: () => { settings: BoostSettings; attack: number; hp: number };
         roundRecruitLevel: () => number;
         packSizes: () => { size: number; settings: PackSizeSettings };
+        lastingUnitLevel: () => number;
         upgradeCostOf: (building: Unit) => number | null;
         difficulty: AiDifficulty;
         style: AiStyle;
@@ -6292,6 +6293,7 @@ export class Game {
             armyBoosts: () => ({ settings: this.settings.boosts, attack: this.boostState.attack[seat] ?? 0, hp: this.boostState.hp[seat] ?? 0 }),
             roundRecruitLevel: () => this.recruitLevel[seat] ?? 1,
             packSizes: () => ({ size: this.packSize[seat] ?? 1, settings: this.settings.packSize }),
+            lastingUnitLevel: () => this.lastingUnitLevel(seat),
             upgradeCostOf: (building: Unit) => {
                 const up = buildingUpgradeFor(building, seat, this.settings.towers);
                 return up && !up.maxed ? up.cost : null;
