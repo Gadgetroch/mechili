@@ -65,7 +65,7 @@ import { AiThinkMatch } from './aiThinkMatch';
 import { DEFAULT_AI_DIFFICULTY, DEFAULT_AI_PERSONALITY, resolvePersonality, type AiDifficulty, type AiStyle } from './aiProfile';
 import { recordBattle, type BattleRecord } from './aiThreat';
 import { applyFlags, changedFlags, orNone, packCells, snapshotFlags, type BattleCarry } from './battleCarry';
-import type { BoostSettings } from './settings';
+import type { BoostSettings, PackSizeSettings } from './settings';
 import { TutorialAi } from './tutorialAi';
 import {
     isTutorial,
@@ -6227,6 +6227,7 @@ export class Game {
         moatsOffered: () => boolean;
         armyBoosts: () => { settings: BoostSettings; attack: number; hp: number };
         roundRecruitLevel: () => number;
+        packSizes: () => { size: number; settings: PackSizeSettings };
         upgradeCostOf: (building: Unit) => number | null;
         difficulty: AiDifficulty;
         style: AiStyle;
@@ -6285,6 +6286,7 @@ export class Game {
             moatsOffered: () => this.secretUnits[this.humanSeat]!,
             armyBoosts: () => ({ settings: this.settings.boosts, attack: this.boostState.attack[seat] ?? 0, hp: this.boostState.hp[seat] ?? 0 }),
             roundRecruitLevel: () => this.recruitLevel[seat] ?? 1,
+            packSizes: () => ({ size: this.packSize[seat] ?? 1, settings: this.settings.packSize }),
             upgradeCostOf: (building: Unit) => {
                 const up = buildingUpgradeFor(building, seat, this.settings.towers);
                 return up && !up.maxed ? up.cost : null;

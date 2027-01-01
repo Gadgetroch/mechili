@@ -20,17 +20,17 @@
  * the stream it is handed.
  */
 import { komturTalents } from './hordeRoster';
-import { levelCost, type Action } from './actions';
+import { levelCost, xpForNextLevel, type Action } from './actions';
 import { isChaff } from './aiCounters';
 import type { TypeRegistry } from './content/typeRegistry';
 import { sideFrontline } from './aiWalls';
 import { CELL } from './map';
 import type { PlacementController } from './placement';
 import type { SeatId } from './seats';
-import type { DeploySettings, Economy, LevelingSettings } from './settings';
+import type { DeploySettings, Economy, LevelingSettings, PackSizeSettings } from './settings';
 import { effectiveFlying, effectiveTargets, TechTree, type ResolvedStats } from './tech';
 import { ownedCleaveTechs, ownedOnKillTechs, ownedProduceTechs, techsForUnit, type Loadout } from './techCatalog';
-import { formationHeadcount, hpWithdrawOf, type Team, type Unit, type UnitType } from './units';
+import { boughtPackSize, formationHeadcount, hpWithdrawOf, packSizeOf, packSizeType, type Team, type Unit, type UnitType } from './units';
 
 /** the match state the brain reads and the one channel it acts through */
 export interface YearBrainHost {
@@ -47,6 +47,18 @@ export interface YearBrainHost {
     loadoutOf: (seat: SeatId) => Loadout | undefined;
     /** the level this round's buys arrive at (the commander's, or 2 once the round's recruit is bought) */
     roundRecruitLevel?: () => number;
+    /** the seat's pack size (1–4, bought in the Church) and its rules */
+    packSizes?: () => { size: number; settings: PackSizeSettings };
+}
+
+/** what the levels a seat's packs have the XP for cost together */
+export function readyLevelsCost(host: Pick<YearBrainHost, 'placement' | 'leveling'>, seat: SeatId): number {
+    let sum = 0;
+    for (const u of host.placement.allUnits()) {
+        if (u.seat !== seat || u.destroyed || u.summoned || u.type.structure || u.type.extra) continue;
+        if (u.level < host.leveling.maxLevel && u.xp >= xpForNextLevel(u, host.leveling)) sum += levelCost(u.type, host.leveling);
+    }
+    return sum;
 }
 
 type HasTech = (seat: SeatId, typeId: string, techId: string) => boolean;
@@ -549,6 +561,19 @@ export class YearBrain {
     }
 
     /**
+     * The pack it buys of `type`: grown by its pack size when supply also covers a plain one in
+     * each of the `slotsAfter` and the levels its packs have ready — else the plain one.
+     */
+    private grown(type: UnitType, slotsAfter: number): UnitType {
+        const own = this.host.packSizes?.();
+        if (!own) return type;
+        const big = packSizeType(type, boughtPackSize(type, own.size, own.settings.maxPackCost));
+        if (big === type) return type;
+        const keep = slotsAfter * this.buyCost(type) + readyLevelsCost(this.host, this.seat);
+        return this.buyCost(big) + keep <= this.host.economy.balance(this.seat) ? big : type;
+    }
+
+    /**
      * A round of The Year as the rules decide it: each side's surviving units
      * take their value off the other's HP, higher HP wins, a tie (both wiped
      * included) goes to the defender. Scored -1..1 with the size of the lead.
@@ -616,14 +641,19 @@ export class YearBrain {
         while (this.bought < slots) {
             const pick = this.pick(this.bought, slots, (t) => this.buyCost(t));
             if (!pick || this.buyCost(pick.type) > this.host.economy.balance(this.seat)) break;
-            const { type, near, flank } = pick;
+            const { near, flank } = pick;
             const guard = this.bought < guards ? this.stance.guard!.x : undefined;
             // a flank's answer stands at that flank; an answer to a weak point just behind what was hurt
-            const at = flank ? this.spotAtFlank(type, flank.side, flank.row) : near && guard === undefined ? this.spotBehind(type, near) : null;
-            if (at) {
-                if (!this.buyAt(type, at)) break;
+            const place = (type: UnitType): boolean => {
+                const at = flank ? this.spotAtFlank(type, flank.side, flank.row) : near && guard === undefined ? this.spotBehind(type, near) : null;
+                if (!at) return this.placeOne(type, depthFor(type), lanes, placed, guard);
+                if (!this.buyAt(type, at)) return false;
                 placed.push({ x: at.x, type });
-            } else if (!this.placeOne(type, depthFor(type), lanes, placed, guard)) break;
+                return true;
+            };
+            // a grown pack that fits nowhere comes as a plain one
+            const type = this.grown(pick.type, slots - this.bought - 1);
+            if (!place(type) && (type === pick.type || !place(pick.type))) break;
         }
     }
 
@@ -898,7 +928,7 @@ export class YearBrain {
 
     /** buys a pack of `type` on `at` */
     private buyAt(type: UnitType, at: { spot: { col: number; row: number } }): boolean {
-        const ok = this.host.dispatch({ kind: 'buy', team: this.team, seat: this.seat, typeId: type.id, anchor: at.spot, rotated: false });
+        const ok = this.host.dispatch({ kind: 'buy', team: this.team, seat: this.seat, typeId: type.id, anchor: at.spot, rotated: false, ...(packSizeOf(type) > 1 ? { packSize: packSizeOf(type) } : {}) });
         if (ok) this.bought++;
         return ok;
     }

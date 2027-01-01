@@ -4,7 +4,7 @@ import { detCos, detSin } from './detMath';
 import { unlockCostFor } from './cards';
 import type { RoundCard, SpecialityId, StartCard } from './cards';
 import type { PlacementController } from './placement';
-import type { BoostSettings, DeploySettings, Economy } from './settings';
+import type { BoostSettings, DeploySettings, Economy, PackSizeSettings } from './settings';
 import {
     RALLY_ROUTE_ID,
     OIL_SPILL_ID,
@@ -15,11 +15,11 @@ import {
 } from './tactics';
 import type { TechTree } from './tech';
 import type { Loadout } from './techCatalog';
-import { breathOf, formationHeadcount, hasAbility, hpWithdrawOf, type BuildingAbilityId, type Team, type Unit, type UnitType } from './units';
+import { boughtPackSize, breathOf, formationHeadcount, hasAbility, hpWithdrawOf, packSizeOf, packSizeType, type BuildingAbilityId, type Team, type Unit, type UnitType } from './units';
 import type { TypeRegistry } from './content/typeRegistry';
 import type { SeatId } from './seats';
 import { itemSlotLimit } from './items';
-import { NO_STANCE, YearBrain, type PackPick, type Stance } from './aiYear';
+import { NO_STANCE, readyLevelsCost, YearBrain, type PackPick, type Stance } from './aiYear';
 import { AI_ROLES, readFlankNeeds, readNeeds, readWeakPoints, STRONG_FROM, strongHelpless, THIRD_PACK_FREE_FROM, type LossKind, type Need, type Roster, type WeakPoint } from './aiRoles';
 import { CELL } from './map';
 import { isChaff } from './aiCounters';
@@ -103,6 +103,7 @@ const SPENDS: ReadonlySet<Action['kind']> = new Set<Action['kind']>([
     'unlockUnit',
     'buyDeploySlot',
     'buyBoost',
+    'buyPackSize',
     'buyRoundRangeBoost',
     'buyRoundSpeedBoost',
     'buyForgeSpell',
@@ -175,6 +176,8 @@ export class AiOpponent implements Opponent, ThinkingAi {
             armyBoosts?: () => { settings: BoostSettings; attack: number; hp: number };
             /** the level this round's buys arrive at */
             roundRecruitLevel?: () => number;
+            /** the seat's pack size (1–4, bought in the Church) and its rules */
+            packSizes?: () => { size: number; settings: PackSizeSettings };
             /** what one more level of this base building costs it, or null when it can't level it */
             upgradeCostOf?: (building: Unit) => number | null;
             /** the seat's strength, set in the lobby (aiProfile) */
@@ -273,8 +276,26 @@ export class AiOpponent implements Opponent, ThinkingAi {
         return run ? this.draftOf(run, memo, style, t0) : null;
     }
 
+    /** the pack this seat buys of `type` with its pack size as it is now */
+    private grownPack(type: UnitType): UnitType {
+        const own = this.ctx.packSizes?.();
+        return own ? packSizeType(type, boughtPackSize(type, own.size, own.settings.maxPackCost)) : type;
+    }
+
     /** a buy refused where it stands goes to the nearest free spot instead (an edited plan's packs) */
     private dispatchSnapped(action: Action): boolean {
+        if (action.kind === 'buy' && action.packSize !== undefined) {
+            // the plan may have swapped its type or lost the pack size bought before it: as big as
+            // it may be now, or a plain one where that is refused
+            const { packSize: _, ...plain } = action;
+            const base = this.ctx.types.byId(action.typeId);
+            const size = base && action.packSize > 1 ? packSizeOf(this.grownPack(base)) : 1;
+            return (size > 1 && this.snapTo({ ...plain, packSize: size })) || this.snapTo(plain);
+        }
+        return this.snapTo(action);
+    }
+
+    private snapTo(action: Action): boolean {
         if (this.ctx.dispatch(action)) return true;
         if (action.kind === 'move') {
             // a pack the plan moves: the nearest free spot instead, keeping its turn
@@ -284,8 +305,9 @@ export class AiOpponent implements Opponent, ThinkingAi {
             return !!anchor && this.ctx.dispatch({ ...action, anchor });
         }
         if (action.kind !== 'buy') return false;
-        const type = this.ctx.types.byId(action.typeId);
-        if (!type) return false;
+        const base = this.ctx.types.byId(action.typeId);
+        if (!base) return false;
+        const type = packSizeType(base, action.packSize ?? 1);
         const anchor =
             this.ctx.placement.aiSpotNear(this.team, this.seat, type, action.anchor, action.rotated, 8) ??
             this.ctx.placement.aiSpotNear(this.team, this.seat, type, action.anchor, !action.rotated, 8);
@@ -324,6 +346,11 @@ export class AiOpponent implements Opponent, ThinkingAi {
             zone: this.ctx.placement.aiZone(this.team, this.seat),
             ownPacks: this.ownPacks().map((u) => u.id),
             actor: { team: this.team, seat: this.seat },
+            packFootprint: (typeId, size) => {
+                const t = this.ctx.types.byId(typeId);
+                return t ? packSizeType(t, size).footprint : { cols: 1, rows: 1 };
+            },
+            sellsPackSize: this.owns('packSize'),
         };
     }
 
@@ -389,6 +416,7 @@ export class AiOpponent implements Opponent, ThinkingAi {
             }
         });
         if (arch.recruit) dispatch({ kind: 'recruitLevel', team: this.team, seat: this.seat });
+        this.buyPackSize();
         for (let guard = 0; guard < 12 && this.ctx.deployCap() > 0; guard++) {
             let options = pool.filter((t) => unlockedUnits[this.seat]!.includes(t.id) && cost(t) <= economy.balance(this.seat));
             if (options.length === 0 && !unlockUsedThisRound[this.seat]) {
@@ -400,8 +428,15 @@ export class AiOpponent implements Opponent, ThinkingAi {
             if (!type) break;
             const near = aimFor(type, guard);
             const rotated = rng() < 0.5;
-            const anchor = placement.aiSpotNear(this.team, this.seat, type, near, rotated, 16);
-            if (!anchor || !dispatch({ kind: 'buy', team: this.team, seat: this.seat, typeId: type.id, anchor, rotated })) break;
+            const buy = (pack: UnitType): boolean => {
+                const anchor = placement.aiSpotNear(this.team, this.seat, pack, near, rotated, 16);
+                const size = packSizeOf(pack);
+                return !!anchor && dispatch({ kind: 'buy', team: this.team, seat: this.seat, typeId: type.id, anchor, rotated, ...(size > 1 ? { packSize: size } : {}) });
+            };
+            // grown where supply still covers a plain one in every slot after it
+            const big = this.grownPack(type);
+            const grows = big !== type && cost(big) + (this.ctx.deployCap() - 1) * cost(type) <= economy.balance(this.seat);
+            if (!(grows && buy(big)) && !buy(type)) break;
         }
         // its old packs' levels, as far as XP and supply go
         for (const u of this.ownPacks().sort((a, b) => b.type.cost - a.type.cost)) {
@@ -548,8 +583,9 @@ export class AiOpponent implements Opponent, ThinkingAi {
         const roundSupply = economy.balance(this.seat);
         // the defence this round wants: its wall slots are kept free of packs from now on
         const defence = this.planDefence(towers, danger, weak);
-        // the army's helpers before it buys: tutor charges
+        // the army's helpers before it buys: tutor charges, bigger packs
         this.useTutorCharges();
+        this.buyPackSize();
         // 1) the army's packs by roles (aiRoles), where the personality wants them; the +1 buy
         //    after its levels, when a pack for it makes sense
         const brain = new YearBrain(
@@ -886,6 +922,28 @@ export class AiOpponent implements Opponent, ThinkingAi {
         if (!pack || this.ctx.economy.balance(this.seat) < this.ctx.deploySettings.extraSlotCost + cost(pack)) return false;
         return this.ctx.dispatch({ kind: 'buyDeploySlot', team: this.team, seat: this.seat });
     };
+
+    /**
+     * The Church's pack size, when there is more supply than its pack slots can take: what is left
+     * after the price still covers the dearest pack in every slot and the levels ready to buy —
+     * and its chaff or a strong unit it has comes bigger for it.
+     */
+    private buyPackSize(): void {
+        // Easy keeps to plain packs (as it never buys a 3rd one)
+        if (this.ctx.difficulty === 'easy' || !this.roster || !this.ctx.packSizes || !this.owns('packSize')) return;
+        const mine = [this.roster.chaff, ...this.roster.strong]
+            .filter((id) => this.ctx.unlockedUnits[this.seat]!.includes(id))
+            .flatMap((id) => this.ctx.types.byId(id) ?? []);
+        for (let guard = 0; guard < 4; guard++) {
+            const { size, settings } = this.ctx.packSizes();
+            const cost = settings.costs[size - 1];
+            if (cost === undefined) return;
+            if (!mine.some((t) => boughtPackSize(t, size + 1, settings.maxPackCost) > boughtPackSize(t, size, settings.maxPackCost))) return;
+            const army = Math.max(0, this.ctx.deployCap()) * settings.maxPackCost + readyLevelsCost(this.ctx, this.seat);
+            if (cost + army > this.ctx.economy.balance(this.seat)) return;
+            if (!this.ctx.dispatch({ kind: 'buyPackSize', team: this.team, seat: this.seat })) return;
+        }
+    }
 
     /**
      * The Command Tower's permanent army boosts, HP before attack, tier by
