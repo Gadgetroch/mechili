@@ -956,7 +956,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         attackTiers: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
         hpTiers: [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35],
     },
-    packSize: { costs: [200, 400, 600], maxPackCost: 400 },
+    packSize: { costs: [100, 200, 300], maxPackCost: 400 },
     // the first slot is everyone's
     runeWorks: { slotCosts: [0, 300, 600], levelCostStep: 300 },
     leveling: {
@@ -965,7 +965,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         maxLevel: 9,
         levelCostFactor: 0.5,
         recruitLevel2Cost: 100,
-        unitLevelCosts: [200, 400, 600],
+        unitLevelCosts: [300, 600, 900, 1200],
     },
     hordePreset: DEFAULT_HORDE_PRESET_ID,
     roundCardPreset: DEFAULT_ROUND_CARD_PRESET_ID,

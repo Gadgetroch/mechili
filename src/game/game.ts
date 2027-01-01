@@ -3142,6 +3142,7 @@ export class Game {
         this.hud.onTouchRotate = () => this.placement.rotateSelected();
         this.hud.onTouchPickUp = () => this.placement.pickUpSelected();
         this.hud.onUnlockPick = (typeId) => this.unlockUnit(typeId);
+        this.hud.buyLevelOf = () => this.recruitLevel[this.humanSeat]!;
         this.hud.packTypeOf = (type) => this.boughtPack(type);
         this.hud.baseCostOf = (type) => this.economy.costOf(type);
         this.hud.unlockCostOf = (typeId) =>

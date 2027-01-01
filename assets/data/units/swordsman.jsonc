@@ -35,7 +35,7 @@
     "speed": 2.5, // mail and shield: a slow, steady advance (dwarf 6, archer 3.5)
     "turnRate": 10,
     "proceduralModel": "dwarf",
-    "talents": ["legs", "armor", "bloodRage", "looseRank", "ladder"],
+    "talents": ["legs", "armor", "bloodRage", "ladder"],
     "talentSlots": 4,
     "itemSlots": 2,
 }

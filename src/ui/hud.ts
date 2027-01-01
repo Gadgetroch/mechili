@@ -488,6 +488,8 @@ export class Hud {
     baseCostOf: (type: UnitType) => number = (type) => type.cost;
     /** the pack this seat buys of a type: the type itself, or grown by its pack size (set by Game) */
     packTypeOf: (type: UnitType) => UnitType = (type) => type;
+    /** the level this seat's units are bought at right now (set by Game) */
+    buyLevelOf: () => number = () => 1;
     onBuyDeploySlot: (() => void) | null = null;
     onBuyRoundRangeBoost: (() => void) | null = null;
     onBuyRoundSpeedBoost: (() => void) | null = null;
@@ -1054,7 +1056,7 @@ export class Hud {
                 `<span class="title">${name}</span>` +
                 `<span class="art"></span>` +
                 `<span class="cost">${costOf(type)}</span>` +
-                `<span class="pack-size"></span>`;
+                `<span class="rune-lvl"></span>`;
             // Framed hover window, same one the shop runes use — the native
             // title could not show the player's chosen talents. The unit name,
             // its base stats (so nobody buys blind: does it hit air?), then
@@ -3497,8 +3499,14 @@ export class Hud {
             if (type.extra) continue;
             const pack = this.packTypeOf(type);
             const size = packSizeOf(pack);
-            setText(el.querySelector('.pack-size')!, size > 1 ? `×${size}` : '');
-            el.dataset.ttitle = packTitle(pack, unitName(type.id, type.name));
+            const name = unitName(type.id, type.name);
+            setText(el.querySelector('.title')!, size > 1 ? `${size}× ${name}` : name);
+            el.dataset.ttitle = packTitle(pack, name);
+            // the level it arrives at, as the runes show theirs (level 1 shows none)
+            const level = this.buyLevelOf();
+            const badge = el.querySelector<HTMLElement>('.rune-lvl')!;
+            setText(badge, level > 1 ? String(level) : '');
+            badge.style.setProperty('--rune-lvl', levelTintCss(level) || null);
             const cost = this.costOf(type);
             const blocked = this.deploysLeft <= 0;
             const locked = !this.shopUnlocked.includes(type.id);
