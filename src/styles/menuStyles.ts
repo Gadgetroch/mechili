@@ -1627,9 +1627,12 @@ ${chatFloatStyles(u, pc, ec)}
     column-gap: 10px;
     row-gap: 8px;
 }
-/* phones: two to a row */
+/* phones: two to a row; of the basics a narrow Players and the Mode beside it */
 @media (max-width: 719px) {
-    .mechili-menu :is(.m-lobby-basic, .m-lobby-advanced) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mechili-menu .m-lobby-advanced { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mechili-menu .m-lobby-basic { grid-template-columns: 84px minmax(0, 1fr); }
+    .mechili-menu .m-lobby-basic .m-field-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mechili-menu .m-lobby-basic .m-field select { padding-inline: 8px; }
 }
 /* Back on the left, Start on the right, across the room's full width */
 .mechili-menu .m-lobby-footer {
@@ -1653,12 +1656,10 @@ ${chatFloatStyles(u, pc, ec)}
 /* a label on two lines keeps its field in line with the others; a long value ends in "…" */
 .mechili-menu .m-lobby-advanced { align-items: end; }
 .mechili-menu .m-lobby-advanced .m-field select { padding-inline: 8px; text-overflow: ellipsis; }
-/* between the groups of settings: money, battle, place */
-.mechili-menu .m-lobby-advanced .m-field-line { grid-column: 1 / -1; width: 100%; height: 0; margin: 2px 0; border: 0; border-top: 1px solid rgba(90, 48, 16, 0.35); }
-/* the preset bar: next to Players, across the rest of the row (the whole row on phones) */
+/* the preset bar: next to Players, across the rest of the row */
 .mechili-menu .m-lobby-basic .m-preset-field { grid-column: span 3; }
 @media (max-width: 719px) {
-    .mechili-menu .m-lobby-basic .m-preset-field { grid-column: 1 / -1; }
+    .mechili-menu .m-lobby-basic .m-preset-field { grid-column: auto; }
 }
 /* the Komtur: his picture fading into the dark, his strength as skulls on a track that burns up to the chosen one */
 .mechili-menu .m-komtur {
@@ -1753,11 +1754,21 @@ ${chatFloatStyles(u, pc, ec)}
 .mechili-menu .m-komtur-stop.is-active .m-komtur-name { color: #ffd27a; }
 .mechili-menu .m-komtur-stop:focus-visible { outline: none; }
 .mechili-menu .m-komtur-stop:focus-visible .m-komtur-mark { border-radius: 50%; box-shadow: 0 0 0 2px ${u.brassLight}; }
-@media (max-width: 719px) {
-    .mechili-menu .m-komtur { padding: 10px 8px 8px; }
-    .mechili-menu .m-komtur-head { padding-inline-start: 34%; }
-    .mechili-menu .m-komtur::before { width: 40%; bottom: 56px; }
-    .mechili-menu .m-komtur-stop { font-size: 11px; }
+/* phones: one low band, the picture beside it all; only the chosen strength is named, across
+   from the title, and the line of mood is left out */
+@media (max-width: 719px), (max-height: 500px) {
+    .mechili-menu .m-komtur { gap: 2px; padding: 6px 8px 4px 25%; }
+    .mechili-menu .m-komtur::before { width: 30%; background-position: 42% 20%; }
+    .mechili-menu .m-komtur-title { padding-inline-end: 40%; font-size: 15px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mechili-menu .m-komtur-note { display: none; }
+    .mechili-menu .m-komtur-track::before,
+    .mechili-menu .m-komtur-track::after { top: 17px; }
+    /* (not positioned: the names are placed against the track) */
+    .mechili-menu .m-komtur-stop { position: static; }
+    .mechili-menu .m-komtur-mark { width: 100%; height: 38px; }
+    .mechili-menu .m-komtur-skull { width: calc(20px + var(--i) * 3px); height: calc(20px + var(--i) * 3px); }
+    .mechili-menu .m-komtur-name { position: absolute; inset-inline-end: 4px; bottom: calc(100% + 2px); max-width: 38%; font-size: 13px; line-height: 20px; opacity: 0; pointer-events: none; }
+    .mechili-menu .m-komtur-stop.is-active .m-komtur-name { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
     .mechili-menu :is(.m-komtur, .m-komtur::before, .m-komtur-track::after, .m-komtur-skull) { transition: none; }
@@ -1904,6 +1915,10 @@ ${chatFloatStyles(u, pc, ec)}
 @media (min-width: 720px) {
     .mechili-menu:has(.m-session.is-active) {
         width: min(440px, 92vw);
+        /* as tall as the window lets it: 72px for the player's plate above, 48px for the chat
+           strip below (so its middle is 12px under the window's) */
+        top: calc(50% + 12px);
+        max-height: calc(100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     }
     .mechili-menu:has(.m-session.is-active.m-has-lobby-settings) {
         width: min(760px, 94vw);
@@ -1935,7 +1950,7 @@ ${chatFloatStyles(u, pc, ec)}
         padding:
             max(56px, calc(10px + env(safe-area-inset-top) + 44px))
             max(16px, env(safe-area-inset-right))
-            max(64px, calc(14px + env(safe-area-inset-bottom) + 48px))
+            0
             max(16px, env(safe-area-inset-left));
     }
     .mechili-menu:not(:has([data-view="main"].is-active))::before {
@@ -1948,6 +1963,9 @@ ${chatFloatStyles(u, pc, ec)}
         overflow-x: hidden;
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
+        /* it scrolls to the screen's very bottom, behind the chat strip; the end comes clear of it */
+        box-sizing: border-box;
+        padding-bottom: calc(48px + env(safe-area-inset-bottom));
     }
     .mechili-menu:not(:has([data-view="main"].is-active)) .m-room-list,
     .mechili-menu:not(:has([data-view="main"].is-active)) .m-scenario-list {
@@ -2837,11 +2855,10 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-test-battle .tb-earlier { font-size: 12px; color: ${u.text}; }
 .mechili-test-battle .tb-earlier.other { color: ${u.textMuted}; font-style: italic; }
 
-/* suggest chip, inline-start of the main menu (same feel as username) */
+/* suggest chip (touch screens), bottom left of the main menu (same feel as username) */
 .mechili-suggest-btn {
     position: absolute;
-    /* under the version line */
-    top: calc(78px + env(safe-area-inset-top)); /* under the player's plate */
+    bottom: calc(14px + env(safe-area-inset-bottom));
     inset-inline-start: calc(16px + env(safe-area-inset-left));
     padding: 8px 14px;
     background: ${u.panelBgDark};
@@ -2860,6 +2877,15 @@ html.m-site-pointing { cursor: pointer; }
 .mechili-suggest-btn::before { content: '✦ '; color: ${u.brass}; opacity: 0.9; }
 /* with a mouse the Feedback link in the bottom-left row stands in for it */
 @media (pointer: fine) { .mechili-suggest-btn { display: none; } }
+/* phones: smaller, and a row higher — beside the online strip there is no room for the longer languages */
+@media (max-width: 719px) {
+    .mechili-suggest-btn {
+        bottom: calc(48px + env(safe-area-inset-bottom));
+        padding: 6px 10px;
+        font-size: 12px;
+        letter-spacing: 0.5px;
+    }
+}
 /* only on the main menu's first screen: on a phone it lay over the text of the other ones */
 .mechili-menu-chrome:has(.m-view.is-active:not([data-view="main"])) .mechili-suggest-btn { display: none; }
 /* the feedback docked open at the main menu's top left — desktop-sized windows only;
@@ -2870,7 +2896,7 @@ html.m-site-pointing { cursor: pointer; }
         display: block;
         position: absolute;
         inset-inline-start: calc(16px + env(safe-area-inset-left));
-        /* top left under the version line, where the corner button stands on smaller windows */
+        /* top left under the version line */
         top: calc(78px + env(safe-area-inset-top)); /* under the player's plate */
         width: 300px;
         z-index: 30;

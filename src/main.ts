@@ -1165,6 +1165,16 @@ menu.innerHTML = `
                     <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:postedUnits"></span>
                         <select class="cg-posted"></select>
                     </label>
+                    <!-- Pack size, Seasons and Fog of war: not shown — 1×, the preset's, on; see withHiddenSettings -->
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:packSize"></span>
+                        <select class="cg-pack-size"></select>
+                    </label>
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:seasons"></span>
+                        <select class="cg-seasons"></select>
+                    </label>
+                    <label class="m-field" style="display:none"><span class="m-field-label" data-i18n="menu:fogOfWar"></span>
+                        <select class="cg-fog"></select>
+                    </label>
                     <!-- what there is to spend -->
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:money"></span>
                         <select class="cg-money"></select>
@@ -1178,7 +1188,6 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:roundCards"></span>
                         <select class="cg-roundcards"></select>
                     </label>
-                    <hr class="m-field-line">
                     <!-- the battle -->
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:hp"></span>
                         <select class="cg-commander-hp"></select>
@@ -1189,25 +1198,15 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:pace"></span>
                         <select class="cg-pace"></select>
                     </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:packSize"></span>
-                        <select class="cg-pack-size"></select>
-                    </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:flanks"></span>
                         <select class="cg-flanks"></select>
                     </label>
-                    <hr class="m-field-line">
                     <!-- the place -->
                     <label class="m-field m-landscape-field"><span class="m-field-label" data-i18n="menu:mapSetting"></span>
                         <select class="cg-landscape"></select>
                     </label>
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:terrainSetting"></span>
                         <select class="cg-terrain"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:seasons"></span>
-                        <select class="cg-seasons"></select>
-                    </label>
-                    <label class="m-field"><span class="m-field-label" data-i18n="menu:fogOfWar"></span>
-                        <select class="cg-fog"></select>
                     </label>
                 </div>
                 <label class="m-lobby-ready-row" style="display:none">
