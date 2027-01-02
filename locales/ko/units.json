@@ -113,6 +113,12 @@
   "tower": {
     "name": "탑"
   },
+  "towerArchers": {
+    "name": "궁수 탑"
+  },
+  "towerBallista": {
+    "name": "발리스타 탑"
+  },
   "monk": {
     "name": "수도사"
   },

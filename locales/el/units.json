@@ -113,6 +113,12 @@
   "tower": {
     "name": "Πύργος"
   },
+  "towerArchers": {
+    "name": "Πύργος τοξοτών"
+  },
+  "towerBallista": {
+    "name": "Πύργος βαλλίστρας"
+  },
   "monk": {
     "name": "Μοναχός"
   },

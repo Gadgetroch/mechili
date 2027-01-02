@@ -113,6 +113,12 @@
   "tower": {
     "name": "Menara"
   },
+  "towerArchers": {
+    "name": "Menara Pemanah"
+  },
+  "towerBallista": {
+    "name": "Menara Balista"
+  },
   "monk": {
     "name": "Biarawan"
   },

@@ -843,6 +843,14 @@ export interface UnitType {
      * the same panel, taking `slots` of those posts (the wall ballista: four archers' room).
      */
     postAs?: { for: string; slots: number };
+    /**
+     * Sold manned (a board extra with a `garrison`): a shop tile for each, which buys the building
+     * and `count` of `unitTypeId` onto its posts in one go, at the price of them all
+     * ({@link crewedTypes}). `id` names the tile (its text: units.json) — no type of its own.
+     */
+    crews?: { id: string; name: string; unitTypeId: string; count: number }[];
+    /** `false` = a type with `crews` is sold only manned: the empty one just in the editor. */
+    soldEmpty?: boolean;
     /** How many of it a seat may buy each round, on top of every other limit. Omit = no own limit. */
     maxPerRound?: number;
     /**
@@ -1948,31 +1956,31 @@ export function strongholdArcherSlotWorld(
     /** posts the unit takes (postSize): one taking a whole ring stands in its middle */
     size = 1,
 ): { x: number; y: number; z: number } | null {
-    const ring = keep.type.garrison?.ring;
+    const local = garrisonPostLocal(keep.type, slot, size);
+    if (!local) return null;
+    const footY = worldHeightAt(keep.world.x, keep.world.z) + GROUND_UNIT_Y;
+    return attackNodeWorld(local, keep.world.x, footY, keep.world.z, keep.facing, keep.visualMeshScale());
+}
+
+/** {@link strongholdArcherSlotWorld} in the building's own model units */
+export function garrisonPostLocal(type: UnitType, slot: number, size = 1): { x: number; y: number; z: number } | null {
+    const ring = type.garrison?.ring;
     // a bought tower wears another type's model (modelId): its pads are that model's
-    const model = keep.type.modelId ?? keep.type.id;
+    const model = type.modelId ?? type.id;
     const pad = simSlot(model, ring ? ring.pad : slot);
     if (!pad) return null;
     let local = pad;
     // a big post (postAs) nudged on its pad where the model wants it (garrison.bigPostNudge)
-    const nudge = size > 1 ? keep.type.garrison?.bigPostNudge?.[String(slot)] : undefined;
+    const nudge = size > 1 ? type.garrison?.bigPostNudge?.[String(slot)] : undefined;
     if (nudge) local = { x: local.x + nudge[0], y: local.y, z: local.z + nudge[1] };
-    if (ring && size < keep.type.garrison!.slots.length) {
-        const posts = keep.type.garrison!.slots;
+    if (ring && size < type.garrison!.slots.length) {
+        const posts = type.garrison!.slots;
         const i = posts.indexOf(slot);
         const a = ((ring.startDeg ?? 45) * Math.PI) / 180 + ((i < 0 ? 0 : i) * 2 * Math.PI) / Math.max(1, posts.length);
         const r = ring.radius * simModelHeight(model);
         local = { x: pad.x + r * detCos(a), y: pad.y, z: pad.z + r * detSin(a) };
     }
-    const footY = worldHeightAt(keep.world.x, keep.world.z) + GROUND_UNIT_Y;
-    return attackNodeWorld(
-        local,
-        keep.world.x,
-        footY,
-        keep.world.z,
-        keep.facing,
-        keep.visualMeshScale(),
-    );
+    return local;
 }
 
 /**
@@ -2174,6 +2182,37 @@ export function postSoloType(type: UnitType): UnitType {
         postSolos.set(type, solo);
     }
     return solo;
+}
+
+/** a manned building of the shop (UnitType.crews): the type placed and who comes with it */
+export interface Crew {
+    base: UnitType;
+    unitTypeId: string;
+    count: number;
+}
+const crews = new WeakMap<UnitType, Crew>();
+const crewed = new WeakMap<UnitType, UnitType[]>();
+
+/**
+ * The shop's tiles for a type sold manned (UnitType.crews): the type under the crew's id and
+ * name. Only for shop, picture and price — on the board and in the actions it is {@link crewOf}'s base.
+ */
+export function crewedTypes(type: UnitType): readonly UnitType[] {
+    let list = crewed.get(type);
+    if (!list) {
+        list = (type.crews ?? []).map((c) => {
+            const made: UnitType = { ...type, id: c.id, name: c.name, modelId: type.modelId ?? type.id };
+            crews.set(made, { base: type, unitTypeId: c.unitTypeId, count: c.count });
+            return made;
+        });
+        crewed.set(type, list);
+    }
+    return list;
+}
+
+/** what a manned tile of the shop buys; null for an ordinary type */
+export function crewOf(type: UnitType): Crew | null {
+    return crews.get(type) ?? null;
 }
 
 /** the packs of a type grown by the Church's pack size, by how many times (cached: one object per type and size) */

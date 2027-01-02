@@ -113,6 +113,12 @@
   "tower": {
     "name": "Кула"
   },
+  "towerArchers": {
+    "name": "Кула със стрелци"
+  },
+  "towerBallista": {
+    "name": "Кула с балиста"
+  },
   "monk": {
     "name": "Монах"
   },

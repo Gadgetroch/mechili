@@ -389,6 +389,38 @@
           "additionalProperties": false,
           "description": "Can be posted instead of the type `for` (the wall archer): on every post of his — a building's battlements, a tower's top, a carrier's basket, a wall's walkway — bought from the same panel, taking `slots` of those posts (the wall ballista: four archers' room)."
         },
+        "crews": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "unitTypeId": {
+                "type": "string"
+              },
+              "count": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "unitTypeId",
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Sold manned (a board extra with a `garrison`): a shop tile for each, which buys the building and `count` of `unitTypeId` onto its posts in one go, at the price of them all (crewedTypes). `id` names the tile (its text: units.json) — no type of its own."
+        },
+        "soldEmpty": {
+          "type": "boolean",
+          "description": "`false` = a type with `crews` is sold only manned: the empty one just in the editor."
+        },
         "maxPerRound": {
           "type": "number",
           "description": "How many of it a seat may buy each round, on top of every other limit. Omit = no own limit."

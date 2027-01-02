@@ -113,6 +113,12 @@
   "tower": {
     "name": "Tháp"
   },
+  "towerArchers": {
+    "name": "Tháp cung thủ"
+  },
+  "towerBallista": {
+    "name": "Tháp nỏ"
+  },
   "monk": {
     "name": "Tu sĩ"
   },

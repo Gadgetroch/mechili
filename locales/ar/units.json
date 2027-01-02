@@ -113,6 +113,12 @@
   "tower": {
     "name": "برج"
   },
+  "towerArchers": {
+    "name": "برج الرماة"
+  },
+  "towerBallista": {
+    "name": "برج المنجنيق"
+  },
   "monk": {
     "name": "راهب"
   },

@@ -113,6 +113,12 @@
   "tower": {
     "name": "Turn"
   },
+  "towerArchers": {
+    "name": "Turn cu arcași"
+  },
+  "towerBallista": {
+    "name": "Turn cu balistă"
+  },
   "monk": {
     "name": "Călugăr"
   },

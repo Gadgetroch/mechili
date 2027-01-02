@@ -113,6 +113,12 @@
   "tower": {
     "name": "塔楼"
   },
+  "towerArchers": {
+    "name": "弓手塔楼"
+  },
+  "towerBallista": {
+    "name": "弩炮塔楼"
+  },
   "monk": {
     "name": "僧侣"
   },

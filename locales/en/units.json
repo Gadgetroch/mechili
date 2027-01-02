@@ -110,6 +110,12 @@
   "tower": {
     "name": "Tower"
   },
+  "towerArchers": {
+    "name": "Archer Tower"
+  },
+  "towerBallista": {
+    "name": "Ballista Tower"
+  },
   "gate": {
     "name": "Gate"
   },

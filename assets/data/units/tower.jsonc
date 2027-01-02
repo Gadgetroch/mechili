@@ -13,6 +13,13 @@
     "meshScale": 3,
     "structure": true,
     "extra": true,
+    // the shop sells it manned: one buy of the tower and its posts together. The empty one only
+    // in the editor (soldEmpty; take the line out to sell it again)
+    "crews": [
+        { "id": "towerArchers", "name": "Archer Tower", "unitTypeId": "wallArcher", "count": 4 },
+        { "id": "towerBallista", "name": "Ballista Tower", "unitTypeId": "wallBallista", "count": 1 },
+    ],
+    "soldEmpty": false,
     // nobody attacks it on their own (as the wall): a seat's mark makes it a target for that seat.
     // Its archers are targets anyway (covered up there, out of reach of ground melee)
     "target": false,

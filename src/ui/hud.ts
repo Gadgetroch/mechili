@@ -16,7 +16,7 @@ import { emoteById, type ChatItem } from '../game/emotes';
 import { inputMode } from '../game/inputCapabilities';
 import { onPrefsChange, prefs } from '../game/prefs';
 import type { SettingGroup } from '../game/settings';
-import { isPlayerBuyable, packSizeOf, type UnitType } from '../game/units';
+import { isPlayerBuyable, crewedTypes, crewOf, packSizeOf, type UnitType } from '../game/units';
 import {
     getLanguage,
     t,
@@ -920,6 +920,8 @@ export class Hud {
     private extrasBudgetLeft = Infinity;
     /** extras bought up to their own limit this round (UnitType.maxPerRound) */
     private soldOut: readonly string[] = [];
+    /** set by the Game: what this round's limits still allow of an extra (budget, its own limit, its crew's buys) */
+    extraRoom: (type: UnitType) => boolean = () => true;
     /** null = every buyable board extra; else whitelist of type ids */
     private boardExtraIdSet: Set<string> | null = null;
     private readonly unlockable: readonly string[] | null;
@@ -1047,6 +1049,8 @@ export class Hud {
             this.boardExtraIdSet === null
                 ? allExtras
                 : allExtras.filter((t) => this.boardExtraIdSet!.has(t.id));
+        // a building sold manned: a tile per crew, the empty one only where it is sold (or edited)
+        const extraTiles = extraTypes.flatMap((t) => [...(opts.editorShop || t.soldEmpty !== false ? [t] : []), ...crewedTypes(t)]);
 
         const makeShopTile = (type: UnitType): HTMLButtonElement => {
             const button = document.createElement('button');
@@ -1066,7 +1070,8 @@ export class Hud {
             // tip from their ability copy so Fire Bolt / Ward Stone aren't title-only.
             button.dataset.spellTip = '1';
             button.dataset.ttitle = type.extra ? name : packTitle(type, name);
-            button.dataset.typeId = type.id;
+            button.dataset.typeId = crewOf(type)?.base.id ?? type.id;
+            if (type.extra) button.setAttribute('aria-label', name); // its tile shows no name
             if (!type.extra) button.dataset.tstats = encodeStatRows(unitStatRows(type, { cost: false }));
             if (type.extra) {
                 const abs = buildingAbilities(type);
@@ -1133,7 +1138,7 @@ export class Hud {
         this.extrasRow.className = 'mechili-extras';
         // Level-all stays in this row even when Campaign hides Ward Stone / Fire Bolt.
         this.extrasRow.append(this.levelAllGlobalBtn);
-        for (const type of extraTypes) {
+        for (const type of extraTiles) {
             const tile = makeShopTile(type);
             this.boardExtraButtons.push(tile);
             this.extrasRow.appendChild(tile);
@@ -3088,7 +3093,7 @@ export class Hud {
 
     private extraTypeAllowed(type: UnitType): boolean {
         if (!type.extra) return true;
-        return this.boardExtraIdSet === null || this.boardExtraIdSet.has(type.id);
+        return this.boardExtraIdSet === null || this.boardExtraIdSet.has(crewOf(type)?.base.id ?? type.id);
     }
 
     /** supply price of each always-available base rune in the shop header */
@@ -6264,7 +6269,7 @@ export class Hud {
         for (const { el, type } of this.buttons) {
             const cost = this.costOf(type);
             const blocked = type.extra
-                ? !this.extraTypeAllowed(type) || cost > this.extrasBudgetLeft || this.soldOut.includes(type.id)
+                ? !this.extraTypeAllowed(type) || !this.extraRoom(type)
                 : this.deploysLeft <= 0;
             const locked = !type.extra && !this.shopUnlocked.includes(type.id);
             el.classList.toggle('unaffordable', cost > amount || blocked || locked);

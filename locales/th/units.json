@@ -113,6 +113,12 @@
   "tower": {
     "name": "หอคอย"
   },
+  "towerArchers": {
+    "name": "หอคอยนักธนู"
+  },
+  "towerBallista": {
+    "name": "หอคอยบัลลิสตา"
+  },
   "monk": {
     "name": "พระ"
   },

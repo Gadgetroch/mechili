@@ -113,6 +113,12 @@
   "tower": {
     "name": "Toren"
   },
+  "towerArchers": {
+    "name": "Boogschutterstoren"
+  },
+  "towerBallista": {
+    "name": "Ballistatoren"
+  },
   "monk": {
     "name": "Monnik"
   },

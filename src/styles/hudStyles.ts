@@ -295,17 +295,17 @@ ${chatFloatStyles(u, pc, ec)}
 }
 .mechili-extras {
     display: flex;
-    align-items: stretch;
+    align-items: flex-end;
     justify-content: flex-end;
     flex-wrap: wrap;
     width: 100%;
     padding: 0 3px 0 8px;
     box-sizing: border-box;
     pointer-events: auto;
-    gap: 8px;
     /* board extras (any count) + level-all share one row above the shop */
     max-width: 100%;
 }
+.mechili-extras .level-all-global { margin-right: 8px; }
 .mechili-extras .undo,
 .shop-toolbar .undo,
 .mechili-phone-status .undo {
@@ -797,20 +797,17 @@ ${chatFloatStyles(u, pc, ec)}
     opacity: 0.35;
     cursor: default;
 }
+/* half the shop's tiles, side by side without a gap; no name (it is in the hover window) */
 .mechili-extras .shop-tile {
-    width: 54px;
-    height: 54px;
+    width: 39px;
+    height: 39px;
     border-radius: 3px;
     flex-shrink: 0;
 }
-.mechili-extras .shop-tile .title {
-    font-size: 8px;
-    padding: 2px 3px;
-    letter-spacing: 0.4px;
-}
+.mechili-extras .shop-tile .title { display: none; }
 .mechili-extras .shop-tile .cost {
-    font-size: 10px;
-    padding: 1px 5px 2px;
+    font-size: 9px;
+    padding: 0 3px 1px;
 }
 .mechili-shop .shop-grid .shop-tile,
 .mechili-cards .unlock-picker .shop-grid .shop-tile {
@@ -4631,8 +4628,9 @@ ${hpTubeVal('.mechili-fightbar .hp-val', '13px')}
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
-    .mechili-extras .shop-tile .title { font-size: 10px; }
-    .mechili-extras .shop-tile .cost { font-size: 11px; }
+    /* (big enough for a finger) */
+    .mechili-extras .shop-tile { width: 48px; height: 48px; }
+    .mechili-extras .shop-tile .cost { font-size: 10px; }
     .mechili-shop-col .shop-tile .title { font-size: 11px; }
     .mechili-shop .shop-grid .shop-tile .title { font-size: 10px; }
     .mechili-shop .shop-tile.unlock .unlock-label { font-size: 9px; }

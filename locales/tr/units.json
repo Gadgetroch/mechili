@@ -113,6 +113,12 @@
   "tower": {
     "name": "Kule"
   },
+  "towerArchers": {
+    "name": "Okçu Kulesi"
+  },
+  "towerBallista": {
+    "name": "Balista Kulesi"
+  },
   "monk": {
     "name": "Keşiş"
   },

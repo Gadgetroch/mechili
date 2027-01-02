@@ -113,6 +113,12 @@
   "tower": {
     "name": "Wieża"
   },
+  "towerArchers": {
+    "name": "Wieża łuczników"
+  },
+  "towerBallista": {
+    "name": "Wieża z balistą"
+  },
   "monk": {
     "name": "Mnich"
   },

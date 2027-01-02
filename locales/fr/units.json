@@ -113,6 +113,12 @@
   "tower": {
     "name": "Tour"
   },
+  "towerArchers": {
+    "name": "Tour d’archers"
+  },
+  "towerBallista": {
+    "name": "Tour à baliste"
+  },
   "monk": {
     "name": "Moine"
   },

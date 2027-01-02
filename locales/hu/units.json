@@ -113,6 +113,12 @@
   "tower": {
     "name": "Torony"
   },
+  "towerArchers": {
+    "name": "Íjásztorony"
+  },
+  "towerBallista": {
+    "name": "Ballisztatorony"
+  },
   "monk": {
     "name": "Szerzetes"
   },

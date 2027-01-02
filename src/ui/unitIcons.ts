@@ -22,7 +22,7 @@ import {
 import { withPlainLook } from '../engine/lookFx';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { THEME } from '../theme';
-import { buildUnitPreviewMesh, type UnitType } from '../game/units';
+import { BASE_TYPES, buildUnitPreviewMesh, crewOf, garrisonPostLocal, type UnitType } from '../game/units';
 import { cloneUnitModel, modelPoseClip } from '../game/unitModels';
 import { cloneAnimatedModel } from '../game/unitAnimated';
 
@@ -43,6 +43,8 @@ type SafeArea = typeof SAFE;
 const DEFAULT_SAFE = SAFE;
 /** the loadout's roster: the figure alone, no name or price over it — centred, the whole tile */
 export const ROSTER_SAFE: SafeArea = { left: 0.03, right: 0.97, top: 0.03, bottom: 0.97, centerX: 0.5 };
+/** the small tiles over the shop (board extras): no name on them, only the price bottom left */
+const EXTRA_SAFE: SafeArea = { left: 0.03, right: 0.99, top: 0.04, bottom: 0.96, centerX: 0.58 };
 /**
  * The view: 3/4 from the front — the models face −Z, the enemy edge — turned 35° toward the
  * unit's right (its weapon hand), looking down a little; more for wide machines and spiders,
@@ -62,6 +64,13 @@ function disposePreview(root: Object3D): void {
         if (obj instanceof Mesh) obj.geometry.dispose();
     });
 }
+
+/**
+ * A building sold manned (UnitType.crews) is told apart by who stands on it: the crew bigger
+ * than it is and further apart, seen more from above, over the battlements. The building fills
+ * `width` of the tile and runs out of it at the bottom, as in a portrait.
+ */
+const CREW_VIEW = { scale: 1.75, spread: 1.35, lift: 0.3, tilt: MathUtils.degToRad(24), width: 0.84 };
 
 /** frames of a flyer's loop tried for the widest wing spread */
 const FLYER_SAMPLES = 8;
@@ -161,6 +170,21 @@ function renderUnitIcon(renderer: WebGLRenderer, type: UnitType, envMap: Texture
             if (secondPose) unposes.push(secondPose);
         }
     }
+    // a building sold manned: its crew on its posts
+    const crew = glb ? crewOf(type) : null;
+    const posted = crew ? BASE_TYPES.byId(crew.unitTypeId) : null;
+    for (const slot of posted ? type.garrison!.slots.slice(0, crew!.count) : []) {
+        const key = posted!.modelId ?? posted!.id;
+        const at = garrisonPostLocal(type, slot, posted!.postAs?.slots ?? 1);
+        const man = at && (cloneUnitModel(key, 'player') ?? cloneAnimatedModel(key, 'player'));
+        if (!at || !man) continue;
+        // (the building stands in its own model's units here)
+        man.scale.multiplyScalar((posted!.meshScale / type.meshScale) * CREW_VIEW.scale);
+        man.position.add(new Vector3(at.x * CREW_VIEW.spread, at.y + CREW_VIEW.lift, at.z * CREW_VIEW.spread));
+        mesh.add(man);
+        const pose = poseForIcon(man, key, false);
+        if (pose) unposes.push(pose);
+    }
     const unpose = unposes.length ? () => unposes.forEach((u) => u()) : null;
 
     mesh.updateMatrixWorld(true);
@@ -171,7 +195,7 @@ function renderUnitIcon(renderer: WebGLRenderer, type: UnitType, envMap: Texture
     mesh.updateMatrixWorld(true);
 
     const wide = Math.max(size.x, size.z) > size.y * WIDE_RATIO;
-    const tilt = type.flying ? TILT_FLYER : wide ? TILT_WIDE : TILT_FOOT;
+    const tilt = posted ? CREW_VIEW.tilt : type.flying ? TILT_FLYER : wide ? TILT_WIDE : TILT_FOOT;
     // the whole box in view — the crop to the silhouette sizes it afterwards
     const camera = new PerspectiveCamera(30, 1, 0.05, 500);
     const radius = Math.max(size.length() * 0.5, 0.01);
@@ -247,11 +271,11 @@ function renderUnitIcon(renderer: WebGLRenderer, type: UnitType, envMap: Texture
         const sh = sil.y1 - sil.y0;
         const areaW = (SAFE.right - SAFE.left) * ICON_SIZE;
         const areaH = (SAFE.bottom - SAFE.top) * ICON_SIZE;
-        const scale = Math.min(areaW / sw, areaH / sh);
+        const scale = posted ? (CREW_VIEW.width * ICON_SIZE) / sw : Math.min(areaW / sw, areaH / sh);
         const w = sw * scale;
         const h = sh * scale;
         const cx = Math.min(Math.max(SAFE.centerX * ICON_SIZE, SAFE.left * ICON_SIZE + w / 2), SAFE.right * ICON_SIZE - w / 2);
-        const y = type.flying ? SAFE.top * ICON_SIZE + (areaH - h) / 2 : SAFE.bottom * ICON_SIZE - h;
+        const y = posted ? SAFE.top * ICON_SIZE : type.flying ? SAFE.top * ICON_SIZE + (areaH - h) / 2 : SAFE.bottom * ICON_SIZE - h;
         // a soft shadow on the parchment: under the feet, or below a flyer
         const shadowY = type.flying ? Math.min(SAFE.bottom * ICON_SIZE - 6, y + h + 10) : y + h - 3;
         const shadowW = Math.min(w * 0.42, ICON_SIZE * 0.36);
@@ -280,7 +304,7 @@ export function renderAllUnitIcons(renderer: WebGLRenderer, roster: readonly Uni
     pmrem.dispose();
 
     const icons = new Map<string, string>();
-    for (const type of roster) icons.set(type.id, renderUnitIcon(renderer, type, envMap));
+    for (const type of roster) icons.set(type.id, renderUnitIcon(renderer, type, envMap, type.extra ? EXTRA_SAFE : undefined));
 
     envMap.dispose();
     return icons;

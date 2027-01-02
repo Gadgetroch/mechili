@@ -113,6 +113,12 @@
   "tower": {
     "name": "Вежа"
   },
+  "towerArchers": {
+    "name": "Вежа лучників"
+  },
+  "towerBallista": {
+    "name": "Вежа з балістою"
+  },
   "monk": {
     "name": "Чернець"
   },

@@ -380,7 +380,7 @@ import { testedSide, type TestBattleSummary } from '../ui/scenarioEditor';
 import { getUnitInstanceRenderer } from './unitInstances';
 import { simGeometryFingerprint, simGeometrySnapshot } from './simGeometry';
 import { nextEscortStep } from './escort';
-import { AIM_MODES, boughtPackSize, packSizeOf, packSizeType, spawnLevel } from './units';
+import { AIM_MODES, boughtPackSize, crewOf, crewedTypes, packSizeOf, packSizeType, spawnLevel } from './units';
 
 /** how far past a horde pack's own front the trees are cleared */
 const HORDE_CLEARING_MARGIN = 8;
@@ -2657,6 +2657,7 @@ export class Game {
         this.placement.localSeat = this.humanSeat;
         this.placement.dispatch = (action) => this.dispatchPlayer(action);
         this.placement.canBuyAnother = (type) => this.canStartExtra(type);
+        this.placement.buyCrewed = (type, anchor, rotated) => this.buyCrewed(type, anchor, rotated);
         this.placement.buyableCount = (type) => {
             if (!this.canStartExtra(type)) return 0;
             const left = this.settings.deploy.extrasBudgetPerRound - this.deployState.extrasSpent[this.humanSeat]!;
@@ -2783,6 +2784,7 @@ export class Game {
                 shopRunes: SHOP_SELLS_RUNES || isTutorial(this.settings) || this.settings.scenario?.mode === 'author',
             },
         );
+        this.hud.extraRoom = (type) => this.extraRoom(type);
         // Shop hover windows list this player's own talent picks. Fixed for
         // the whole match, so once here is enough.
         this.hud.setUnitTalents(
@@ -2803,7 +2805,7 @@ export class Game {
             this.hpBars.view.visible = false;
             this.introActive = true;
         }
-        this.unitIconUrls = renderAllUnitIcons(this.renderer, this.types.roster);
+        this.unitIconUrls = renderAllUnitIcons(this.renderer, this.types.roster.flatMap((t) => [t, ...crewedTypes(t)]));
         this.hud.setUnitIcons(this.unitIconUrls);
         this.tutorial?.applyInitialChrome();
         // this match's real settings (including any ?hordeFactor= override) —
@@ -11742,6 +11744,8 @@ export class Game {
 
     /** what the player pays right now, including an active recruit-level premium */
     private effectiveCost(type: UnitType): number {
+        const crew = crewOf(type);
+        if (crew) return this.economy.costOf(crew.base) + crew.count * postPrice(this.types, crew.base, this.settings.postedUnits, crew.unitTypeId);
         if (type.extra) return this.economy.costOf(type); // extras never recruit levels
         return this.packCost(this.boughtPack(type));
     }
@@ -11796,6 +11800,7 @@ export class Game {
 
     private humanMayBuyExtra(type: UnitType): boolean {
         if (!type.extra) return true;
+        type = crewOf(type)?.base ?? type;
         if (this.settings.scenario?.mode === 'author') return true; // the editor places anything
         if (isTutorial(this.settings)) return this.tutorial?.allowsExtra(type.id) ?? false;
         return yearBoardExtraAllowed(
@@ -11810,9 +11815,36 @@ export class Game {
     private canStartExtra(type: UnitType): boolean {
         if (!this.playerCanAct || !this.humanMayBuyExtra(type)) return false;
         if (this.economy.balance(this.humanSeat) < this.effectiveCost(type)) return false;
-        const left = this.settings.deploy.extrasBudgetPerRound - this.deployState.extrasSpent[this.humanSeat]!;
-        if (this.dispatcher.buysLeft(this.humanSeat, type) <= 0) return false; // its own limit a round
-        return this.economy.costOf(type) <= left; // extras budget exhausted otherwise
+        return this.extraRoom(type);
+    }
+
+    /** what the round's limits still allow of an extra, whatever the supply: its own, the extras budget, its crew's buys */
+    private extraRoom(type: UnitType): boolean {
+        const crew = crewOf(type);
+        const base = crew?.base ?? type;
+        if (this.dispatcher.buysLeft(this.humanSeat, base) <= 0) return false;
+        // each of the crew is one of the round's buys (Posted units: Normal)
+        if (crew && postedUnitsRules(this.settings.postedUnits).takesBuy && !this.economy.free) {
+            const d = this.deployState;
+            if (d.limit[this.humanSeat]! + d.extra[this.humanSeat]! - d.used[this.humanSeat]! < crew.count) return false;
+        }
+        return this.economy.costOf(base) <= this.settings.deploy.extrasBudgetPerRound - this.deployState.extrasSpent[this.humanSeat]!;
+    }
+
+    /** A building sold manned (UnitType.crews): the building, then its crew onto its posts — one step for Undo. */
+    private buyCrewed(type: UnitType, anchor: { col: number; row: number }, rotated: boolean): boolean {
+        const crew = crewOf(type);
+        if (!crew || !this.canStartExtra(type)) return false;
+        const batch = this.dispatcher.length + 1;
+        const before = new Set(this.placement.allUnits().map((u) => u.id));
+        if (!this.dispatchPlayer({ kind: 'buy', team: 'player', typeId: crew.base.id, anchor, rotated, batch })) return false;
+        const host = this.placement.allUnits().find((u) => !before.has(u.id));
+        if (!host) return false;
+        for (let i = 0; i < crew.count; i++) {
+            this.dispatchPlayer({ kind: 'buyStrongholdArcher', team: 'player', unitId: host.id, postTypeId: crew.unitTypeId, batch });
+        }
+        this.placement.selectUnit(host); // (as any bought extra: its panel open)
+        return true;
     }
 
     /** HUD buy button: resolve a spawn spot, then run it through the action system.

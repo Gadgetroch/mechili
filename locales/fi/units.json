@@ -113,6 +113,12 @@
   "tower": {
     "name": "Torni"
   },
+  "towerArchers": {
+    "name": "Jousimiestorni"
+  },
+  "towerBallista": {
+    "name": "Ballistatorni"
+  },
   "monk": {
     "name": "Munkki"
   },

@@ -22,7 +22,8 @@ import { carriedLadderSize, showCarriedLadder } from './crossingMesh';
 import type { CameraRig } from '../engine/cameraRig';
 import { THEME } from '../theme';
 import type { Action, UnitTurn } from './actions';
-import { altLoadTechOf, getUnitVisualHeight } from './unitModels';
+import { GROUND_UNIT_Y } from './groundQuality';
+import { altLoadTechOf, attackNodeWorld, getUnitVisualHeight } from './unitModels';
 import { ESCORT_COLOR, ESCORT_COLOR_BRIGHT, ESCORT_PULSE_RATE, escortHosts, escortRadius } from './escort';
 import { setInstancedSkinAlt, setInstancedSkinEmber } from './instancedSkin';
 import { inMoat, moatRects, moatSite, type MoatSite } from './moat';
@@ -36,7 +37,7 @@ import {
     TargetPreviewVisuals,
 } from './targetPreviewVisuals';
 import { drapeDiskGeometry, drapeRectGeometry, setDrapedMeshPosition, DRAPE_RENDER_ORDER } from './groundMarkers';
-import { hasAbility, isFixture, nextWallTurn, STRONGHOLD_ARCHER_FOV_HALF, syncBattleTint, Unit, type BattleTeam, type GridExtent, type Team, type UnitType } from './units';
+import { crewOf, garrisonPostLocal, hasAbility, isFixture, nextWallTurn, postSoloType, STRONGHOLD_ARCHER_FOV_HALF, syncBattleTint, Unit, type BattleTeam, type GridExtent, type Team, type UnitType } from './units';
 import { classicSeats, isSecondarySeat, primarySeatOf, seatLane, type SeatDef, type SeatId } from './seats';
 import { forEachPickSphere, rayMeshT, raySphereT } from './pick';
 import { drawIcon, moneyHtml } from '../ui/iconAtlas';
@@ -551,6 +552,8 @@ export class PlacementController {
     roundLimit: ((type: UnitType) => { used: number; max: number } | null) | null = null;
     /** several actions from one gesture, undone together; returns how many went through */
     dispatchBatch: ((actions: readonly Action[]) => number) | null = null;
+    /** buys a manned building (UnitType.crews) at the anchor; false when it can't be there or be paid */
+    buyCrewed: ((type: UnitType, anchor: Cell, rotated: boolean) => boolean) | null = null;
     /** set by the game: which packs can buy their next level right now */
     levelReady: ((unit: Unit) => boolean) | null = null;
     /** set by the game: whether a pack should keep a stale upgrade arrow in the intel snapshot */
@@ -677,6 +680,8 @@ export class PlacementController {
     /** the bought extra riding the cursor is turned 90° (R / middle click / gamepad) */
     private pendingRotated = false;
     private pendingUnit: Unit | null = null;
+    /** the building in hand comes manned (UnitType.crews): the shop's type, and its crew's ghosts on their posts */
+    private pendingCrew: { type: UnitType; ghosts: { unit: Unit; slot: number }[] } | null = null;
     /** the tile a wall in hand was pressed on: dragging from here draws a line (see wallDraw) */
     private wallPress: Cell | null = null;
     /** the line of walls being drawn (null: none) */
@@ -1309,12 +1314,43 @@ export class PlacementController {
      */
     beginPlacing(type: UnitType): void {
         this.deselect();
+        const crew = crewOf(type);
+        const shopType = type;
+        type = crew?.base ?? type;
         this.pendingType = type;
         this.pendingRotated = false;
         this.pendingUnit = new Unit(type, { col: 0, row: 0 }, 'player', new Vector3(0, -9999, 0));
         // the ghost previews the facing rule (matters for far-side owners)
         this.pendingUnit.faceClosestOf(this.opponentMechPositions('player', this.pendingUnit));
         this.scene.add(this.pendingUnit.view);
+        const posted = crew ? this.types.byId(crew.unitTypeId) : null;
+        if (!crew || !posted) return;
+        const solo = postSoloType(posted);
+        this.pendingCrew = {
+            type: shopType,
+            ghosts: (type.garrison?.slots ?? []).slice(0, crew.count).map((slot) => {
+                const unit = new Unit(solo, { col: 0, row: 0 }, 'player', new Vector3(0, -9999, 0));
+                this.scene.add(unit.view);
+                return { unit, slot };
+            }),
+        };
+    }
+
+    /** the ghosts of a manned building's crew onto its posts, where it stands right now (away with it off the board) */
+    private seatPendingCrew(at: Vector3 | null): void {
+        const host = this.pendingUnit;
+        for (const { unit, slot } of this.pendingCrew?.ghosts ?? []) {
+            const size = unit.type.postAs?.slots ?? 1;
+            const local = at && host ? garrisonPostLocal(host.type, slot, size) : null;
+            if (!at || !host || !local) {
+                unit.view.position.set(0, -9999, 0);
+                continue;
+            }
+            const spot = attackNodeWorld(local, at.x, worldHeightAt(at.x, at.z) + GROUND_UNIT_Y, at.z, host.facing, host.visualMeshScale());
+            unit.view.position.set(spot.x, 0, spot.z);
+            unit.pinnedY = spot.y;
+            unit.seatMembers(spot.x, spot.z);
+        }
     }
 
     private cancelPlacing(): void {
@@ -1322,6 +1358,11 @@ export class PlacementController {
             getUnitInstanceRenderer()?.unregisterUnit(this.pendingUnit);
             this.scene.remove(this.pendingUnit.view);
         }
+        for (const { unit } of this.pendingCrew?.ghosts ?? []) {
+            getUnitInstanceRenderer()?.unregisterUnit(unit);
+            this.scene.remove(unit.view);
+        }
+        this.pendingCrew = null;
         this.cancelWallLine();
         this.wallLineEl.style.display = 'none';
         for (const ghost of this.wallLineGhosts) {
@@ -3824,13 +3865,15 @@ export class PlacementController {
         }
         if (this.pendingType) {
             const anchor = this.landingAnchor(this.pendingType, this.pendingRotated, cell, null).anchor;
-            const done = this.dispatch?.({
-                kind: 'buy',
-                team: 'player',
-                typeId: this.pendingType.id,
-                anchor,
-                rotated: this.pendingRotated,
-            });
+            const done = this.pendingCrew
+                ? this.buyCrewed?.(this.pendingCrew.type, anchor, this.pendingRotated)
+                : this.dispatch?.({
+                      kind: 'buy',
+                      team: 'player',
+                      typeId: this.pendingType.id,
+                      anchor,
+                      rotated: this.pendingRotated,
+                  });
             if (!done) return;
             this.cancelPlacing();
             return;
@@ -4458,6 +4501,7 @@ export class PlacementController {
             const cell = this.pointer ? this.cellAt(this.pointer.x, this.pointer.y) : null;
             if (!cell) {
                 this.pendingUnit.view.position.set(0, -9999, 0);
+                this.seatPendingCrew(null);
                 this.wallLineEl.style.display = 'none';
                 return;
             }
@@ -4478,6 +4522,7 @@ export class PlacementController {
             const center = this.map.areaCenter(anchor, fp.cols, fp.rows);
             this.pendingUnit.view.position.set(center.x, 0, center.z);
             this.pendingUnit.seatMembers(center.x, center.z);
+            this.seatPendingCrew(center);
             this.placeFootprintPlate(
                 this.hoverMesh,
                 this.hoverMaterial,

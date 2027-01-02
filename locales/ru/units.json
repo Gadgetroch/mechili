@@ -113,6 +113,12 @@
   "tower": {
     "name": "Башня"
   },
+  "towerArchers": {
+    "name": "Башня лучников"
+  },
+  "towerBallista": {
+    "name": "Башня с баллистой"
+  },
   "monk": {
     "name": "Монах"
   },

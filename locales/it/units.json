@@ -113,6 +113,12 @@
   "tower": {
     "name": "Torre"
   },
+  "towerArchers": {
+    "name": "Torre degli arcieri"
+  },
+  "towerBallista": {
+    "name": "Torre con balista"
+  },
   "monk": {
     "name": "Monaco"
   },

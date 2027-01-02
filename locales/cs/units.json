@@ -113,6 +113,12 @@
   "tower": {
     "name": "Věž"
   },
+  "towerArchers": {
+    "name": "Věž lučištníků"
+  },
+  "towerBallista": {
+    "name": "Věž s balistou"
+  },
   "monk": {
     "name": "Mnich"
   },
