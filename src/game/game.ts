@@ -2671,6 +2671,7 @@ export class Game {
         this.placement.localSeat = this.humanSeat;
         this.placement.dispatch = (action) => this.dispatchPlayer(action);
         this.placement.canBuyAnother = (type) => this.canStartExtra(type);
+        this.placement.buyAgain = (type) => this.buyUnit(type);
         this.placement.buyCrewed = (type, anchor, rotated) => this.buyCrewed(type, anchor, rotated);
         this.placement.buyableCount = (type) => {
             if (!this.canStartExtra(type)) return 0;

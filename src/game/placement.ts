@@ -543,6 +543,8 @@ export class PlacementController {
     dispatch: ((action: Action) => boolean) | null = null;
     /** whether the player could buy another of this extra right now (a placed wall keeps the next on the cursor) */
     canBuyAnother: ((type: UnitType) => boolean) | null = null;
+    /** the shop's buy button for this extra: takes one in hand if it may be bought now */
+    buyAgain: ((type: UnitType) => boolean) | null = null;
     /** how many more of this extra the player could buy right now (a drawn line of walls builds no more) */
     buyableCount: ((type: UnitType) => number) | null = null;
     /** an extra's own limit a round: bought so far, and the most (null: none) */
@@ -3871,7 +3873,11 @@ export class PlacementController {
                       rotated: this.pendingRotated,
                   });
             if (!done) return;
+            const again = this.pendingCrew?.type ?? this.pendingType;
+            const rotated = this.pendingRotated;
             this.cancelPlacing();
+            // Shift held: the next one is in hand at once, turned the same way, for as long as it can be bought
+            if (shift && this.buyAgain?.(again) && rotated) this.rotateSelected();
             return;
         }
         // while carrying, a click on another pack/building means "drop here",
