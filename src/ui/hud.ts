@@ -1057,7 +1057,7 @@ export class Hud {
                 `<span class="title" dir="auto">${name}</span>` +
                 `<span class="art"></span>` +
                 `<span class="cost">${costOf(type)}</span>` +
-                `<span class="rune-lvl"></span>`;
+                `<span class="shop-lvl"></span>`;
             // Framed hover window, same one the shop runes use — the native
             // title could not show the player's chosen talents. The unit name,
             // its base stats (so nobody buys blind: does it hit air?), then
@@ -3503,11 +3503,11 @@ export class Hud {
             const name = unitName(type.id, type.name);
             setText(el.querySelector('.title')!, size > 1 ? `${size}× ${name}` : name);
             el.dataset.ttitle = packTitle(pack, name);
-            // the level it arrives at, as the runes show theirs (level 1 shows none)
+            // the level it arrives at, stamped like in the details pane (level 1 shows none)
             const level = this.buyLevelOf();
-            const badge = el.querySelector<HTMLElement>('.rune-lvl')!;
+            const badge = el.querySelector<HTMLElement>('.shop-lvl')!;
             setText(badge, level > 1 ? String(level) : '');
-            badge.style.setProperty('--rune-lvl', levelTintCss(level) || null);
+            badge.style.setProperty('--lvl', levelTintCss(level) || null);
             const cost = this.costOf(type);
             const blocked = this.deploysLeft <= 0;
             const locked = !this.shopUnlocked.includes(type.id);
