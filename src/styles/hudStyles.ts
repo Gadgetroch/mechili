@@ -304,8 +304,10 @@ ${chatFloatStyles(u, pc, ec)}
     pointer-events: auto;
     /* board extras (any count) + level-all share one row above the shop */
     max-width: 100%;
+    gap: 4px;
+    margin-bottom: 3px; /* the shop's pole reaches 5px up into the column's gap: 4px of it stay free, as between the tiles */
 }
-.mechili-extras .level-all-global { margin-right: 8px; }
+.mechili-extras .level-all-global { margin-right: 4px; }
 .mechili-extras .undo,
 .shop-toolbar .undo,
 .mechili-phone-status .undo {
@@ -797,10 +799,10 @@ ${chatFloatStyles(u, pc, ec)}
     opacity: 0.35;
     cursor: default;
 }
-/* half the shop's tiles, side by side without a gap; no name (it is in the hover window) */
+/* about half the shop's tiles; no name (it is in the hover window) */
 .mechili-extras .shop-tile {
-    width: 39px;
-    height: 39px;
+    width: 41px;
+    height: 41px;
     border-radius: 3px;
     flex-shrink: 0;
 }
@@ -4629,7 +4631,7 @@ ${hpTubeVal('.mechili-fightbar .hp-val', '13px')}
         backdrop-filter: none;
     }
     /* (big enough for a finger) */
-    .mechili-extras .shop-tile { width: 48px; height: 48px; }
+    .mechili-extras .shop-tile { width: 50px; height: 50px; }
     .mechili-extras .shop-tile .cost { font-size: 10px; }
     .mechili-shop-col .shop-tile .title { font-size: 11px; }
     .mechili-shop .shop-grid .shop-tile .title { font-size: 10px; }
