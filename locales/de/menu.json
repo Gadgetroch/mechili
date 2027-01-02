@@ -299,6 +299,8 @@
   "boardSize_standard": "Standard",
   "boardSize_wide": "Breit",
   "boardSize_deep": "Tief",
+  "boardSize_wideDeep": "Breit und tief",
+  "boardSize_ultraMega": "Ultra Mega",
   "landscapeUnavailable": "Dieses Match nutzt eine Karte, die nicht verfügbar ist.",
   "terrainSetting": "Gelände",
   "terrainStandard": "Standard",

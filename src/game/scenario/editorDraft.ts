@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS } from '../settings';
 import { boardCells, HORDE_MARGIN_CELLS } from './normalize';
 import { SCENARIO_VERSION, type ScenarioDef, type ScenePlacement, type SceneTeam, type SceneUnit } from './scenarioDef';
 
-export type MapPresetId = 'tiny' | 'compact' | 'standard' | 'wide' | 'deep';
+export type MapPresetId = 'tiny' | 'compact' | 'standard' | 'wide' | 'deep' | 'wideDeep' | 'ultraMega';
 
 /** plan §7.1 — small boards leave no room for the base buildings */
 export const MAP_PRESETS: Record<MapPresetId, MapSize> = {
@@ -21,6 +21,9 @@ export const MAP_PRESETS: Record<MapPresetId, MapSize> = {
     standard: { ...STANDARD_MAP },
     wide: { zoneCols: 80, zoneRows: 30, neutralRows: 10, flankCols: 10, rimCells: 4 },
     deep: { zoneCols: 60, zoneRows: 44, neutralRows: 20, flankCols: 10, rimCells: 4 },
+    wideDeep: { zoneCols: 80, zoneRows: 44, neutralRows: 20, flankCols: 10, rimCells: 4 },
+    // wideDeep with twice the front, no deeper
+    ultraMega: { zoneCols: 160, zoneRows: 44, neutralRows: 20, flankCols: 10, rimCells: 4 },
 };
 
 export function mapPresetOf(map: MapSize): MapPresetId | null {

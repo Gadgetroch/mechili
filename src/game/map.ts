@@ -680,6 +680,10 @@ export class BattleMap {
     }
     private bloodTintCtx: CanvasRenderingContext2D | null = null;
     private sandCtx: CanvasRenderingContext2D | null = null;
+    /** the ground masks are this much wider on a very wide board, so their marks stay sharp */
+    private get maskScale(): number {
+        return this.width > 640 ? 2 : 1;
+    }
     private sandW = 0;
     private sandH = 0;
     private sandDirty = false;
@@ -1364,7 +1368,7 @@ export class BattleMap {
     private createFrostLayer(): boolean {
         const host = this.frostHost;
         if (!host) return false;
-        const w = 256;
+        const w = 256 * this.maskScale;
         const h = Math.round((w * this.height) / this.width);
         const canvas = document.createElement('canvas');
         canvas.width = w;
@@ -1488,7 +1492,7 @@ void main() {`,
      * {@link baseSandMask} so weather snow can cover it.
      */
     private createSandMask(seed: number): CanvasTexture {
-        const w = this.groundEffects === 'medium' ? 256 : 512;
+        const w = (this.groundEffects === 'medium' ? 256 : 512) * this.maskScale;
         const h = Math.round((w * this.height) / this.width);
         this.sandW = w;
         this.sandH = h;
@@ -2086,7 +2090,7 @@ void main() {`,
     private ensureHazardMask(): CanvasTexture {
         if (this.hazardMask && this.hazardCtx) return this.hazardMask;
         // fixed — not tied to groundEffects quality (gameplay silhouette must match)
-        const w = 256;
+        const w = 256 * this.maskScale;
         const h = Math.round((w * this.height) / this.width);
         const canvas = document.createElement('canvas');
         canvas.width = w;
@@ -3116,9 +3120,12 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         const rng = mulberry32(seed);
 
         const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
+        // a very big board is painted smaller: phones refuse canvases past 16.7 million pixels
+        const shrink = Math.min(1, 8192 / Math.max(w, h), Math.sqrt(16_000_000 / (w * h)));
+        canvas.width = Math.floor(w * shrink);
+        canvas.height = Math.floor(h * shrink);
         const ctx = canvas.getContext('2d')!;
+        ctx.scale(canvas.width / w, canvas.height / h);
 
         const t = THEME.terrain;
         ctx.fillStyle = t.base;

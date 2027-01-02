@@ -344,6 +344,8 @@
   "boardSize_standard": "Standaard",
   "boardSize_wide": "Breed",
   "boardSize_deep": "Diep",
+  "boardSize_wideDeep": "Breed en diep",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Eilanden",
   "terrainIslandsDesc": "twee eilanden, een smalle landbrug ertussen, rondom de zee",
   "replays": "Replays",

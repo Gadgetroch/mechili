@@ -2323,7 +2323,9 @@ export class Game {
         sun.shadow.camera.right = shadowExtent;
         sun.shadow.camera.top = shadowExtent;
         sun.shadow.camera.bottom = -shadowExtent;
-        sun.shadow.camera.near = 10;
+        // on a very wide board the edge towards the sun lies behind the lamp: the box starts behind it too
+        const boardHalf = Math.max(this.map.halfW, this.map.halfH);
+        sun.shadow.camera.near = boardHalf > 280 ? 180 - boardHalf * 1.15 : 10;
         sun.shadow.camera.far = 720;
         sun.shadow.camera.updateProjectionMatrix();
         this.scene.add(sun);

@@ -344,6 +344,8 @@
   "boardSize_standard": "Tiêu chuẩn",
   "boardSize_wide": "Rộng",
   "boardSize_deep": "Sâu",
+  "boardSize_wideDeep": "Rộng và sâu",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Quần đảo",
   "terrainIslandsDesc": "hai hòn đảo, một eo đất hẹp ở giữa, biển bao quanh",
   "replays": "Phát lại",

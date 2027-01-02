@@ -344,6 +344,8 @@
   "boardSize_standard": "Κανονικό",
   "boardSize_wide": "Φαρδύ",
   "boardSize_deep": "Βαθύ",
+  "boardSize_wideDeep": "Φαρδύ και βαθύ",
+  "boardSize_ultraMega": "Ούλτρα μέγα",
   "terrainIslands": "Νησιά",
   "terrainIslandsDesc": "δύο νησιά, μια στενή λωρίδα γης ανάμεσά τους, γύρω η θάλασσα",
   "replays": "Επαναλήψεις",

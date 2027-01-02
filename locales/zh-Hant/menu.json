@@ -344,6 +344,8 @@
   "boardSize_standard": "標準",
   "boardSize_wide": "寬闊",
   "boardSize_deep": "縱深",
+  "boardSize_wideDeep": "寬闊縱深",
+  "boardSize_ultraMega": "超巨型",
   "terrainIslands": "群島",
   "terrainIslandsDesc": "兩座島嶼，中間一條狹窄的陸橋，四周環海",
   "replays": "重播",

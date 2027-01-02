@@ -344,6 +344,8 @@
   "boardSize_standard": "Standart",
   "boardSize_wide": "Geniş",
   "boardSize_deep": "Derin",
+  "boardSize_wideDeep": "Geniş ve derin",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Adalar",
   "terrainIslandsDesc": "iki ada, aralarında dar bir kara köprüsü, her yanda deniz",
   "replays": "Tekrarlar",

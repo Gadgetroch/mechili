@@ -344,6 +344,8 @@
   "boardSize_standard": "표준",
   "boardSize_wide": "넓게",
   "boardSize_deep": "깊게",
+  "boardSize_wideDeep": "넓고 깊게",
+  "boardSize_ultraMega": "울트라 메가",
   "terrainIslands": "섬",
   "terrainIslandsDesc": "두 개의 섬, 그 사이의 좁은 육교, 사방이 바다",
   "replays": "리플레이",

@@ -344,6 +344,8 @@
   "boardSize_standard": "Standardowa",
   "boardSize_wide": "Szeroka",
   "boardSize_deep": "Głęboka",
+  "boardSize_wideDeep": "Szeroka i głęboka",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Wyspy",
   "terrainIslandsDesc": "dwie wyspy, wąski przesmyk między nimi, dookoła morze",
   "replays": "Powtórki",

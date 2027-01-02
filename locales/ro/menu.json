@@ -344,6 +344,8 @@
   "boardSize_standard": "Standard",
   "boardSize_wide": "Lată",
   "boardSize_deep": "Adâncă",
+  "boardSize_wideDeep": "Lată și adâncă",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Insule",
   "terrainIslandsDesc": "două insule, o limbă îngustă de pământ între ele, marea de jur împrejur",
   "replays": "Reluări",

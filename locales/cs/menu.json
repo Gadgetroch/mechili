@@ -344,6 +344,8 @@
   "boardSize_standard": "Standardní",
   "boardSize_wide": "Široká",
   "boardSize_deep": "Hluboká",
+  "boardSize_wideDeep": "Široká a hluboká",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Ostrovy",
   "terrainIslandsDesc": "dva ostrovy, mezi nimi úzká šíje, všude kolem moře",
   "replays": "Záznamy",

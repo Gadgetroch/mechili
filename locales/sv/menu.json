@@ -344,6 +344,8 @@
   "boardSize_standard": "Standard",
   "boardSize_wide": "Bred",
   "boardSize_deep": "Djup",
+  "boardSize_wideDeep": "Bred och djup",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Öar",
   "terrainIslandsDesc": "två öar, en smal landbrygga emellan, havet runt omkring",
   "replays": "Repriser",

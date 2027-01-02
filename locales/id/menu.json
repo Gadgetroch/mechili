@@ -344,6 +344,8 @@
   "boardSize_standard": "Standar",
   "boardSize_wide": "Lebar",
   "boardSize_deep": "Dalam",
+  "boardSize_wideDeep": "Lebar dan dalam",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Kepulauan",
   "terrainIslandsDesc": "dua pulau, tanah genting sempit di antaranya, laut di sekelilingnya",
   "replays": "Tayangan ulang",

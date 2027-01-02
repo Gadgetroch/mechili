@@ -17,7 +17,7 @@ import type { MapSize } from './map';
 import type { TerrainShape } from './terrainShapes';
 
 /** the board sizes a generated-terrain room can pick (MAP_PRESETS in scenario/editorDraft.ts) */
-export type GeneratedBoardSize = 'compact' | 'standard' | 'wide' | 'deep';
+export type GeneratedBoardSize = 'compact' | 'standard' | 'wide' | 'deep' | 'wideDeep' | 'ultraMega';
 import type { Team } from './units';
 import { t } from '../i18n';
 import { activeAssetOverlay } from './assets';

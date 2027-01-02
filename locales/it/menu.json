@@ -344,6 +344,8 @@
   "boardSize_standard": "Standard",
   "boardSize_wide": "Larga",
   "boardSize_deep": "Profonda",
+  "boardSize_wideDeep": "Larga e profonda",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Isole",
   "terrainIslandsDesc": "due isole, una stretta lingua di terra tra loro, il mare tutt'intorno",
   "replays": "Replay",

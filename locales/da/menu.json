@@ -344,6 +344,8 @@
   "boardSize_standard": "Standard",
   "boardSize_wide": "Bred",
   "boardSize_deep": "Dyb",
+  "boardSize_wideDeep": "Bred og dyb",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Øer",
   "terrainIslandsDesc": "to øer, en smal landbro imellem, havet hele vejen rundt",
   "replays": "Replays",

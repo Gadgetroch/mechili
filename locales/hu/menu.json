@@ -344,6 +344,8 @@
   "boardSize_standard": "Normál",
   "boardSize_wide": "Széles",
   "boardSize_deep": "Mély",
+  "boardSize_wideDeep": "Széles és mély",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Szigetek",
   "terrainIslandsDesc": "két sziget, köztük keskeny földhíd, körös-körül tenger",
   "replays": "Visszajátszások",

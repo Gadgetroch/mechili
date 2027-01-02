@@ -12,7 +12,7 @@ import type { CustomGameConfig, GeneratedBoardSize } from '../game/net';
 import { MAP_PRESETS } from '../game/scenario/editorDraft';
 
 /** the generated board sizes offered, in this order (tiny leaves no room for the base buildings; compact is on trial) */
-export const GENERATED_BOARD_SIZES: readonly GeneratedBoardSize[] = ['compact', 'standard', 'wide', 'deep'];
+export const GENERATED_BOARD_SIZES: readonly GeneratedBoardSize[] = ['compact', 'standard', 'wide', 'deep', 'wideDeep', 'ultraMega'];
 
 /** a stored / received board size, checked ('standard' when unknown) */
 export function boardSizeOption(value: unknown): GeneratedBoardSize {
