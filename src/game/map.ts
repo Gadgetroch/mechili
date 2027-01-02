@@ -103,6 +103,8 @@ export interface MapSize {
     flankCols: number;
     /** always-neutral band around the whole board (never deployable) */
     rimCells: number;
+    /** extra ground behind each side's territory, at its own edge (GameSettings.flanks says whose it is); omit = none */
+    backRows?: number;
 }
 
 export const STANDARD_MAP: MapSize = {
@@ -637,6 +639,12 @@ export class BattleMap {
 
     /** round 1 restricts deployment to the main zones; the game unlocks these from round 2 */
     flanksUnlocked = false;
+    /**
+     * Whose the strips around a side's territory are (GameSettings.flanks):
+     * 'off' its own, all of them; 'normal' the ones beside it the other side's,
+     * the one behind it its own; 'all' the other side's, all of them.
+     */
+    flanks: 'off' | 'normal' | 'all' = 'normal';
     /** when unlocked, the neutral strip is split between the players (half each) */
     neutralUnlocked = false;
     /**
@@ -765,7 +773,7 @@ export class BattleMap {
         readonly tentPad = false,
     ) {
         this.cols = size.zoneCols + 2 * size.flankCols + 2 * size.rimCells;
-        this.rows = 2 * size.zoneRows + size.neutralRows + 2 * size.rimCells;
+        this.rows = 2 * size.zoneRows + size.neutralRows + 2 * this.homeRow;
         this.width = this.cols * CELL;
         this.height = this.rows * CELL;
         this.halfW = this.width / 2;
@@ -815,22 +823,43 @@ export class BattleMap {
         return (col >= r && col < r + f) || (col >= this.cols - r - f && col < this.cols - r);
     }
 
-    /** rows of a side's territory, measured from its own playable edge (grows into the middle strip once unlocked) */
+    /** the first row of the near side's territory: past the outer rim and the strip behind it (the far side's, counted from the far edge) */
+    get homeRow(): number {
+        return this.size.rimCells + this.backRows;
+    }
+
+    /** how deep the strip behind each side's territory is */
+    get backRows(): number {
+        return this.size.backRows ?? 0;
+    }
+
+    /** whether `cell` lies in the strip behind a side's territory (either side's) */
+    inBackRows(cell: Cell): boolean {
+        return !this.inRim(cell) && (cell.row < this.homeRow || cell.row >= this.rows - this.homeRow);
+    }
+
+    /** ground that belongs to the side across from it: a flank strip */
+    private isStrip(cell: Cell): boolean {
+        if (this.flanks === 'off') return false;
+        return this.inFlankCols(cell.col) || (this.flanks === 'all' && this.inBackRows(cell));
+    }
+
+    /** whether `cell` lies in the near (else far) side's half: the strip behind it, its territory, the strips beside both */
+    private inHalf(cell: Cell, near: boolean): boolean {
+        const depth = this.homeRow + this.ownRows();
+        return near ? cell.row < depth : cell.row >= this.rows - depth;
+    }
+
+    /** rows of a side's territory (without the strip behind it), measured from its {@link homeRow} (grows into the middle strip once unlocked) */
     private ownRows(): number {
         return this.size.zoneRows + (this.neutralUnlocked ? this.size.neutralRows / 2 : 0);
     }
 
-    /** own half minus the opponent's flanks, plus (once unlocked) own flanks beside the opponent's half */
+    /** own half minus the strips that are the opponent's, plus (once unlocked) those around the opponent's half */
     private zoneHalf(cell: Cell, near: boolean): boolean {
         if (this.inRim(cell)) return false;
-        const rim = this.size.rimCells;
-        const zr = this.ownRows();
-        const inNear = cell.row >= rim && cell.row < rim + zr;
-        const inFar = cell.row >= this.rows - rim - zr && cell.row < this.rows - rim;
-        const ownHalf = near ? inNear : inFar;
-        const oppHalf = near ? inFar : inNear;
-        if (!this.inFlankCols(cell.col)) return ownHalf;
-        return this.flanksUnlocked && oppHalf;
+        if (!this.isStrip(cell)) return this.inHalf(cell, near);
+        return this.flanksUnlocked && this.inHalf(cell, !near);
     }
 
     isPlayerCell(cell: Cell): boolean {
@@ -841,16 +870,11 @@ export class BattleMap {
         return this.zoneHalf(cell, this.ownAtFar);
     }
 
-    /** flank strips beside the opponent's half — deployable from round 2 once unlocked */
+    /** flank strips around the opponent's half — deployable from round 2 once unlocked */
     isFlankDeployCell(cell: Cell, team: 'player' | 'enemy'): boolean {
-        if (!this.flanksUnlocked || this.inRim(cell) || !this.inFlankCols(cell.col)) return false;
+        if (!this.flanksUnlocked || this.inRim(cell) || !this.isStrip(cell)) return false;
         const near = team === 'player' ? !this.ownAtFar : this.ownAtFar;
-        const rim = this.size.rimCells;
-        const zr = this.ownRows();
-        const oppHalf = near
-            ? cell.row >= this.rows - rim - zr && cell.row < this.rows - rim
-            : cell.row >= rim && cell.row < rim + zr;
-        return oppHalf;
+        return this.inHalf(cell, !near);
     }
 
     /**
@@ -866,20 +890,21 @@ export class BattleMap {
     }
 
     /**
-     * Whether `cell` is a zone's outermost column beside a flank strip — the
+     * Whether `cell` is a zone's outermost tile beside a flank strip — the
      * tile next to where the other side's flank packs deploy (whether the
      * flanks are unlocked yet or not, so a wall placed early stays legal).
      */
     isFlankEdgeCell(cell: Cell): boolean {
-        if (this.inRim(cell) || this.inFlankCols(cell.col)) return false;
-        return this.inFlankCols(cell.col - 1) || this.inFlankCols(cell.col + 1);
+        if (this.inRim(cell) || this.isStrip(cell)) return false;
+        const { col, row } = cell;
+        const beside = [{ col: col - 1, row }, { col: col + 1, row }, { col, row: row - 1 }, { col, row: row + 1 }];
+        return beside.some((c) => !this.inRim(c) && this.isStrip(c));
     }
 
     /** center row of a team's main zone (near = row 0 side, the +z edge) */
     zoneCenterRow(near: boolean): number {
-        const rim = this.size.rimCells;
         const half = Math.floor(this.size.zoneRows / 2);
-        return near ? rim + half : this.rows - 1 - rim - half;
+        return near ? this.homeRow + half : this.rows - 1 - this.homeRow - half;
     }
 
     private readonly reliefNoise = makeValueNoise(9241);
@@ -974,7 +999,7 @@ export class BattleMap {
             const side = z >= 0 ? 1 : -1;
             const xs = x * side; // side-local: the enemy's plateau is the mirror image
             const zs = z * side;
-            const keepZ = this.halfH - rimW - zoneDepth * BASE_ANCHORS.stronghold.rowFrac;
+            const keepZ = this.halfH - this.homeRow * CELL - zoneDepth * BASE_ANCHORS.stronghold.rowFrac;
             const cz = keepZ + 2.4;
             const dx = xs;
             const dz = zs - cz;
@@ -1173,7 +1198,7 @@ export class BattleMap {
         const az = Math.abs(z);
         const wob = (this.reliefNoise(ax / 26 + 14.1, az / 26 + 3.7) - 0.5) * 2 * I.wobble;
         // the island: a round-cornered rectangle from the front water line to the back one
-        const halfZ = (I.back - I.front) / 2;
+        const halfZ = (I.back + this.backRows * CELL - I.front) / 2;
         const qx = ax - (I.side - I.round);
         const qz = Math.abs(az - (I.front + halfZ)) - (halfZ - I.round);
         const ox = qx > 0 ? qx : 0;
@@ -1236,7 +1261,7 @@ export class BattleMap {
         ];
         for (const a of specs) {
             const x = -this.halfW + (rimCells + flankCols + zoneCols * a.xFrac) * CELL;
-            const z = this.halfH - (rimCells + zoneRows * a.rowFrac) * CELL;
+            const z = this.halfH - (this.homeRow + zoneRows * a.rowFrac) * CELL;
             anchors.push({ x, z, r: a.r }, { x: -x, z: -z, r: a.r });
         }
         return anchors;
@@ -3231,10 +3256,16 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         const midX = midCol * cellPx;
         // which on-texture rect (top or bottom) is actually MY OWN zone
         const myZoneIsTop = this.ownAtFar;
-        const mainLeft = rimPx + flankPx;
-        const mainRight = w - rimPx - flankPx;
-        const myY = myZoneIsTop ? rimPx : h - rimPx - zonePx;
-        const enemyY = myZoneIsTop ? h - rimPx - zonePx : rimPx;
+        const backPx = this.backRows * cellPx;
+        // (a strip that is its own side's belongs to the main zone: the sides' without
+        // flanks, the one behind unless all flanks are on)
+        const mainLeft = rimPx + (this.flanks === 'off' ? 0 : flankPx);
+        const mainRight = w - mainLeft;
+        const halfPx = backPx + zonePx;
+        const mainEdge = rimPx + (this.flanks === 'all' ? backPx : 0);
+        const mainPx = rimPx + halfPx - mainEdge;
+        const myY = myZoneIsTop ? mainEdge : h - mainEdge - mainPx;
+        const enemyY = myZoneIsTop ? h - mainEdge - mainPx : mainEdge;
         const myTint = myZoneIsTop ? farTint : nearTint;
         const enemyTint = myZoneIsTop ? nearTint : farTint;
 
@@ -3243,12 +3274,19 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         // OPPONENT's half (crossed rule; each at the map edge, so it's in one lane).
         const box = (x: number, y: number, zw: number, zh: number): BoardRect => [x, y, x + zw, y + zh];
         const placeable: BoardRect[] = [];
-        if (lane === 'full') placeable.push(box(mainLeft, myY, mainRight - mainLeft, zonePx));
-        else if (lane === 'left') placeable.push(box(mainLeft, myY, midX - mainLeft, zonePx));
-        else placeable.push(box(midX, myY, mainRight - midX, zonePx));
-        if (this.flanksUnlocked) {
-            if (lane !== 'right') placeable.push(box(rimPx, enemyY, flankPx, zonePx));
-            if (lane !== 'left') placeable.push(box(w - rimPx - flankPx, enemyY, flankPx, zonePx));
+        if (lane === 'full') placeable.push(box(mainLeft, myY, mainRight - mainLeft, mainPx));
+        else if (lane === 'left') placeable.push(box(mainLeft, myY, midX - mainLeft, mainPx));
+        else placeable.push(box(midX, myY, mainRight - midX, mainPx));
+        if (this.flanksUnlocked && this.flanks !== 'off') {
+            const stripY = myZoneIsTop ? h - rimPx - halfPx : rimPx;
+            if (lane !== 'right') placeable.push(box(rimPx, stripY, flankPx, halfPx));
+            if (lane !== 'left') placeable.push(box(w - rimPx - flankPx, stripY, flankPx, halfPx));
+            if (this.flanks === 'all' && backPx > 0) {
+                // the strip behind the opponent's territory, between the two beside it
+                const x0 = lane === 'right' ? midX : mainLeft;
+                const x1 = lane === 'left' ? midX : mainRight;
+                placeable.push(box(x0, myZoneIsTop ? h - rimPx - backPx : rimPx, x1 - x0, backPx));
+            }
         }
 
         // Everything on the board I can't place on is darkened (its own layer below,
@@ -3257,9 +3295,9 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         // outlines: my ground in my colour, my ally's lane faintly, the enemy zone faintly
         const outline = (rect: BoardRect, tint: string, alpha: number, width: number): BoardStroke => ({ rect, width, color: `${tint} ${alpha})` });
         const strokes = placeable.map((rect) => outline(rect, myTint, 0.55, 3));
-        if (lane === 'left') strokes.push(outline(box(midX, myY, mainRight - midX, zonePx), myTint, 0.22, 2));
-        if (lane === 'right') strokes.push(outline(box(mainLeft, myY, midX - mainLeft, zonePx), myTint, 0.22, 2));
-        strokes.push(outline(box(mainLeft, enemyY, mainRight - mainLeft, zonePx), enemyTint, 0.3, 2));
+        if (lane === 'left') strokes.push(outline(box(midX, myY, mainRight - midX, mainPx), myTint, 0.22, 2));
+        if (lane === 'right') strokes.push(outline(box(mainLeft, myY, midX - mainLeft, mainPx), myTint, 0.22, 2));
+        strokes.push(outline(box(mainLeft, enemyY, mainRight - mainLeft, mainPx), enemyTint, 0.3, 2));
 
         // tile grid — playable band only; outer rim stays clear so it reads as terrain.
         // The always-on overlay draws only the grid's outer edge; the single-cell lines
@@ -3276,7 +3314,7 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
         // duo/2v2: a dashed line marking where MY OWN lane ends within my own zone — laneOk
         // enforces this strictly (a click past it is rejected), so without this there's no
         // visual cue at all for where a seat may actually place
-        if (lane !== 'full') markers.push({ rect: [midX - 1.5, myY, midX + 1.5, myY + zonePx], width: 3, color: t.laneLine, dash: [14, 10] });
+        if (lane !== 'full') markers.push({ rect: [midX - 1.5, myY, midX + 1.5, myY + mainPx], width: 3, color: t.laneLine, dash: [14, 10] });
 
         // follows the ground relief so grid lines hug the terrain
         const geometry = new PlaneGeometry(this.width, this.height, this.cols * 2, this.rows * 2);

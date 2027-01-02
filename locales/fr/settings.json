@@ -323,6 +323,14 @@
     "postFx": "Post-traitement",
     "postFxHint": "lueur, vignette et netteté ; Ultra ajoute du contraste local"
   },
+  "flanks": {
+    "normal": "Flancs",
+    "normalNote": "dès la manche 2, tu peux déployer à côté de la moitié ennemie",
+    "off": "Désactivés",
+    "offNote": "personne ne prend à revers, les bandes à côté de ta moitié sont à toi",
+    "all": "Tous les flancs",
+    "allNote": "dès la manche 2, tu peux déployer à côté et derrière la moitié ennemie"
+  },
   "walls": {
     "off": "Désactivés",
     "normal": "Normal",

@@ -323,6 +323,14 @@
     "postFx": "Kesan pasca",
     "postFxHint": "cahaya, vinyet dan penajaman; Ultra menambah kontras setempat"
   },
+  "flanks": {
+    "normal": "Sisi",
+    "normalNote": "dari pusingan 2 anda boleh menempatkan di sebelah separuh musuh",
+    "off": "Mati",
+    "offNote": "tiada serangan sisi, jalur di sebelah separuh anda milik anda",
+    "all": "Semua sisi",
+    "allNote": "dari pusingan 2 anda boleh menempatkan di sebelah dan di belakang separuh musuh"
+  },
   "walls": {
     "off": "Mati",
     "normal": "Biasa",

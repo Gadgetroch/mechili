@@ -323,6 +323,14 @@
     "postFx": "Posefectos",
     "postFxHint": "resplandor, viñeta y nitidez; Ultra añade contraste local"
   },
+  "flanks": {
+    "normal": "Flancos",
+    "normalNote": "desde la ronda 2 puedes desplegar junto a la mitad enemiga",
+    "off": "Desactivados",
+    "offNote": "nadie flanquea, las franjas junto a tu mitad son tuyas",
+    "all": "Todos los flancos",
+    "allNote": "desde la ronda 2 puedes desplegar junto a la mitad enemiga y detrás de ella"
+  },
   "walls": {
     "off": "Desactivadas",
     "normal": "Normal",

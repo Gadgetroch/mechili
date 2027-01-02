@@ -324,6 +324,14 @@
     "postFx": "Post effects",
     "postFxHint": "glow, vignette & sharpening; Ultra adds local contrast"
   },
+  "flanks": {
+    "normal": "Flanks",
+    "normalNote": "from round 2 on you may deploy beside the enemy's half",
+    "off": "Off",
+    "offNote": "nobody flanks, the strips beside your own half are yours",
+    "all": "All flanks",
+    "allNote": "from round 2 on you may deploy beside and behind the enemy's half"
+  },
   "walls": {
     "off": "Off",
     "normal": "Normal",

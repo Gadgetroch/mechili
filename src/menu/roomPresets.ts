@@ -15,6 +15,7 @@ import { roundCardAlgorithmById } from '../game/roundCardAlgorithms';
 import {
     CLASSIC_MONEY_FACTOR,
     commanderHpFactorOption,
+    flanksModeOption,
     moneyFactorOption,
     postedUnitsModeOption,
     resolveFixedSideHp,
@@ -40,6 +41,7 @@ export type RoomPresetValues = Required<
         | 'commanderHpFactor'
         | 'fixedSideHp'
         | 'walls'
+        | 'flanks'
         | 'postedUnits'
         | 'seasons'
         | 'strongholdMode'
@@ -68,6 +70,8 @@ const ALL_ROOM_PRESETS: readonly RoomPreset[] = [
             commanderHpFactor: 1,
             fixedSideHp: null,
             walls: 'normal',
+            // nobody flanks (the Komtur comes from the sides): more room for the packs
+            flanks: 'off',
             // the archers on walls and buildings only defend (they don't score, take no buy)
             postedUnits: 'passive',
             seasons: 'fourRoundSeasons',
@@ -89,6 +93,7 @@ const ALL_ROOM_PRESETS: readonly RoomPreset[] = [
             commanderHpFactor: 1,
             fixedSideHp: null,
             walls: 'off',
+            flanks: 'normal',
             postedUnits: 'passive',
             seasons: 'year',
             strongholdMode: 'none',
@@ -110,6 +115,7 @@ const ALL_ROOM_PRESETS: readonly RoomPreset[] = [
             commanderHpFactor: 1,
             fixedSideHp: null,
             walls: 'prebuilt',
+            flanks: 'normal',
             postedUnits: 'passive',
             seasons: 'year',
             strongholdMode: 'lifeline',
@@ -131,6 +137,7 @@ const ALL_ROOM_PRESETS: readonly RoomPreset[] = [
             commanderHpFactor: 2,
             fixedSideHp: null,
             walls: 'normal',
+            flanks: 'normal',
             postedUnits: 'passive',
             seasons: 'year',
             strongholdMode: 'lifeline',
@@ -156,6 +163,7 @@ function presetValuesOf(cfg: Partial<CustomGameConfig>): RoomPresetValues {
         commanderHpFactor: commanderHpFactorOption(cfg.commanderHpFactor),
         fixedSideHp: resolveFixedSideHp(cfg.fixedSideHp),
         walls: wallsModeOption(cfg.walls),
+        flanks: flanksModeOption(cfg.flanks),
         postedUnits: postedUnitsModeOption(cfg.postedUnits),
         seasons: seasonsModeOption(cfg.seasons),
         strongholdMode: strongholdModeOption(cfg.strongholdMode),

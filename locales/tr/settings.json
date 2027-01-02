@@ -323,6 +323,14 @@
     "postFx": "Son efektler",
     "postFxHint": "parlama, vinyet ve keskinleştirme; Ultra yerel kontrast ekler"
   },
+  "flanks": {
+    "normal": "Kanatlar",
+    "normalNote": "2. turdan itibaren düşman yarısının yanına yerleştirebilirsin",
+    "off": "Kapalı",
+    "offNote": "kimse kuşatamaz, kendi yarının yanındaki şeritler senindir",
+    "all": "Tüm kanatlar",
+    "allNote": "2. turdan itibaren düşman yarısının yanına ve arkasına yerleştirebilirsin"
+  },
   "walls": {
     "off": "Kapalı",
     "normal": "Normal",

@@ -323,6 +323,14 @@
     "postFx": "Hiệu ứng hậu kỳ",
     "postFxHint": "phát sáng, viền tối và làm nét; Ultra thêm tương phản cục bộ"
   },
+  "flanks": {
+    "normal": "Hai sườn",
+    "normalNote": "từ vòng 2 bạn có thể bố trí bên cạnh nửa sân địch",
+    "off": "Tắt",
+    "offNote": "không ai đánh sườn, dải đất bên cạnh nửa sân của bạn là của bạn",
+    "all": "Mọi phía",
+    "allNote": "từ vòng 2 bạn có thể bố trí bên cạnh và phía sau nửa sân địch"
+  },
   "walls": {
     "off": "Tắt",
     "normal": "Bình thường",

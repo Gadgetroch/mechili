@@ -323,6 +323,14 @@
     "postFx": "Post-efecte",
     "postFxHint": "strălucire, vignetă și claritate; Ultra adaugă contrast local"
   },
+  "flanks": {
+    "normal": "Flancuri",
+    "normalNote": "din runda 2 poți desfășura lângă jumătatea inamică",
+    "off": "Oprite",
+    "offNote": "nimeni nu flanchează, fâșiile de lângă jumătatea ta sunt ale tale",
+    "all": "Toate flancurile",
+    "allNote": "din runda 2 poți desfășura lângă jumătatea inamică și în spatele ei"
+  },
   "walls": {
     "off": "Oprite",
     "normal": "Normal",

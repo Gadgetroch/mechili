@@ -256,6 +256,8 @@ export interface GameSettings {
     startMoney: number;
     /** what the Stronghold is worth this match (see {@link StrongholdMode}) */
     strongholdMode: StrongholdMode;
+    /** whose the strips around a side's territory are ({@link FlanksMode}); unset = normal */
+    flanks?: FlanksMode;
     /** Stone Walls this match (see {@link WallsMode}); omit = 'normal' */
     walls?: WallsMode;
     /** units posted on walls and buildings (see {@link PostedUnitsMode}); omit = 'normal' */
@@ -641,6 +643,42 @@ export function formatStrongholdModeOption(o: StrongholdModeOption): string {
 export type WallsMode = 'off' | 'normal' | 'prebuilt' | 'prebuiltArchers';
 export const WALLS_MODES: readonly WallsMode[] = ['off', 'normal', 'prebuilt', 'prebuiltArchers'];
 export const DEFAULT_WALLS_MODE: WallsMode = 'normal';
+
+/**
+ * The strips around each side's territory: one on either side of it, and (on boards
+ * with {@link MapSize.backRows}) one behind it.
+ *
+ * - `normal` — each side deploys on the strips beside the OTHER side's half, from
+ *              round 2 on, and its packs arrive there slowly the first time.
+ *              The strip behind a side's territory is its own ground.
+ * - `off`    — nobody flanks: every strip around a side's territory is its own
+ *              ground, from round 1 on. Commanders that only help a flank aren't offered.
+ * - `all`    — as normal, and the strip BEHIND the other side's territory too.
+ */
+export type FlanksMode = 'off' | 'normal' | 'all';
+export const FLANKS_MODES: readonly FlanksMode[] = ['off', 'normal', 'all'];
+/** what an omitted value means (old saves, replays, scenarios) — the menu's default is the Standard preset's */
+export const DEFAULT_FLANKS_MODE: FlanksMode = 'normal';
+
+export function flanksModeOption(raw: unknown): FlanksMode {
+    return FLANKS_MODES.includes(raw as FlanksMode) ? (raw as FlanksMode) : DEFAULT_FLANKS_MODE;
+}
+
+/** the mode's name in the current language */
+export function flanksModeName(mode: FlanksMode): string {
+    return t(`settings:flanks.${mode}`, { defaultValue: { off: 'Off', normal: 'Flanks', all: 'All flanks' }[mode] });
+}
+
+/** what the mode does, in the current language */
+export function flanksModeNote(mode: FlanksMode): string {
+    return t(`settings:flanks.${mode}Note`, {
+        defaultValue: {
+            normal: "from round 2 on you may deploy beside the enemy's half",
+            off: 'nobody flanks, the strips beside your own half are yours',
+            all: "from round 2 on you may deploy beside and behind the enemy's half",
+        }[mode],
+    });
+}
 
 /** Snap anything off the wire, a save or a URL onto a known mode. */
 export function wallsModeOption(raw: unknown): WallsMode {
@@ -1056,6 +1094,7 @@ export function normalizeGameSettings(settings: GameSettings): GameSettings {
         startMoney: resolveStartMoney(settings.startMoney),
         strongholdMode: strongholdModeOption(settings.strongholdMode),
         walls: wallsModeOption(settings.walls),
+        flanks: flanksModeOption(settings.flanks),
         postedUnits: postedUnitsModeOption(settings.postedUnits),
         seasons: seasonsModeOption(settings.seasons),
         climb: settings.climb
@@ -1534,15 +1573,24 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                     }),
                 },
                 {
-                    label: t('settings:sheet.flankGrace', { defaultValue: 'Flank grace' }),
-                    value: t('settings:sheet.flankGraceValue', {
-                        seconds: settings.deploy.flankSpawnSeconds,
-                        defaultValue: `${settings.deploy.flankSpawnSeconds}s`,
-                    }),
-                    note: t('settings:sheet.flankGraceNote', {
-                        defaultValue: 'first flank deploys once flanks open',
-                    }),
+                    label: t('menu:flanks', { defaultValue: 'Flanks' }),
+                    value: flanksModeName(flanksModeOption(settings.flanks)),
+                    note: flanksModeNote(flanksModeOption(settings.flanks)),
                 },
+                ...(flanksModeOption(settings.flanks) === 'off'
+                    ? []
+                    : [
+                          {
+                              label: t('settings:sheet.flankGrace', { defaultValue: 'Flank grace' }),
+                              value: t('settings:sheet.flankGraceValue', {
+                                  seconds: settings.deploy.flankSpawnSeconds,
+                                  defaultValue: `${settings.deploy.flankSpawnSeconds}s`,
+                              }),
+                              note: t('settings:sheet.flankGraceNote', {
+                                  defaultValue: 'first flank deploys once flanks open',
+                              }),
+                          },
+                      ]),
             ],
         },
         {

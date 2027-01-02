@@ -11,7 +11,7 @@ import type { Loadout } from './techCatalog';
 import type { CanonicalSeatDef, SeatId } from './seats';
 import type { LevelRef } from './level';
 import { answerLevelMessage, LevelDownload, matchLevelOffer } from './levelSync';
-import type { GameSettings, PostedUnitsMode, StrongholdMode, WallsMode } from './settings';
+import type { GameSettings, PostedUnitsMode, StrongholdMode, FlanksMode, WallsMode } from './settings';
 import type { SeasonsMode } from './seasons';
 import type { MapSize } from './map';
 import type { TerrainShape } from './terrainShapes';
@@ -355,6 +355,8 @@ export interface CustomGameConfig {
     startPackSize?: number;
     /** Stone Walls: off / normal / prebuilt (see GameSettings.walls); omit = normal */
     walls?: WallsMode;
+    /** the strips around a side's territory: off / normal / all (GameSettings.flanks); omit = normal */
+    flanks?: FlanksMode;
     /** units posted on walls and buildings: normal / passive / passiveCheap (GameSettings.postedUnits); omit = normal */
     postedUnits?: PostedUnitsMode;
     /** which seasons the rounds run through (seasons.ts); omit = random season */

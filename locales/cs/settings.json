@@ -323,6 +323,14 @@
     "postFx": "Postefekty",
     "postFxHint": "záře, vinětace a doostření; Ultra přidává místní kontrast"
   },
+  "flanks": {
+    "normal": "Křídla",
+    "normalNote": "od 2. kola můžeš stavět vedle nepřátelské poloviny",
+    "off": "Vypnuto",
+    "offNote": "nikdo neobchází, pruhy vedle tvé poloviny jsou tvoje",
+    "all": "Všechna křídla",
+    "allNote": "od 2. kola můžeš stavět vedle nepřátelské poloviny i za ní"
+  },
   "walls": {
     "off": "Vypnuto",
     "normal": "Normální",

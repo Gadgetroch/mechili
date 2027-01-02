@@ -391,7 +391,7 @@ function newCloudLife(rank: number): CloudLife {
 
 /**
  * How far past the board edge a lake may begin: beyond the forest horde's spawn band (game.ts
- * HORDE_PACK_FAR = 58, camps 40–55) with a margin, so every wave camps and walks in on dry ground
+ * HORDE_PACK_FAR = 58, camps 24–32) with a margin, so every wave camps and walks in on dry ground
  * whatever the lake layout. Absolute (the horde band does not scale with OUTER_SCALE).
  */
 const LAKE_CLEAR_OUT = 64;
@@ -3749,15 +3749,18 @@ export class Scenery {
 
     /** trees hidden by {@link setForestClearings}, with the matrices that bring them back */
     private clearedTrees = new Map<InstancedMesh, Map<number, Matrix4>>();
+    /** the disks open right now: trees that finish loading later are cleared from them too */
+    forestClearings: readonly { x: number; z: number; r: number }[] = [];
 
     /**
      * Open clearings in the forest for now: every tall decoration (trees, tall
      * bushes) inside these disks shrinks away, with its shadow — the flowers and
      * grass stay. The next call puts back what the last one hid, then clears its
-     * own disks (none: everything stands again). Used for the Komtur's camps, so
+     * own disks (none: everything stands again). Used for the Komtur's packs, so
      * his packs aren't lost behind the trunks. Render-only.
      */
     setForestClearings(circles: readonly { x: number; z: number; r: number }[]): void {
+        this.forestClearings = circles;
         const m = this.reseatMat;
         // first everything back where it stood
         for (const [mesh, hidden] of this.clearedTrees) {
@@ -3792,6 +3795,12 @@ export class Scenery {
         }
         this.treeShadows.setClearings(circles);
         if (this.sunLight) this.treeShadows.update(this.sunLight.position, this.sunLight.intensity);
+    }
+
+    /** the trees have loaded (they come after the match began): the open clearings reach them as well */
+    private vegetationLoaded(): void {
+        void this.rebuildAuthoredPlantMeshes();
+        if (this.forestClearings.length > 0) this.setForestClearings(this.forestClearings);
     }
 
     /** Drop decoration instances inside a disk (procedural trees/props) and their shadows. */
@@ -4574,7 +4583,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
             ((land && drawnGroundHeight(land, x, z)) ?? this.terrainHeight(x, z)) + boardRelief(x, z);
 
         if (this.quality === 'low') {
-            void this.addHqVegetation(map, rng, { forestSpot, fieldSpot, groundY }).then(() => this.rebuildAuthoredPlantMeshes());
+            void this.addHqVegetation(map, rng, { forestSpot, fieldSpot, groundY }).then(() => this.vegetationLoaded());
             return;
         }
 
@@ -4924,7 +4933,7 @@ ${OUTER_MOUNTAIN_LIGHTING_GLSL}`;
                 fieldSpot,
                 groundY,
             }).then(() => {
-                void this.rebuildAuthoredPlantMeshes();
+                this.vegetationLoaded();
             });
         } else {
             void this.rebuildAuthoredPlantMeshes();

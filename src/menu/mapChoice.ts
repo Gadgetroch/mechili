@@ -19,9 +19,10 @@ export function boardSizeOption(value: unknown): GeneratedBoardSize {
     return GENERATED_BOARD_SIZES.includes(value as GeneratedBoardSize) ? (value as GeneratedBoardSize) : 'standard';
 }
 
-/** the board of a generated-terrain match */
+/** the board of a generated-terrain match, with a strip behind each side's territory as deep as the ones beside it are wide */
 export function generatedBoard(size: GeneratedBoardSize | undefined): MapSize {
-    return { ...MAP_PRESETS[boardSizeOption(size)] };
+    const board = MAP_PRESETS[boardSizeOption(size)];
+    return { ...board, backRows: board.flankCols };
 }
 
 /** a generated size as a select value ('' = standard, as before there were sizes) */

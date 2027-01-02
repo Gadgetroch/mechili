@@ -324,6 +324,14 @@
     "postFxHint": "Leuchten, Vignette & Schärfe; Ultra dazu lokaler Kontrast"
   },
   "mpHintMatchmaking": "Online-Räume über PeerJS + Serverliste. Internetverbindung erforderlich.",
+  "flanks": {
+    "normal": "Flanken",
+    "normalNote": "ab Runde 2 darfst du neben der gegnerischen Hälfte aufstellen",
+    "off": "Aus",
+    "offNote": "niemand flankiert, die Streifen neben deiner Hälfte gehören dir",
+    "all": "Alle Flanken",
+    "allNote": "ab Runde 2 darfst du neben und hinter der gegnerischen Hälfte aufstellen"
+  },
   "walls": {
     "off": "Aus",
     "normal": "Normal",

@@ -323,6 +323,14 @@
     "postFx": "Nabewerking",
     "postFxHint": "gloed, vignet en verscherping; Ultra voegt lokaal contrast toe"
   },
+  "flanks": {
+    "normal": "Flanken",
+    "normalNote": "vanaf ronde 2 mag je naast de vijandelijke helft opstellen",
+    "off": "Uit",
+    "offNote": "niemand flankeert, de stroken naast je eigen helft zijn van jou",
+    "all": "Alle flanken",
+    "allNote": "vanaf ronde 2 mag je naast en achter de vijandelijke helft opstellen"
+  },
   "walls": {
     "off": "Uit",
     "normal": "Normaal",

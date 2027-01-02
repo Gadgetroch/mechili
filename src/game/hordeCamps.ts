@@ -2,9 +2,9 @@ import { detCos, detSin } from './detMath';
 import { outerHeightAt } from './map';
 
 /**
- * Where a horde wave comes out of the woods: two camps past the board edge,
- * swung toward whoever leads, and the packs scattered around them — clear of
- * the lakes. Deterministic (det trig, the caller's seeded rng), so every
+ * Where a horde wave comes out of the woods: one camp past the board edge, on
+ * the left and the right in turn and swung toward whoever leads, its packs
+ * lined up along the edge — clear of the lakes. Deterministic (det trig, the caller's seeded rng), so every
  * client spawns the same wave. Game spawns the packs (spawnHordeWave).
  */
 
@@ -14,37 +14,45 @@ interface BoardExtent {
     halfH: number;
 }
 
-/** one wave's camps and the maths behind them (mechiliHorde() reads it back) */
+/** one wave's camp and the maths behind it (mechiliHorde() reads it back) */
 export interface HordeWave {
     leaderSign: number;
     ahead: number;
     spread: number;
     base: number;
     out: number;
-    camps: { x: number; z: number }[];
+    /** which side of the board it comes from: -1 the -x side, 1 the +x side */
+    side: number;
+    camp: { x: number; z: number };
 }
 
 /**
- * Camps sit this far past the board edge: already inside the tree line (the
+ * A camp sits this far past the board edge: already inside the tree line (the
  * belt ramps up from 8), and nearer than the closest lake (~66, see
  * scenery.ts), so a wave walks in out of the woods, arrives soon, and has no
  * water to wade through.
  */
-const HORDE_CAMP_NEAR = 40;
-const HORDE_CAMP_FAR = 55;
-/** a pack may scatter around its camp within this band past the edge */
+const HORDE_CAMP_NEAR = 24;
+const HORDE_CAMP_FAR = 32;
+/** the packs stand within this band past the edge */
 const HORDE_PACK_NEAR = 18;
 const HORDE_PACK_FAR = 58; // (scenery.ts LAKE_CLEAR_OUT keeps every lake past this band — change them together)
 /**
- * Where the two camps stand, as an angle either side of the direction the
- * leader's half lies in (seen from the middle of the board). Even standing
- * puts them at a right angle — pure left and right, the same walk for both
- * players; a growing lead swings both toward the leader until they come out
- * of the woods behind their keep. They never close past the minimum, or the
- * two camps would be one pile.
+ * Where the camp stands, as an angle off the direction the leader's half lies
+ * in (seen from the middle of the board). Even standing puts it at a right
+ * angle — pure left or right, the same walk for both players; a growing lead
+ * swings it toward the leader until it comes out of the woods behind their
+ * keep, never closer to the middle than the minimum.
  */
 const HORDE_CAMP_SPREAD_EVEN = Math.PI / 2;
 const HORDE_CAMP_SPREAD_MIN = (20 * Math.PI) / 180;
+/** the packs stand shoulder to shoulder: room between two of them, beside and behind */
+const HORDE_LINE_GAP = 0;
+const HORDE_LINE_DEPTH = 9;
+/** the army stands in one block, about this many times as wide (along the edge) as it is deep */
+const HORDE_BLOCK_ASPECT = 2.5;
+/** lines at most, so the block stays inside the band; past it, it grows wider */
+const HORDE_LINES_MAX = 5;
 /** nudges tried when a camp spot would start in (or walk through) water */
 const HORDE_CAMP_RETRIES = 12;
 
@@ -75,37 +83,33 @@ function hordeSpotOnRay(
 export const HORDE_RING_NEAR = 45;
 /** ring extends this much further past HORDE_RING_NEAR */
 export const HORDE_RING_SPAN = 80;
-/** bounded, deterministic retries when a candidate spot's straight walk to
- *  center would cross deep water */
-const HORDE_SPAWN_ATTEMPTS = 24;
 /** points sampled along that straight walk (besides the spawn point itself) */
 const HORDE_PATH_SAMPLES = 8;
 /** worldHeightAt below this reads as deep water (per HORDE_MODE_NOTES.md) */
 const HORDE_LAKE_HEIGHT = -0.5;
 
 /**
- * The two camps of one wave. One angle either side of the leader's
- * direction (see {@link HORDE_CAMP_SPREAD_EVEN}), turned into a point by
+ * The camp of one wave, on the `side` given. Its angle off the leader's
+ * direction (see {@link HORDE_CAMP_SPREAD_EVEN}) is turned into a point by
  * walking out from the middle until the spot sits `HORDE_CAMP_NEAR..FAR`
  * past the board edge.
- *
- * A spot whose straight walk hits water is pulled nearer first (lakes
- * start further out than any camp) and only then nudged sideways, so the
- * pair stays as symmetric as the ground allows.
  */
-export function hordeCampSpots(
+export function hordeCampSpot(
     map: BoardExtent,
     rng: () => number,
     leaderSign: number,
     ahead: number,
+    /** -1 or 1, see {@link HordeWave.side} */
+    side: number,
 ): HordeWave {
     const lead = Math.min(1, Math.abs(ahead));
     const spread = HORDE_CAMP_SPREAD_MIN + (HORDE_CAMP_SPREAD_EVEN - HORDE_CAMP_SPREAD_MIN) * (1 - lead);
     // 0 points along +z; the leader's half decides which way that is
     const base = leaderSign >= 0 ? 0 : Math.PI;
     const out = HORDE_CAMP_NEAR + rng() * (HORDE_CAMP_FAR - HORDE_CAMP_NEAR);
-    const camps = [base - spread, base + spread].map((angle) => hordeCampAt(map, angle, out));
-    return { leaderSign, ahead, spread, base, out, camps };
+    // (seen from the far half, +x lies the other way round)
+    const camp = hordeCampAt(map, base + spread * side * (leaderSign >= 0 ? 1 : -1), out);
+    return { leaderSign, ahead, spread, base, out, side, camp };
 }
 
 /**
@@ -126,30 +130,74 @@ function hordeCampAt(map: BoardExtent, angle: number, out: number): { x: number;
     return fallback ?? hordeSpotOnRay(angle, out, map.halfW, map.halfH);
 }
 
+/** where a pack stands; `rotated`: its front runs along z (a quarter turn), as the edge left and right of the board does */
+export interface HordeSpot {
+    x: number;
+    z: number;
+    rotated: boolean;
+}
+
 /**
- * Scatter a pack near a camp anchor while staying in the forest ring and
- * clear of lakes. Radius grows with how many packs share the camp.
+ * Where the packs of a wave stand: one tight block round the camp, its lines
+ * along the board's edge (round the corner where one reaches it), the packs in
+ * random order. `widths`: each pack's front.
  */
-export function findHordeSpotNear(
+export function hordeLineSpots(
     map: BoardExtent,
     rng: () => number,
     camp: { x: number; z: number },
-    campPacks: number,
-): { x: number; z: number } | null {
-    // ~12 wu for a lone pack; ~34 for 10; capped so we stay in the annulus
-    const scatter = Math.min(48, 10 + Math.max(1, campPacks) * 2.4);
-    for (let attempt = 0; attempt < HORDE_SPAWN_ATTEMPTS; attempt++) {
-        const ang = rng() * Math.PI * 2;
-        const r = rng() * scatter;
-        const x = camp.x + detCos(ang) * r;
-        const z = camp.z + detSin(ang) * r;
-        // stay in the camp's own band: off the board, short of the lakes
-        const d = Math.max(Math.abs(x) - map.halfW, Math.abs(z) - map.halfH, 0);
-        if (d < HORDE_PACK_NEAR || d > HORDE_PACK_FAR) continue;
-        if (hordePathCrossesWater(x, z)) continue;
-        return { x, z };
+    widths: readonly number[],
+): HordeSpot[] {
+    const order = widths.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+        const k = Math.floor(rng() * (i + 1));
+        [order[i], order[k]] = [order[k]!, order[i]!];
     }
-    return null;
+    const full = widths.reduce((sum, w) => sum + w + HORDE_LINE_GAP, 0);
+    const lines = Math.min(HORDE_LINES_MAX, Math.max(1, Math.round(Math.sqrt(full / (HORDE_BLOCK_ASPECT * HORDE_LINE_DEPTH)))));
+    const campOut = Math.max(Math.abs(camp.x) - map.halfW, Math.abs(camp.z) - map.halfH);
+    // the lines lie round the camp's own distance, all of them inside the band
+    const reach = ((lines - 1) * HORDE_LINE_DEPTH) / 2;
+    const middle = Math.min(HORDE_PACK_FAR - 3 - reach, Math.max(HORDE_PACK_NEAR + 3 + reach, campOut));
+    const spots: HordeSpot[] = [];
+    for (let line = 0; line < lines; line++) {
+        const row = order.filter((_, n) => n % lines === line);
+        const length = row.reduce((sum, i) => sum + widths[i]! + HORDE_LINE_GAP, 0);
+        let along = -length / 2;
+        for (const i of row) {
+            const step = widths[i]! + HORDE_LINE_GAP;
+            const at = along + step / 2;
+            along += step;
+            // not drawn with a ruler
+            const out = middle - reach + line * HORDE_LINE_DEPTH + (rng() - 0.5) * 2;
+            let spot = edgeSpot(map, camp, at, out);
+            // the lakes lie past the band: nearer the edge is drier
+            for (let pull = 6; pull <= 36 && hordePathCrossesWater(spot.x, spot.z); pull += 6) {
+                spot = edgeSpot(map, camp, at, Math.max(HORDE_PACK_NEAR, out - pull));
+            }
+            spots[i] = spot;
+        }
+    }
+    return spots;
+}
+
+/** the point `along` the board's edge from where `camp` lies, `out` past it (round one corner at most) */
+function edgeSpot(map: BoardExtent, camp: { x: number; z: number }, along: number, out: number): HordeSpot {
+    const w = map.halfW + out;
+    const h = map.halfH + out;
+    const sx = camp.x < 0 ? -1 : 1;
+    const sz = camp.z < 0 ? -1 : 1;
+    // whichever edge the camp lies behind, `u` runs along it and `limit` is its corner
+    const beside = Math.abs(camp.x) - map.halfW >= Math.abs(camp.z) - map.halfH;
+    const limit = beside ? h : w;
+    const u = (beside ? camp.z : camp.x) + along;
+    const over = Math.abs(u) - limit;
+    const held = over > 0 ? (u < 0 ? -limit : limit) : u;
+    const inward = over > 0 ? over : 0;
+    const x = beside ? sx * (w - inward) : held;
+    const z = beside ? held : sz * (h - inward);
+    // past the corner it stands behind the other edge
+    return { x, z, rotated: beside === (over <= 0) };
 }
 
 /** deep water at the spawn point itself, or anywhere along the straight

@@ -91,8 +91,7 @@ export function towerCol(u: Unit): number {
 function depthOf(placement: PlacementController, u: Unit): number {
     const { forward } = sideFrontline(placement, u.team === 'player' ? 'player' : 'enemy');
     const map = placement.map;
-    const rim = map.size.rimCells;
-    const zoneFront = forward > 0 ? rim + map.size.zoneRows - 1 : map.rows - rim - map.size.zoneRows;
+    const zoneFront = forward > 0 ? map.homeRow + map.size.zoneRows - 1 : map.rows - map.homeRow - map.size.zoneRows;
     const rows = u.rotated ? u.type.footprint.cols : u.type.footprint.rows;
     const centerRow = u.gridless ? u.cell.row : u.cell.row + rows / 2;
     return (zoneFront + 0.5 - centerRow) * forward;

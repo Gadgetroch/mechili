@@ -18,6 +18,7 @@ import {
     DEFAULT_CUSTOM_GAME_PACE_ID,
     DEFAULT_START_MONEY,
     DEFAULT_BUYS_PER_ROUND,
+    flanksModeOption,
     wallsModeOption,
     postedUnitsModeOption,
     buysPerRoundOption,
@@ -121,6 +122,7 @@ export const DEFAULT_CUSTOM_GAME: CustomGameConfig = {
     buysPerRound: DEFAULT_BUYS_PER_ROUND,
     startPackSize: DEFAULT_START_PACK_SIZE,
     walls: DEFAULT_ROOM_PRESET.values.walls,
+    flanks: DEFAULT_ROOM_PRESET.values.flanks,
     postedUnits: DEFAULT_ROOM_PRESET.values.postedUnits,
     seasons: DEFAULT_ROOM_PRESET.values.seasons,
     strongholdMode: DEFAULT_STRONGHOLD_MODE,
@@ -201,6 +203,8 @@ export function loadCustomGameConfig(): CustomGameConfig {
             buysPerRound: buysPerRoundOption(parsed.buysPerRound),
             startPackSize: startPackSizeOption(parsed.startPackSize),
             walls: wallsModeOption(parsed.walls),
+            // (a room stored before this setting: as its preset has it)
+            flanks: flanksModeOption(parsed.flanks ?? roomPresetOf(parsed).values.flanks),
             postedUnits: postedUnitsModeOption(parsed.postedUnits),
             seasons: seasonsModeOption(parsed.seasons),
             strongholdMode: strongholdModeOption(parsed.strongholdMode),
@@ -240,6 +244,7 @@ export function applyCustomGameConfig(settings: GameSettings, cfg: CustomGameCon
     settings.deploy = { ...settings.deploy, unitsPerRound: resolveBuysPerRound(cfg.buysPerRound) };
     settings.packSize = { ...settings.packSize, start: startPackSizeOption(cfg.startPackSize) };
     settings.walls = wallsModeOption(cfg.walls);
+    settings.flanks = flanksModeOption(cfg.flanks);
     settings.postedUnits = postedUnitsModeOption(cfg.postedUnits);
     settings.seasons = seasonsModeOption(cfg.seasons);
     settings.strongholdMode = strongholdModeOption(cfg.strongholdMode);
@@ -340,7 +345,7 @@ export function localMatchSettings(opts: LocalMatchOpts = {}): GameSettings {
 
 export function defaultLobbySettings(): Pick<
     CustomGameConfig,
-    'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode' | 'terrainShape' | 'map' | 'boardSize'
+    'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'flanks' | 'postedUnits' | 'seasons' | 'strongholdMode' | 'terrainShape' | 'map' | 'boardSize'
 > {
     return {
         map: undefined,
@@ -355,6 +360,7 @@ export function defaultLobbySettings(): Pick<
         buysPerRound: DEFAULT_BUYS_PER_ROUND,
         startPackSize: DEFAULT_START_PACK_SIZE,
         walls: DEFAULT_ROOM_PRESET.values.walls,
+        flanks: DEFAULT_ROOM_PRESET.values.flanks,
         postedUnits: DEFAULT_ROOM_PRESET.values.postedUnits,
         seasons: DEFAULT_ROOM_PRESET.values.seasons,
         strongholdMode: DEFAULT_STRONGHOLD_MODE,
@@ -374,6 +380,7 @@ export function isNonDefaultLobbySettings(cfg: CustomGameConfig, defaults = defa
         buysPerRoundOption(cfg.buysPerRound) !== defaults.buysPerRound ||
         startPackSizeOption(cfg.startPackSize) !== defaults.startPackSize ||
         wallsModeOption(cfg.walls) !== defaults.walls ||
+        flanksModeOption(cfg.flanks) !== defaults.flanks ||
         postedUnitsModeOption(cfg.postedUnits) !== defaults.postedUnits ||
         seasonsModeOption(cfg.seasons) !== defaults.seasons ||
         cfg.strongholdMode !== defaults.strongholdMode ||
@@ -456,6 +463,7 @@ export function loadPracticeConfig(): CustomGameConfig {
             buysPerRound: buysPerRoundOption(parsed.buysPerRound ?? defaults.buysPerRound),
             startPackSize: startPackSizeOption(parsed.startPackSize ?? defaults.startPackSize),
             walls: wallsModeOption(parsed.walls ?? defaults.walls),
+            flanks: flanksModeOption(parsed.flanks ?? roomPresetOf({ ...defaults, flanks: undefined, ...parsed }).values.flanks),
             postedUnits: postedUnitsModeOption(parsed.postedUnits ?? defaults.postedUnits),
             seasons: seasonsModeOption(parsed.seasons ?? defaults.seasons),
             strongholdMode: strongholdModeOption(parsed.strongholdMode ?? defaults.strongholdMode),
