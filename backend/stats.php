@@ -1,10 +1,12 @@
 <?php
 /**
- * MECHILI match telemetry — file-based, parallelizable.
+ * MECHILI match telemetry — one file per record, indexed in SQLite.
  *
- * Each match is one JSON file under stats/matches/. Writes never share a
- * lock (temp file + rename). Clients own all analysis; this endpoint only
- * stores and serves bulk downloads.
+ * Each match is one JSON file under stats/matches/, written whole (temp file +
+ * rename). What is listed and filtered by is also kept in stats/index.sqlite
+ * (see stats_db.php), so only the records asked for are opened. A submission is
+ * stored even when that index is busy or unavailable. Clients own all
+ * analysis; this endpoint only stores and serves bulk downloads.
  *
  * Every real client in a match submits its OWN record (not just one side),
  * so a given match normally produces TWO files sharing the same `matchKey`
@@ -68,6 +70,8 @@ const TS_BUCKET_SECONDS = 600; // 10 min — coarse enough that both sides' near
  */
 const ADMIN_KEY = '__ADMIN_KEY__';
 
+require __DIR__ . '/stats_db.php';
+
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
@@ -95,13 +99,15 @@ try {
     } elseif ($action === 'get') {
         handleGet();
     } elseif ($action === 'count') {
-        echo json_encode(['count' => count(matchFiles())]);
+        echo json_encode(['count' => (int) statsDb()->query('SELECT COUNT(*) FROM matches')->fetchColumn()]);
     } elseif ($action === 'stripReplay') {
         handleStripReplay();
     } else {
         http_response_code(400);
         echo json_encode(['error' => 'bad action']);
     }
+} catch (DbUnavailable $e) {
+    respond(['error' => 'database unavailable'], 500);
 } catch (Throwable $e) {
     // never leak paths; clients treat any non-ok as "skip"
     http_response_code(500);
@@ -228,6 +234,34 @@ function handleSubmit(): void {
     $tsBucket = intdiv($record['ts'], TS_BUCKET_SECONDS) * TS_BUCKET_SECONDS;
     $path = MATCH_DIR . '/' . $tsBucket . '_' . $record['matchKey'] . '_' . $record['side'] . '_' . $id . '.json';
 
+    try {
+        [$answer, $code] = dbWrite(statsDb(), static fn (PDO $db) => storeRecord($record, $path, $db));
+    } catch (DbBusy | DbUnavailable | PDOException $e) {
+        // without the index a record is still stored: syncIndex() picks the file up later
+        error_log('stats index: ' . $e->getMessage());
+        [$answer, $code] = storeRecord($record, $path, null);
+    }
+    respond($answer, $code);
+}
+
+/** the stored file of the same record from the same side, or null */
+function storedRecord(array $record, string $path, ?PDO $db): ?string {
+    if ($db !== null) {
+        foreach (indexedFiles($db, $record['id'], $record['side']) as $file) {
+            if (is_file($file)) return $file;
+        }
+        return is_file($path) ? $path : null;
+    }
+    $suffix = '_' . $record['side'] . '_' . $record['id'] . '.json';
+    foreach (matchFiles() as $file) {
+        if (substr($file, -strlen($suffix)) === $suffix) return $file;
+    }
+    return null;
+}
+
+/** @return array{0: array, 1: int} answer and status code; with $db, call inside dbWrite() */
+function storeRecord(array $record, string $path, ?PDO $db): array {
+    $id = $record['id'];
     // content-addressed dedupe, scoped to the SAME side: catches a retried
     // submission from the same client cleanly, but two genuinely different
     // sides must never be treated as duplicates of each other just because
@@ -238,42 +272,48 @@ function handleSubmit(): void {
     // discard. Scoping by side is safe because the fingerprint never
     // includes `side` itself, so two legitimately different submissions
     // from the SAME side always collide identically regardless of order.
-    $suffix = '_' . $record['side'] . '_' . $id . '.json';
-    foreach (matchFiles() as $f) {
-        if (substr($f, -strlen($suffix)) === $suffix) {
-            // a matching Verify re-check never gets its own file (it would
-            // just collide with the original) — that's the right call for
-            // storage, but it left no trace a check ever happened, so a
-            // fully-consistent match could never show as "verified".
-            // Record the fact on the existing file instead of discarding it.
-            if ($record['source'] === 'verify') {
-                recordVerification($f);
-            }
-            respond(['ok' => true, 'id' => $id, 'duplicate' => true]);
-        }
+    $stored = storedRecord($record, $path, $db);
+    if ($stored !== null) {
+        // a matching Verify re-check never gets its own file (it would
+        // just collide with the original) — that's the right call for
+        // storage, but it left no trace a check ever happened, so a
+        // fully-consistent match could never show as "verified".
+        // Record the fact on the existing file instead of discarding it.
+        if ($record['source'] === 'verify') recordVerification($stored);
+        indexStored($db, $stored);
+        return [['ok' => true, 'id' => $id, 'duplicate' => true], 200];
     }
 
     $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($json === false) {
-        respond(['error' => 'encode failed'], 500);
-    }
+    if ($json === false) return [['error' => 'encode failed'], 500];
 
     // atomic write — parallel clients never corrupt each other
     $tmp = MATCH_DIR . '/.' . $id . '.' . getmypid() . '.tmp';
     if (writeMatchRaw($tmp, $json) === false) {
         @unlink($tmp);
-        respond(['error' => 'write failed'], 500);
+        return [['error' => 'write failed'], 500];
     }
     if (!@rename($tmp, $path)) {
         // race: another writer won — treat as duplicate if the file exists
         @unlink($tmp);
         if (file_exists($path) || glob(MATCH_DIR . '/*_' . $id . '.json')) {
-            respond(['ok' => true, 'id' => $id, 'duplicate' => true]);
+            return [['ok' => true, 'id' => $id, 'duplicate' => true], 200];
         }
-        respond(['error' => 'rename failed'], 500);
+        return [['error' => 'rename failed'], 500];
     }
 
-    respond(['ok' => true, 'id' => $id, 'duplicate' => false]);
+    indexStored($db, $path);
+    return [['ok' => true, 'id' => $id, 'duplicate' => false], 200];
+}
+
+/** the file is what counts: an index that cannot be written is caught up later */
+function indexStored(?PDO $db, string $path): void {
+    if ($db === null) return;
+    try {
+        indexFile($db, $path);
+    } catch (PDOException $e) {
+        error_log('stats index: ' . $e->getMessage());
+    }
 }
 
 /** bumps the lightweight verifiedCount/lastVerifiedAt on an existing record
@@ -346,6 +386,7 @@ function handleStripReplay(): void {
                 continue;
             }
             $stripped++;
+            reindexFile($path);
         }
     }
 
@@ -371,43 +412,40 @@ function handleList(bool $full): void {
 
     $out = [];
     $nextSince = null;
+    $db = statsDb();
+    // the bucket in the file name is a ts rounded down (TS_BUCKET_SECONDS), as in the file order
+    $where = 'FROM matches WHERE ts >= ? AND bucket > ? ORDER BY file';
+    $values = [$since, $since - TS_BUCKET_SECONDS];
 
-    foreach (matchFiles() as $path) {
-        // the leading filename component is a `ts` BUCKET (see
-        // TS_BUCKET_SECONDS) — always <= the real ts inside the file, so
-        // it's a safe, cheap pre-skip for obviously-too-old files without
-        // opening them, but the actual filter/cursor below always uses the
-        // real per-record `ts` from content, never the bucket.
-        $base = basename($path, '.json');
-        $us = strpos($base, '_');
-        $bucket = $us === false ? 0 : (int)substr($base, 0, $us);
-        if ($bucket + TS_BUCKET_SECONDS <= $since) continue;
+    if ($full) {
+        foreach (dbQuery($db, "SELECT file $where", $values) as $row) {
+            $raw = readMatchRaw(MATCH_DIR . '/' . $row['file']);
+            if ($raw === false) continue;
+            $data = json_decode($raw, true);
+            if (!is_array($data)) continue;
+            $ts = (int)($data['ts'] ?? 0);
+            if ($ts < $since) continue;
 
-        $raw = readMatchRaw($path);
-        if ($raw === false) continue;
-        $data = json_decode($raw, true);
-        if (!is_array($data)) continue;
-
-        $ts = (int)($data['ts'] ?? 0);
-        if ($ts < $since) continue;
-
-        if ($full) {
             $out[] = $summaryOnly ? summarizeRecordForBulk($data) : $data;
-        } else {
-            $out[] = [
-                'id' => $data['id'] ?? '',
-                'ts' => $ts,
-                'mode' => $data['mode'] ?? 'unknown',
-                'gameVersion' => $data['gameVersion'] ?? 0,
-                'result' => $data['result'] ?? 'unknown',
-                'rounds' => $data['rounds'] ?? 0,
-                'channel' => $data['channel'] ?? '',
-                'hasReplay' => recordHasReplay($data),
-            ];
+            $nextSince = $ts + 1;
+            if (count($out) >= $limit) break;
         }
-
-        $nextSince = $ts + 1;
-        if (count($out) >= $limit) break;
+    } else {
+        foreach (dbQuery($db, "SELECT ts, channel, answer $where LIMIT $limit", $values) as $row) {
+            $record = json_decode($row['answer'], true);
+            $ts = (int)$row['ts'];
+            $out[] = [
+                'id' => $record['id'],
+                'ts' => $ts,
+                'mode' => $record['mode'],
+                'gameVersion' => $record['gameVersion'],
+                'result' => $record['result'],
+                'rounds' => $record['rounds'],
+                'channel' => json_decode($row['channel'], true),
+                'hasReplay' => $record['hasReplay'],
+            ];
+            $nextSince = $ts + 1;
+        }
     }
 
     respond([
@@ -439,44 +477,44 @@ function handleGrouped(): void {
     // paging: the file name the previous page stopped at (files sort newest-last)
     $before = basename((string)($_GET['before'] ?? ''));
 
-    $groups = []; // matchKey => group; insertion order = newest-group-first, since we scan files newest-first
+    $filters = [];
+    if ($mode !== '') $filters['mode'] = $mode;
+    if ($version > 0) $filters['game_version'] = $version;
+    if ($player !== '') $filters['name_key'] = $player;
+    // a leading + keeps SQLite from picking that column's index
+    $where = static function (string $hint) use ($filters, $before): string {
+        $sql = '';
+        foreach (array_keys($filters) as $column) $sql .= " AND $hint$column = ?";
+        // a match an earlier page already showed: any of its files is at or past the cursor
+        if ($before !== '') {
+            $sql .= " AND {$hint}file < ? AND (file_key = '' OR NOT EXISTS"
+                . ' (SELECT 1 FROM matches seen WHERE seen.file_key = m.file_key AND seen.file >= ?))';
+        }
+        return $sql;
+    };
+    $values = array_values($filters);
+    if ($before !== '') array_push($values, $before, $before);
+
+    $db = statsDb();
+    $groups = []; // matchKey => group, newest group first
     $firstFile = []; // matchKey => the newest file name of that group (the paging cursor)
-    $seen = []; // matchKeys of groups an earlier page already covered
-    foreach (array_reverse(matchFiles()) as $path) {
-        $name = basename($path);
-        // {tsBucket}_{matchKey}_{side}_{id}.json — the match key without opening the file
-        $parts = explode('_', $name);
-        $key = $parts[1] ?? '';
-        if ($before !== '' && strcmp($name, $before) >= 0) {
-            if ($key !== '') $seen[$key] = true;
-            continue;
-        }
-        if ($key !== '' && isset($seen[$key])) continue;
-        // enough groups: only their siblings are still read (a status filter needs every group whole)
-        if ($status === '' && count($groups) >= $limit && !isset($groups[$key])) continue;
+    $checked = []; // matchKeys already taken or refused by the status filter
+    $newest = dbQuery($db, "SELECT match_key FROM matches m WHERE +match_key <> ''" . $where('') . ' ORDER BY file DESC', $values);
+    while (count($groups) < $limit && ($row = $newest->fetch())) {
+        $matchKey = $row['match_key'];
+        if (isset($checked[$matchKey])) continue;
+        $checked[$matchKey] = true;
 
-        $raw = readMatchRaw($path);
-        if ($raw === false) continue;
-        $data = json_decode($raw, true);
-        if (!is_array($data)) continue;
-        $matchKey = (string)($data['matchKey'] ?? '');
-        if ($matchKey === '') continue;
-        if ($mode !== '' && ($data['mode'] ?? '') !== $mode) continue;
-        if ($version > 0 && (int)($data['gameVersion'] ?? 0) !== $version) continue;
-        if ($player !== '' && mb_strtolower((string)($data['names']['local'] ?? '')) !== $player) continue;
+        $siblings = matchRows($db, (string)$matchKey, $where('+'), $values);
+        if (!$siblings) continue;
+        $records = array_map(static fn ($s) => json_decode($s['answer'], true), $siblings);
+        if ($status !== '' && groupStatus($records) !== $status) continue;
 
-        if (!isset($groups[$matchKey])) {
-            if ($status === '' && count($groups) >= $limit) continue;
-            $groups[$matchKey] = ['matchKey' => $matchKey, 'ts' => (int)($data['ts'] ?? 0), 'records' => []];
-            $firstFile[$matchKey] = $name;
-        }
-        $groups[$matchKey]['records'][] = groupedRecord($data);
+        $groups[$matchKey] = ['matchKey' => $matchKey, 'ts' => (int)$siblings[0]['ts'], 'records' => $records];
+        $firstFile[$matchKey] = $siblings[0]['file'];
     }
+    $newest->closeCursor();
 
-    if ($status !== '') {
-        $groups = array_filter($groups, fn ($g) => groupStatus($g['records']) === $status);
-        $groups = array_slice($groups, 0, $limit, true);
-    }
     $out = ['groups' => array_values($groups)];
     // more there: the cursor for the next page
     if (count($groups) >= $limit) {
@@ -578,17 +616,16 @@ function handleGet(): void {
     // metacharacters (*, ?, [...]) to broaden which files match.
     $side = $_GET['side'] ?? '';
     if ($side !== 'a' && $side !== 'b') $side = '';
-    $pattern = $side !== '' ? "*_{$side}_{$id}.json" : "*_{$id}.json";
-    $files = glob(MATCH_DIR . '/' . $pattern) ?: [];
-    if (!$files) {
-        respond(['error' => 'not found'], 404);
+    foreach (indexedFiles(statsDb(), $id, $side) as $file) {
+        if (!is_file($file)) continue; // removed by hand: syncIndex() drops its row
+        $raw = readMatchRaw($file);
+        $data = $raw ? json_decode($raw, true) : null;
+        if (!is_array($data)) {
+            respond(['error' => 'corrupt'], 500);
+        }
+        respond($data);
     }
-    $raw = readMatchRaw($files[0]);
-    $data = $raw ? json_decode($raw, true) : null;
-    if (!is_array($data)) {
-        respond(['error' => 'corrupt'], 500);
-    }
-    respond($data);
+    respond(['error' => 'not found'], 404);
 }
 
 /**

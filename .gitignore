@@ -14,6 +14,7 @@ backend/players/*.sqlite*
 backend/mechili-rooms.json
 backend/stats/matches/*.json
 backend/stats/matches/.*.tmp
+backend/stats/*.sqlite*
 dist-electron/
 dist/
 misc/**
