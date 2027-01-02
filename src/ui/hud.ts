@@ -5015,6 +5015,21 @@ export class Hud {
         this.detachOverlay(el, immediate);
     }
 
+    /**
+     * Escape: closes the window on top that can be left without a choice — match settings,
+     * a commander's details, the unlock dialog, the phone's open sheet. True when one was.
+     */
+    closeTopWindow(): boolean {
+        if (this.pauseMenu) return false; // over them all: Escape closes it
+        if (this.settingsDetailOverlay) this.hideSettingsDetail();
+        else if (this.specDetailSeat !== null && !this.specDetailViaHover) this.hideSpecialistDetail();
+        else if (this.cardOverlay?.classList.contains('unlock-dialog')) this.hideCardOverlay();
+        else if (this.spectatorListEl) this.toggleSpectatorList();
+        else if (this.phoneTab !== null && isCompactChrome()) this.setPhoneTab(null);
+        else return false;
+        return true;
+    }
+
     isPauseMenuOpen(): boolean {
         return this.pauseMenu !== null;
     }

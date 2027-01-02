@@ -1495,10 +1495,22 @@ export class Game {
             this.toggleUiHidden();
             return;
         }
-        // a line of walls being drawn: dropped first
-        if (this.placement.cancelWallLine()) return;
+        // what is open or in hand goes first, one thing per press; the pause menu comes last
+        if (document.querySelector('.mechili-settings')) return; // (closes itself, back to the pause menu)
+        if (this.hud.closeTopWindow()) return;
+        if (!this.hud.isPauseMenuOpen() && this.dropFromHand()) return;
         this.togglePauseMenu();
     };
+
+    /** Lets go of what the pointer carries — a spell, a line of walls, a rune, a bought extra, a pack. True when there was something. */
+    private dropFromHand(): boolean {
+        if (this.cancelTacticPlacement() || this.placement.cancelWallLine()) return true;
+        if (this.armedItem === null && !this.placement.repositioning) return false;
+        this.placement.deselect();
+        this.selectedActor = null;
+        this.armedItem = null;
+        return true;
+    }
 
     /** Shift+R — start a take (timer until second Shift+R). */
     private startVideoClip(): void {
