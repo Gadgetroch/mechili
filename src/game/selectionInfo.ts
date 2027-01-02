@@ -20,7 +20,7 @@ import { loadoutShowsAll } from './loadouts';
 import type { MatchRules } from './matchRules';
 import type { PlacementController } from './placement';
 import { type SeatDef, type SeatId, seatIdsOf } from './seats';
-import { isSiege, postPrice, postedUnitsRules, rallyRouteBuyMax, rallyRouteCost, type Economy, type GameSettings } from './settings';
+import { isSiege, nextPackSize, nextUnitLevel, postPrice, postedUnitsRules, rallyRouteBuyMax, rallyRouteCost, type Economy, type GameSettings } from './settings';
 import { actorSeat, actorTeam, chargeMult, type Actor, type BattleSim } from './sim';
 import { TechTree, effectiveTargets, type ResolvedStats } from './tech';
 import { type Loadout, allowedTechIds, techSlotLimit, techsForUnit } from './techCatalog';
@@ -64,7 +64,7 @@ export interface BuildingIntelSeat {
     boostHp: number;
     /** the level its buys arrive at for the rest of the match (the commander's included) */
     unitLevel: number;
-    /** its pack size (1–4) */
+    /** its pack size (1, 2 or 4) */
     packSize: number;
     sellOwned: boolean;
     rallyBought: number;
@@ -521,6 +521,7 @@ export class SelectionInfoBuilder {
             const unlocked = allowed == null || allowed.includes(id);
             return {
                 id,
+                owned: tier > 0 ? Math.round(tiers[tier - 1]! * 100) : 0,
                 label:
                     id === 'attack'
                         ? t('hud:armyAttackBoost', { pct })
@@ -540,26 +541,28 @@ export class SelectionInfoBuilder {
         if (this.host.tutorial?.allowedGarrisonOffers()) {
             return {};
         }
-        const { unitLevelCosts, levelCostFactor } = this.host.settings.leveling;
-        const levelCost = unitLevelCosts[intel.unitLevel - 1];
+        const { levelCostFactor } = this.host.settings.leveling;
+        const ownLevel = this.host.ownUnitLevel(seat);
+        const nextLevel = nextUnitLevel(this.host.settings.leveling, ownLevel, intel.unitLevel);
         // the editor's two go round: past the last step comes the first again, free (see buyPackSize)
         const round = this.host.editorMode === 'author';
-        const level = levelCost !== undefined ? intel.unitLevel + 1 : round ? this.host.ownUnitLevel(seat) : intel.unitLevel;
-        const { costs: sizeCosts } = this.host.settings.packSize;
-        const sizeCost = sizeCosts[intel.packSize - 1];
+        const level = nextLevel ? nextLevel.level : round ? ownLevel : intel.unitLevel;
+        const nextSize = nextPackSize(this.host.settings.packSize, intel.packSize);
         const all = {
             packSize: {
-                size: sizeCost !== undefined ? intel.packSize + 1 : round ? 1 : intel.packSize,
-                cost: sizeCost ?? 0,
-                affordable: canBuy && (sizeCost !== undefined ? bal >= sizeCost : round),
-                maxed: sizeCost === undefined && !round,
+                owned: intel.packSize,
+                size: nextSize ? nextSize.size : round ? 1 : intel.packSize,
+                cost: nextSize?.cost ?? 0,
+                affordable: canBuy && (nextSize ? bal >= nextSize.cost : round),
+                maxed: !nextSize && !round,
             },
             unitLevel: {
+                owned: intel.unitLevel,
                 level,
                 pct: Math.round(levelCostFactor * (level - 1) * 100),
-                cost: levelCost ?? 0,
-                affordable: canBuy && (levelCost !== undefined ? bal >= levelCost : round),
-                maxed: levelCost === undefined && !round,
+                cost: nextLevel?.cost ?? 0,
+                affordable: canBuy && (nextLevel ? bal >= nextLevel.cost : round),
+                maxed: !nextLevel && !round,
             },
             sellAbility: {
                 cost: this.host.settings.sell.abilityCost,

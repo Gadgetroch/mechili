@@ -351,7 +351,7 @@ export interface CustomGameConfig {
     startMoney: number;
     /** unit packs each player may buy per round, 0 = no limit (BUYS_PER_ROUND_OPTIONS); omit = 2 */
     buysPerRound?: number;
-    /** how big the cheap packs are from the first round on, 1–4 (PackSizeSettings.start); omit = 1 */
+    /** how big the cheap packs are from the first round on: 1, 2 or 4 (PackSizeSettings.start); omit = 1 */
     startPackSize?: number;
     /** Stone Walls: off / normal / prebuilt (see GameSettings.walls); omit = normal */
     walls?: WallsMode;

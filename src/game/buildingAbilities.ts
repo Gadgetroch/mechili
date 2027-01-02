@@ -111,7 +111,7 @@ export function buildingAbilities(type: UnitType): BuildingAbility[] {
 
     if (hasAbility(type, 'packSize')) {
         out.push({
-            icon: 'ability-pack-size',
+            icon: 'ability-pack-size-2',
             name: buildingAbilityName('pack_size', 'Pack size ×2'),
             cost: s.packSize.costs[0],
             description: buildingAbilityDescription(

@@ -171,7 +171,7 @@ export function normalizeScenario(raw: unknown, types: TypeRegistry): Normalized
             return true;
         }
         const size = u.packSize ?? 1;
-        const biggest = DEFAULT_SETTINGS.packSize.costs.length + 1;
+        const biggest = Math.max(...DEFAULT_SETTINGS.packSize.sizes);
         if (!Number.isInteger(size) || size < 1 || size > biggest || (size > 1 && (base.structure || base.extra))) {
             error(`${where}: packSize ${size} is not a size from 1 to ${biggest} for a pack`);
             return true;
@@ -236,12 +236,23 @@ export function normalizeScenario(raw: unknown, types: TypeRegistry): Normalized
             const n = bought[boost];
             if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > tiers)) error(`scene.upgrades.${side}.${boost}: ${n} is not a tier from 0 to ${tiers}`);
         }
-        const top = DEFAULT_SETTINGS.leveling.unitLevelCosts.length + 1;
+        // (the steps go up from the commander's own level)
+        const top = DEFAULT_SETTINGS.leveling.unitLevelCosts.length + Math.max(1, ...types.commanders.map((c) => c.effects?.recruitLevel ?? 1));
         const lv = bought.unitLevel;
-        if (lv !== undefined && (!Number.isInteger(lv) || lv < 1 || lv > top)) error(`scene.upgrades.${side}.unitLevel: ${lv} is not a level from 1 to ${top}`);
-        const biggest = DEFAULT_SETTINGS.packSize.costs.length + 1;
+        if (lv !== undefined && (!Number.isInteger(lv) || lv < 1)) error(`scene.upgrades.${side}.unitLevel: ${lv} is not a level from 1 to ${top}`);
+        else if (lv !== undefined && lv > top) {
+            // (made when the Church sold more levels)
+            warn(`scene.upgrades.${side}.unitLevel: ${lv} is past the last level — now ${top}`);
+            bought.unitLevel = top;
+        }
+        const sizes = [1, ...DEFAULT_SETTINGS.packSize.sizes];
         const ps = bought.packSize;
-        if (ps !== undefined && (!Number.isInteger(ps) || ps < 1 || ps > biggest)) error(`scene.upgrades.${side}.packSize: ${ps} is not a size from 1 to ${biggest}`);
+        if (ps !== undefined && (!Number.isInteger(ps) || ps < 1)) error(`scene.upgrades.${side}.packSize: ${ps} is not one of ${sizes.join(', ')}`);
+        else if (ps !== undefined && !sizes.includes(ps)) {
+            // (made when the Church sold other sizes)
+            bought.packSize = Math.max(...sizes.filter((n) => n < ps));
+            warn(`scene.upgrades.${side}.packSize: ${ps} is not sold — now ${bought.packSize}`);
+        }
         const slots = DEFAULT_SETTINGS.runeWorks.slotCosts.length;
         if (bought.forge && bought.forge.length > slots) error(`scene.upgrades.${side}.forge: ${bought.forge.length} runes but the forge has ${slots} slots`);
         for (const id of bought.forge ?? []) {

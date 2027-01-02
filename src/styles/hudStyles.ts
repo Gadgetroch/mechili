@@ -1,5 +1,5 @@
 /** The match HUD's CSS: generated from the theme and the match's team colors. */
-import { HORDE_COLOR, shadeCss, teamColors } from '../game/colors';
+import { HORDE_COLOR, levelTintCss, shadeCss, teamColors } from '../game/colors';
 import { THEME, gamepadCursorStyles, POLE, PARCHMENT_FILL, INK, INK_MUTED, INK_RUST, PARCHMENT_EDGE, WOOD_BUTTON, materialStyles, hpTubeTrack, hpTubeFill, hpTubeVal, fontFaceCss, dialogFadeStyles, cardSpellTipStyles, iconBaseStyles, chatFloatStyles, chatBarStyles } from '../theme';
 
 /**
@@ -1065,6 +1065,28 @@ ${chatFloatStyles(u, pc, ec)}
     pointer-events: none;
 }
 .mechili-panel .action-tile .at-cost.refund { background: linear-gradient(180deg, #3d6e2a 0%, #2b5220 100%); }
+/* what the tile stands at now (the pack size; the unit level in the levels' blue) */
+.mechili-panel .action-tile .at-now {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 1px 3px;
+    font-size: 10px;
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.72);
+    border-radius: 1px 0 3px 0;
+    pointer-events: none;
+}
+/* the orcs step aside for the number (the four fill the tile as they are) */
+.mechili-panel .action-tile[data-ticon="ability-pack-size-1"] .at-icon { transform: translateX(3px); }
+.mechili-panel .action-tile[data-ticon="ability-pack-size-2"] .at-icon { transform: translateX(6px); }
+/* the army boosts' percent is wide: a smaller picture, below it */
+.mechili-panel .action-tile[data-boost] .at-now { font-size: 9px; }
+.mechili-panel .action-tile[data-boost] .at-icon.m-icon { width: 22px; height: 22px; transform: translateY(4px); }
+.mechili-panel .action-tile[data-unitlevel] .at-now { background: color-mix(in srgb, ${levelTintCss(2)} 75%, black); }
 .mechili-panel .action-tile .at-badge {
     position: absolute; top: -5px; right: -5px;
     width: 16px; height: 16px;

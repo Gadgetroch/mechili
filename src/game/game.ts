@@ -1018,7 +1018,7 @@ export class Game {
     private readonly recruitLevel: number[]; // per seat
     /** per seat: the level bought units arrive at for the rest of the match (1 = none bought; the Church's unit level) */
     private readonly unitLevel: number[];
-    /** per seat: how many times as big its packs are bought for the rest of the match (1–4; the Church's pack size) */
+    /** per seat: how many times as big its packs are bought for the rest of the match (1, 2 or 4; the Church's pack size) */
     private readonly packSize: number[];
     /** per-SEAT sell ability: `owned` is a permanent unlock, `used` resets per round */
     private readonly sellState: { owned: boolean[]; used: number[] };
@@ -6239,6 +6239,7 @@ export class Game {
         roundRecruitLevel: () => number;
         packSizes: () => { size: number; settings: PackSizeSettings };
         lastingUnitLevel: () => number;
+        ownUnitLevel: () => number;
         upgradeCostOf: (building: Unit) => number | null;
         difficulty: AiDifficulty;
         style: AiStyle;
@@ -6299,6 +6300,7 @@ export class Game {
             roundRecruitLevel: () => this.recruitLevel[seat] ?? 1,
             packSizes: () => ({ size: this.packSize[seat] ?? 1, settings: this.settings.packSize }),
             lastingUnitLevel: () => this.lastingUnitLevel(seat),
+            ownUnitLevel: () => this.ownUnitLevel(seat),
             upgradeCostOf: (building: Unit) => {
                 const up = buildingUpgradeFor(building, seat, this.settings.towers);
                 return up && !up.maxed ? up.cost : null;
@@ -11755,7 +11757,7 @@ export class Game {
 
     /** the pack the player buys of a type: grown by its pack size, as far as it goes for it, whatever the supply */
     private boughtPack(type: UnitType): UnitType {
-        return packSizeType(type, boughtPackSize(type, this.packSize[this.humanSeat]!, this.settings.packSize.maxPackCost));
+        return packSizeType(type, boughtPackSize(type, this.packSize[this.humanSeat]!, this.settings.packSize));
     }
 
     /** a pack's price with the premium of the level it is bought at */

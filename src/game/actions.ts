@@ -60,7 +60,7 @@ import type {
     SellSettings,
     TowerSettings,
 } from './settings';
-import { postPrice, postedUnitsRules, yearBoardExtraAllowed, rallyRouteBuyMax, rallyRouteCost, type PostedUnitsMode, type WallsMode } from './settings';
+import { nextPackSize, nextUnitLevel, postPrice, postedUnitsRules, yearBoardExtraAllowed, rallyRouteBuyMax, rallyRouteCost, type PostedUnitsMode, type WallsMode } from './settings';
 import type { TechTree } from './tech';
 import { isSecondarySeat, primarySeatOf, seatIdsOf, type SeatDef, type SeatId } from './seats';
 import { colorForUnit } from './colors';
@@ -730,7 +730,7 @@ export interface ActionContext {
     recruitLevel: number[];
     /** per-SEAT level bought units arrive at for the rest of the match (1 = none bought; see buyUnitLevel) */
     unitLevel: number[];
-    /** per-SEAT pack size, 1–4, for the rest of the match (packSizeSettings.start at first; see buyPackSize) */
+    /** per-SEAT pack size (1, 2 or 4) for the rest of the match (packSizeSettings.start at first; see buyPackSize) */
     packSize: number[];
     packSizeSettings: PackSizeSettings;
     /** per-SEAT sell state (own Stronghold): `owned` is permanent, `used` resets each round */
@@ -1223,7 +1223,7 @@ export class ActionDispatcher {
                 if (!base) return false;
                 // the size the buyer names: up to what the seat's pack size makes of it
                 const size = action.packSize ?? 1;
-                if (!Number.isInteger(size) || size < 1 || size > boughtPackSize(base, this.ctx.packSize[seat]!, this.ctx.packSizeSettings.maxPackCost)) return false;
+                if (!Number.isInteger(size) || size < 1 || size > boughtPackSize(base, this.ctx.packSize[seat]!, this.ctx.packSizeSettings)) return false;
                 const type = packSizeType(base, size);
                 const sandbox = this.ctx.editorSandbox === true;
                 // structures aren't buyable — except the board extras
@@ -1786,8 +1786,8 @@ export class ActionDispatcher {
                 return true;
             }
             case 'buyPackSize': {
-                const cost = this.ctx.packSizeSettings.costs[this.ctx.packSize[seat]! - 1];
-                if (cost === undefined) {
+                const next = nextPackSize(this.ctx.packSizeSettings, this.ctx.packSize[seat]!);
+                if (!next) {
                     // the last one is bought: the editor goes round to the plain pack again, free
                     if (this.ctx.editorSandbox !== true) return false;
                     entry.paid = 0;
@@ -1795,18 +1795,17 @@ export class ActionDispatcher {
                     this.ctx.packSize[seat] = 1;
                     return true;
                 }
-                if (!economy.spend(seat, cost)) return false;
-                entry.paid = cost;
+                if (!economy.spend(seat, next.cost)) return false;
+                entry.paid = next.cost;
                 entry.packSizeBefore = this.ctx.packSize[seat]!;
-                this.ctx.packSize[seat]!++;
+                this.ctx.packSize[seat] = next.size;
                 return true;
             }
             case 'buyUnitLevel': {
-                // a commander's own level counts: the next one is bought, at that level's price
+                // the steps go up from the commander's own level, at the same prices
                 const own = this.ctx.types.commander(this.ctx.commander[seat] ?? '')?.effects?.recruitLevel ?? 1;
-                const next = Math.max(own, this.ctx.unitLevel[seat]!) + 1;
-                const cost = leveling.unitLevelCosts[next - 2];
-                if (cost === undefined) {
+                const next = nextUnitLevel(leveling, own, this.ctx.unitLevel[seat]!);
+                if (!next) {
                     // the last one is bought: the editor goes round to the seat's own level again, free
                     if (this.ctx.editorSandbox !== true) return false;
                     entry.paid = 0;
@@ -1815,11 +1814,11 @@ export class ActionDispatcher {
                     recruitLevel[seat] = own;
                     return true;
                 }
-                if (!economy.spend(seat, cost)) return false;
-                entry.paid = cost;
+                if (!economy.spend(seat, next.cost)) return false;
+                entry.paid = next.cost;
                 entry.levelsBefore = { unit: this.ctx.unitLevel[seat]!, recruit: recruitLevel[seat]! };
-                this.ctx.unitLevel[seat] = next;
-                recruitLevel[seat] = Math.max(recruitLevel[seat]!, next);
+                this.ctx.unitLevel[seat] = next.level;
+                recruitLevel[seat] = Math.max(recruitLevel[seat]!, next.level);
                 return true;
             }
             case 'sendSupply': {

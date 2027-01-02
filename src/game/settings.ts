@@ -1,4 +1,4 @@
-import { BASE_TYPES } from './units';
+import { BASE_TYPES, packCostCap } from './units';
 import { terrainShapeOption, type TerrainShape } from './terrainShapes';
 import type { LevelRef } from './level';
 import type { ScenarioDef } from './scenario/scenarioDef';
@@ -378,7 +378,7 @@ export interface LevelingSettings {
     levelCostFactor: number;
     /** price of the once-per-round "recruits arrive at level 2" switch */
     recruitLevel2Cost: number;
-    /** the Church's unit level, for the rest of the match: price of buying at level 2, 3, ... (also how far it goes) */
+    /** the Church's unit level, for the rest of the match: price of each step, one level up from the commander's own (nextUnitLevel) */
     unitLevelCosts: number[];
 }
 
@@ -436,12 +436,30 @@ export interface BoostSettings {
 
 /** the Church's pack size, for the rest of the match: bought packs hold more units, at as much more */
 export interface PackSizeSettings {
-    /** price of packs twice, three times, ... as big (also how far it goes) */
+    /** the steps the Church sells: packs this many times as big */
+    sizes: number[];
+    /** price of each step */
     costs: number[];
-    /** no pack grows past this price (at level 1): 100 ones up to four times, 200 ones twice, dearer ones not at all */
+    /**
+     * no pack grows past this price (at level 1) at the last step, and past its share of it before
+     * (packCostCap): 100 ones grow at every step, 200 ones to twice at the last, dearer ones not at all
+     */
     maxPackCost: number;
-    /** how big packs are bought from the first round on, 1–4 (Custom Game); the Church sells the sizes past it */
+    /** how big packs are bought from the first round on (Custom Game); the Church sells the sizes past it */
     start: number;
+}
+
+/** the next unit level the Church sells a seat buying at `level`, whose commander gives `own`; null = every step is bought */
+export function nextUnitLevel(leveling: LevelingSettings, own: number, level: number): { level: number; cost: number } | null {
+    const now = Math.max(own, level);
+    const cost = leveling.unitLevelCosts[now - own];
+    return cost === undefined || now >= leveling.maxLevel ? null : { level: now + 1, cost };
+}
+
+/** the next step the Church sells past `size`; null = the last one is bought */
+export function nextPackSize(rules: PackSizeSettings, size: number): { size: number; cost: number } | null {
+    const i = rules.sizes.findIndex((n) => n > size);
+    return i < 0 ? null : { size: rules.sizes[i]!, cost: rules.costs[i]! };
 }
 
 /** the Stronghold's rune works: each slot a seat owns makes one base rune a round */
@@ -926,7 +944,7 @@ export function resolveBuysPerRound(raw: unknown): number {
 }
 
 /** Custom Game: how big the cheap packs are from the first round on (PackSizeSettings.start) */
-export const START_PACK_SIZE_OPTIONS = [1, 2, 3, 4] as const;
+export const START_PACK_SIZE_OPTIONS = [1, 2, 4] as const;
 export const DEFAULT_START_PACK_SIZE = 1;
 
 /** Snap unknown / missing values onto a lobby option (default 1). */
@@ -1006,7 +1024,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         attackTiers: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
         hpTiers: [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35],
     },
-    packSize: { costs: [100, 200, 300], maxPackCost: 400, start: 1 },
+    packSize: { sizes: [2, 4], costs: [100, 200], maxPackCost: 400, start: 1 },
     // the first slot is everyone's
     runeWorks: { slotCosts: [0, 300, 600], levelCostStep: 300 },
     leveling: {
@@ -1015,7 +1033,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
         maxLevel: 9,
         levelCostFactor: 0.5,
         recruitLevel2Cost: 100,
-        unitLevelCosts: [300, 600, 900, 1200],
+        unitLevelCosts: [300, 600],
     },
     hordePreset: DEFAULT_HORDE_PRESET_ID,
     roundCardPreset: DEFAULT_ROUND_CARD_PRESET_ID,
@@ -1508,8 +1526,8 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                               value: `×${settings.packSize.start}`,
                               note: t('settings:sheet.packSizeNote', {
                                   n: settings.packSize.start,
-                                  max: settings.packSize.maxPackCost,
-                                  defaultValue: `For the rest of the match, packs you buy hold up to ${settings.packSize.start}× the units at ${settings.packSize.start}× the price. No pack grows past a price of ${settings.packSize.maxPackCost}`,
+                                  max: packCostCap(settings.packSize, settings.packSize.start),
+                                  defaultValue: `For the rest of the match, packs you buy hold up to ${settings.packSize.start}× the units at ${settings.packSize.start}× the price. No pack grows past a price of ${packCostCap(settings.packSize, settings.packSize.start)}`,
                               }),
                           },
                       ]
@@ -1627,13 +1645,13 @@ export function describeGameSettings(settings: GameSettings): SettingGroup[] {
                     }),
                 },
                 // (the sizes the match starts with aren't sold)
-                ...settings.packSize.costs.map((cost, i) => ({ cost, i })).slice(settings.packSize.start - 1).map(({ cost, i }) => ({
-                    label: t('settings:sheet.packSize', { n: i + 2, defaultValue: `Pack size ×${i + 2}` }),
+                ...settings.packSize.sizes.map((n, i) => ({ n, cost: settings.packSize.costs[i]! })).filter(({ n }) => n > settings.packSize.start).map(({ n, cost }) => ({
+                    label: t('settings:sheet.packSize', { n, defaultValue: `Pack size ×${n}` }),
                     value: supply(cost),
                     note: t('settings:sheet.packSizeNote', {
-                        n: i + 2,
-                        max: settings.packSize.maxPackCost,
-                        defaultValue: `For the rest of the match, packs you buy hold up to ${i + 2}× the units at ${i + 2}× the price. No pack grows past a price of ${settings.packSize.maxPackCost}`,
+                        n,
+                        max: packCostCap(settings.packSize, n),
+                        defaultValue: `For the rest of the match, packs you buy hold up to ${n}× the units at ${n}× the price. No pack grows past a price of ${packCostCap(settings.packSize, n)}`,
                     }),
                 })),
                 ...settings.leveling.unitLevelCosts.map((cost, i) => ({

@@ -1,4 +1,5 @@
 import { conformToGround } from './groundConform';
+import type { PackSizeSettings } from './settings';
 import { ESCORT_COLOR, ESCORT_PULSE_RATE } from './escort';
 import { CROSSING_MESH, showCarriedLadder } from './crossingMesh';
 import {
@@ -2331,10 +2332,15 @@ export function packSizeOf(type: UnitType): number {
     return packSizes.get(type) ?? 1;
 }
 
-/** the size a seat with this pack size (1–4) buys the type in: only as far as the grown pack stays within `maxCost` */
-export function boughtPackSize(type: UnitType, packSize: number, maxCost: number): number {
+/** the price no pack grows past at this pack size */
+export function packCostCap(rules: PackSizeSettings, size: number): number {
+    return (rules.maxPackCost * size) / Math.max(...rules.sizes);
+}
+
+/** the size a seat with this pack size buys the type in: only as far as the grown pack stays within that size's price cap */
+export function boughtPackSize(type: UnitType, packSize: number, rules: PackSizeSettings): number {
     if (type.extra || type.structure || type.cost <= 0) return 1;
-    return Math.max(1, Math.min(packSize, Math.floor(maxCost / type.cost)));
+    return Math.max(1, Math.min(packSize, Math.floor(packCostCap(rules, packSize) / type.cost)));
 }
 
 /**

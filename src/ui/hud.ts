@@ -134,6 +134,8 @@ interface ActionTile {
     state: 'buy' | 'locked' | 'owned';
     /** small extra line in the hover frame (e.g. why it's locked) */
     note?: string;
+    /** what it stands at now, small in the corner (e.g. 2×) */
+    now?: string;
     /** a switch that is on (shows ✓ but stays clickable, to switch it off) */
     on?: boolean;
 }
@@ -361,12 +363,12 @@ export interface SelectionInfo {
     /** posted archers on a garrisoned building; `tower`: a Vanguard's single top post */
     strongholdArchers?: { cost: number; owned: number; max: number; affordable: boolean; tower?: boolean; alts?: PostAltInfo[] };
     movePackAbility?: { cost: number; owned: boolean; affordable: boolean };
-    /** permanent army-wide boost tracks (Research Center only); label shows the NEXT tier */
-    boosts?: { id: 'attack' | 'hp'; label: string; cost: number; affordable: boolean; maxed: boolean }[];
-    /** the level units are bought at for the rest of the match (Church): the NEXT one to buy, `pct` dearer than level 1 */
-    unitLevel?: { level: number; pct: number; cost: number; affordable: boolean; maxed: boolean };
-    /** how many times as big packs are bought for the rest of the match (Church): the NEXT step; no pack grows past the price `max` */
-    packSize?: { size: number; cost: number; affordable: boolean; maxed: boolean };
+    /** permanent army-wide boost tracks (Research Center only); label shows the NEXT tier, `owned` the percent it gives now */
+    boosts?: { id: 'attack' | 'hp'; owned: number; label: string; cost: number; affordable: boolean; maxed: boolean }[];
+    /** the level units are bought at for the rest of the match (Church): `owned` now, `level` the NEXT one to buy, `pct` dearer than level 1 */
+    unitLevel?: { owned: number; level: number; pct: number; cost: number; affordable: boolean; maxed: boolean };
+    /** how many times as big packs are bought for the rest of the match (Church): `owned` now, `size` the NEXT step */
+    packSize?: { owned: number; size: number; cost: number; affordable: boolean; maxed: boolean };
     /** gift supply to your ally (Stronghold only, team modes) */
     /** ally supply gift (Stronghold, duo+); shown whenever the building is selected */
     sendSupply?: { amount: number; affordable: boolean };
@@ -4097,6 +4099,7 @@ export class Hud {
             tiles.push({
                 data: `data-boost="${b.id}"`,
                 icon: b.id === 'attack' ? 'ability-atk-boost' : 'ability-hp-boost',
+                now: `+${b.owned}%`,
                 title: b.label,
                 desc:
                     b.id === 'attack'
@@ -4111,6 +4114,7 @@ export class Hud {
             tiles.push({
                 data: 'data-unitlevel="1"',
                 icon: 'ability-unit-level',
+                now: String(ul.owned),
                 title: t('hud:unitLevel', { level: ul.level }),
                 desc: t('hud:unitLevelDesc', { level: ul.level, pct: `${ul.pct}%` }),
                 cost: ul.maxed ? undefined : ul.cost,
@@ -4121,7 +4125,9 @@ export class Hud {
             const ps = info.packSize;
             tiles.push({
                 data: 'data-packsize="1"',
-                icon: 'ability-pack-size',
+                // (as many orcs as it stands at now)
+                icon: ps.owned >= 4 ? 'ability-pack-size-4' : ps.owned >= 2 ? 'ability-pack-size-2' : 'ability-pack-size-1',
+                now: `${ps.owned}×`,
                 title: t('hud:packSize', { n: ps.size }),
                 desc: t('hud:packSizeDesc', { n: ps.size }),
                 cost: ps.maxed ? undefined : ps.cost,
@@ -4737,7 +4743,7 @@ export class Hud {
                         ` data-ttitle="${escapeAttr(t.title)}" data-tdesc="${escapeAttr(t.desc)}"` +
                         ` data-ticon="${t.art ? '' : escapeAttr(t.icon)}" data-tcost="${t.cost ?? ''}"` +
                         ` data-tstate="${t.state}" data-tnote="${escapeAttr(t.note ?? '')}">` +
-                        `<span class="${icoClass}" style="${escapeAttr(icoStyle)}"></span>${badge}</button>`
+                        `<span class="${icoClass}" style="${escapeAttr(icoStyle)}"></span>${t.now ? `<span class="at-now">${escapeHtml(t.now)}</span>` : ''}${badge}</button>`
                     );
                 })
                 .join('')

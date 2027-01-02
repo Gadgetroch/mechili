@@ -124,7 +124,7 @@ function scenario(seed) {
         if (type.garrison || type.wall?.posts || type.mount) p.posts = rng() < 0.6 ? 1 + Math.floor(rng() * 4) : 0;
         if (type.escort) p.escort = Math.floor(rng() * 4);
         // a pack grown by the Church's pack size
-        if (rng() < 0.3) p.packSize = boughtPackSize(type, 2 + Math.floor(rng() * 3), 400);
+        if (rng() < 0.3) p.packSize = boughtPackSize(type, rng() < 0.5 ? 2 : 4, DEFAULT_SETTINGS.packSize);
         if (!type.structure && rng() < 0.08) p.delay = between(1, 15);
     }
     const horde = [];

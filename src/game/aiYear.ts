@@ -47,7 +47,7 @@ export interface YearBrainHost {
     loadoutOf: (seat: SeatId) => Loadout | undefined;
     /** the level this round's buys arrive at (the commander's, or 2 once the round's recruit is bought) */
     roundRecruitLevel?: () => number;
-    /** the seat's pack size (1–4, bought in the Church) and its rules */
+    /** the seat's pack size (1, 2 or 4, bought in the Church) and its rules */
     packSizes?: () => { size: number; settings: PackSizeSettings };
 }
 
@@ -566,7 +566,7 @@ export class YearBrain {
     private grown(type: UnitType): UnitType {
         const own = this.host.packSizes?.();
         // (one already grown stays as it is)
-        return own && packSizeOf(type) === 1 ? packSizeType(type, boughtPackSize(type, own.size, own.settings.maxPackCost)) : type;
+        return own && packSizeOf(type) === 1 ? packSizeType(type, boughtPackSize(type, own.size, own.settings)) : type;
     }
 
     /**
