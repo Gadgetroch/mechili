@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Packgröße ×2",
-    "description": "Für den Rest des Spiels enthalten gekaufte Packs bis zu {{n}}× so viele Einheiten zum {{n}}-fachen Preis. Kein Pack wächst über einen Preis von {{max}} hinaus."
+    "description": "Für den Rest des Spiels enthalten gekaufte Packs bis zu {{n}}× so viele Einheiten zum {{n}}-fachen Preis."
   },
   "hp_boost": {
     "name": "HP-Boost",

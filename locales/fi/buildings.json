@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Pakan koko ×2",
-    "description": "Loppuottelun ajan ostetuissa pakoissa on jopa {{n}}× yksiköt {{n}}× hintaan. Mikään pakka ei kasva yli hinnan {{max}}."
+    "description": "Loppuottelun ajan ostetuissa pakoissa on jopa {{n}}× yksiköt {{n}}× hintaan."
   },
   "hp_boost": {
     "name": "HP-tehostus",

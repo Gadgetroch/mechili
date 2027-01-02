@@ -81,7 +81,7 @@
   "unitLevel": "Jednostki poziomu {{level}}",
   "unitLevelDesc": "Do końca meczu kupowane jednostki przybywają na poziomie {{level}} i kosztują {{pct}} więcej.",
   "packSize": "Rozmiar paczki ×{{n}}",
-  "packSizeDesc": "Do końca meczu kupowane paczki mają do {{n}}× więcej jednostek za {{n}}× cenę. Żadna paczka nie przekracza ceny {{max}}.",
+  "packSizeDesc": "Do końca meczu kupowane paczki mają do {{n}}× więcej jednostek za {{n}}× cenę.",
   "recruitL2": "Rekrutuj na poziomie 2",
   "recruitL2Desc": "Jednostki zakupione w tej rundzie mają poziom 2.",
   "rangeBoost": "Zwiększenie zasięgu",

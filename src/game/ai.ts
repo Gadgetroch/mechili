@@ -279,7 +279,7 @@ export class AiOpponent implements Opponent, ThinkingAi {
         return run ? this.draftOf(run, memo, style, t0) : null;
     }
 
-    /** the pack this seat buys of `type` with its pack size as it is now */
+    /** the pack this seat buys of `type` with its pack size as it is now: always the full one, as a player's */
     private grownPack(type: UnitType): UnitType {
         const own = this.ctx.packSizes?.();
         return own ? packSizeType(type, boughtPackSize(type, own.size, own.settings.maxPackCost)) : type;
@@ -287,14 +287,12 @@ export class AiOpponent implements Opponent, ThinkingAi {
 
     /** a buy refused where it stands goes to the nearest free spot instead (an edited plan's packs) */
     private dispatchSnapped(action: Action): boolean {
-        if (action.kind === 'buy' && action.packSize !== undefined) {
-            // the plan may have swapped its type or lost the pack size bought before it: as big as
-            // it may be now, or smaller where that is refused
+        if (action.kind === 'buy') {
+            // the plan may have swapped its type, or gained or lost a pack size before it: as big as packs are now
             const { packSize: _, ...plain } = action;
             const base = this.ctx.types.byId(action.typeId);
-            const most = base ? Math.min(action.packSize, packSizeOf(this.grownPack(base))) : 1;
-            for (let size = most; size > 1; size--) if (this.snapTo({ ...plain, packSize: size })) return true;
-            return this.snapTo(plain);
+            const size = base ? packSizeOf(this.grownPack(base)) : 1;
+            return this.snapTo(size > 1 ? { ...plain, packSize: size } : plain);
         }
         return this.snapTo(action);
     }
@@ -352,7 +350,10 @@ export class AiOpponent implements Opponent, ThinkingAi {
             actor: { team: this.team, seat: this.seat },
             packFootprint: (typeId, size) => {
                 const t = this.ctx.types.byId(typeId);
-                return t ? packSizeType(t, size).footprint : { cols: 1, rows: 1 };
+                if (!t) return { cols: 1, rows: 1 };
+                const own = this.ctx.packSizes?.();
+                // (a plan that buys the next pack size asks for more than any: one more than now)
+                return own ? packSizeType(t, boughtPackSize(t, size > own.size ? own.size + 1 : own.size, own.settings.maxPackCost)).footprint : t.footprint;
             },
             sellsPackSize: this.owns('packSize'),
             sellsUnitLevel: this.owns('unitLevel'),
@@ -399,8 +400,11 @@ export class AiOpponent implements Opponent, ThinkingAi {
         const pool = this.planTypes().filter(arch.pool);
         if (pool.length === 0) return;
         const zone = placement.aiZone(this.team, this.seat);
-        // with the premium for the level it arrives at, as the buy charges it
-        const cost = (t: UnitType) => economy.costOf(t) + levelCost(t, this.ctx.leveling) * ((this.ctx.roundRecruitLevel?.() ?? 1) - 1);
+        // the whole pack, with the premium for the level it arrives at, as the buy charges it
+        const cost = (t: UnitType) => {
+            const pack = this.grownPack(t);
+            return economy.costOf(pack) + levelCost(pack, this.ctx.leveling) * ((this.ctx.roundRecruitLevel?.() ?? 1) - 1);
+        };
         /** where the archetype wants a pack of `type` (its `nth` placed) */
         const aimFor = (type: UnitType, nth: number) => {
             const { side, depth } = arch.aim?.(type, nth) ?? arch;
@@ -435,17 +439,10 @@ export class AiOpponent implements Opponent, ThinkingAi {
             if (!type) break;
             const near = aimFor(type, guard);
             const rotated = rng() < 0.5;
-            const buy = (pack: UnitType): boolean => {
-                const anchor = placement.aiSpotNear(this.team, this.seat, pack, near, rotated, 16);
-                const size = packSizeOf(pack);
-                return !!anchor && dispatch({ kind: 'buy', team: this.team, seat: this.seat, typeId: type.id, anchor, rotated, ...(size > 1 ? { packSize: size } : {}) });
-            };
-            // grown where supply still covers a plain one in every slot after it
-            const big = this.grownPack(type);
-            const free = economy.balance(this.seat) - (this.ctx.deployCap() - 1) * cost(type);
-            let size = packSizeOf(big);
-            while (size > 1 && cost(packSizeType(type, size)) > free) size--;
-            if (!(size > 1 && buy(packSizeType(type, size))) && !buy(type)) break;
+            const pack = this.grownPack(type);
+            const size = packSizeOf(pack);
+            const anchor = placement.aiSpotNear(this.team, this.seat, pack, near, rotated, 16);
+            if (!anchor || !dispatch({ kind: 'buy', team: this.team, seat: this.seat, typeId: type.id, anchor, rotated, ...(size > 1 ? { packSize: size } : {}) })) break;
         }
         // its old packs' levels, as far as XP and supply go
         for (const u of this.ownPacks().sort((a, b) => b.type.cost - a.type.cost)) {

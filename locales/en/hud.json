@@ -92,7 +92,7 @@
   "unitLevel": "Unit level {{level}}",
   "unitLevelDesc": "For the rest of the match, units you buy arrive at level {{level}} and cost {{pct}} more.",
   "packSize": "Pack size ×{{n}}",
-  "packSizeDesc": "For the rest of the match, packs you buy hold up to {{n}}× the units at {{n}}× the price. No pack grows past a price of {{max}}.",
+  "packSizeDesc": "For the rest of the match, packs you buy hold up to {{n}}× the units at {{n}}× the price.",
   "recruitL2": "Recruit at Level 2",
   "recruitL2Desc": "Units you buy this round arrive at level 2.",
   "rangeBoost": "Range Boost",

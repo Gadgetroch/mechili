@@ -541,12 +541,11 @@ export class SelectionInfoBuilder {
         const { unitLevelCosts, levelCostFactor } = this.host.settings.leveling;
         const levelCost = unitLevelCosts[intel.unitLevel - 1];
         const level = levelCost === undefined ? intel.unitLevel : intel.unitLevel + 1;
-        const { costs: sizeCosts, maxPackCost } = this.host.settings.packSize;
+        const { costs: sizeCosts } = this.host.settings.packSize;
         const sizeCost = sizeCosts[intel.packSize - 1];
         const all = {
             packSize: {
                 size: sizeCost === undefined ? intel.packSize : intel.packSize + 1,
-                max: maxPackCost,
                 cost: sizeCost ?? 0,
                 affordable: canBuy && sizeCost !== undefined && bal >= sizeCost,
                 maxed: sizeCost === undefined,

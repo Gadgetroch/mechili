@@ -81,7 +81,7 @@
   "unitLevel": "Unidades de nível {{level}}",
   "unitLevelDesc": "Pelo resto da partida, as unidades compradas chegam no nível {{level}} e custam {{pct}} a mais.",
   "packSize": "Tamanho do pack ×{{n}}",
-  "packSizeDesc": "Pelo resto da partida, os packs comprados têm até {{n}}× as unidades por {{n}}× o preço. Nenhum pack passa do preço de {{max}}.",
+  "packSizeDesc": "Pelo resto da partida, os packs comprados têm até {{n}}× as unidades por {{n}}× o preço.",
   "recruitL2": "Recrutar no Nível 2",
   "recruitL2Desc": "As unidades que você comprar nesta rodada chegarão no nível 2.",
   "rangeBoost": "Aumento de alcance",

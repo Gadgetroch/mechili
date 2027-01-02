@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Csomagméret ×2",
-    "description": "A meccs hátralévő részében a vásárolt csomagok akár {{n}}× annyi egységet tartalmaznak {{n}}× áron. Egy csomag ára sem nő {{max}} fölé."
+    "description": "A meccs hátralévő részében a vásárolt csomagok akár {{n}}× annyi egységet tartalmaznak {{n}}× áron."
   },
   "hp_boost": {
     "name": "HP-növelés",

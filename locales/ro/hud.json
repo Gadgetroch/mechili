@@ -81,7 +81,7 @@
   "unitLevel": "Unități de nivel {{level}}",
   "unitLevelDesc": "Până la sfârșitul meciului, unitățile cumpărate sosesc la nivelul {{level}} și costă cu {{pct}} mai mult.",
   "packSize": "Mărimea pachetului ×{{n}}",
-  "packSizeDesc": "Până la sfârșitul meciului, pachetele cumpărate au până la {{n}}× unități la {{n}}× prețul. Niciun pachet nu depășește prețul de {{max}}.",
+  "packSizeDesc": "Până la sfârșitul meciului, pachetele cumpărate au până la {{n}}× unități la {{n}}× prețul.",
   "recruitL2": "Recrutează la Nivelul 2",
   "recruitL2Desc": "Unitățile pe care le cumperi în această rundă ajung la nivelul 2.",
   "rangeBoost": "Amplificare rază de acțiune",

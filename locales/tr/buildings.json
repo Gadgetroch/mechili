@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Paket boyutu ×2",
-    "description": "Maçın geri kalanında satın aldığın paketlerde {{n}}× fiyata en fazla {{n}}× birlik olur. Hiçbir paket {{max}} fiyatını aşmaz."
+    "description": "Maçın geri kalanında satın aldığın paketlerde {{n}}× fiyata en fazla {{n}}× birlik olur."
   },
   "hp_boost": {
     "name": "HP Güçlendirmesi",

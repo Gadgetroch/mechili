@@ -554,27 +554,19 @@ export class YearBrain {
         return Math.max(this.effectsOf(this.seat)?.recruitLevel ?? 1, this.host.roundRecruitLevel?.() ?? 1);
     }
 
+    /** the price of the pack it buys of `type`, at its pack size and the level it arrives at */
     private buyCost(type: UnitType): number {
-        const level = this.recruitLevel(type);
-        const premium = level > 1 ? Math.round((type.levelBasis ?? type.cost) * this.host.leveling.levelCostFactor) * (level - 1) : 0;
-        return this.host.economy.costOf(type) + premium;
+        const pack = this.grown(type);
+        const level = this.recruitLevel(pack);
+        const premium = level > 1 ? Math.round((pack.levelBasis ?? pack.cost) * this.host.leveling.levelCostFactor) * (level - 1) : 0;
+        return this.host.economy.costOf(pack) + premium;
     }
 
-    /**
-     * The pack it buys of `type`: grown by its pack size as far as supply also covers a plain one in
-     * each of the `slotsAfter` and the levels its packs have ready — else the plain one.
-     */
-    private grown(type: UnitType, slotsAfter: number): UnitType {
+    /** the pack it buys of `type`: always as big as its pack size makes it, as a player's */
+    private grown(type: UnitType): UnitType {
         const own = this.host.packSizes?.();
-        if (!own) return type;
-        const most = boughtPackSize(type, own.size, own.settings.maxPackCost);
-        if (most === 1) return type;
-        const free = this.host.economy.balance(this.seat) - slotsAfter * this.buyCost(type) - readyLevelsCost(this.host, this.seat);
-        for (let size = most; size > 1; size--) {
-            const big = packSizeType(type, size);
-            if (this.buyCost(big) <= free) return big;
-        }
-        return type;
+        // (one already grown stays as it is)
+        return own && packSizeOf(type) === 1 ? packSizeType(type, boughtPackSize(type, own.size, own.settings.maxPackCost)) : type;
     }
 
     /**
@@ -655,9 +647,7 @@ export class YearBrain {
                 placed.push({ x: at.x, type });
                 return true;
             };
-            // a grown pack that fits nowhere comes as a plain one
-            const type = this.grown(pick.type, slots - this.bought - 1);
-            if (!place(type) && (type === pick.type || !place(pick.type))) break;
+            if (!place(this.grown(pick.type))) break;
         }
     }
 

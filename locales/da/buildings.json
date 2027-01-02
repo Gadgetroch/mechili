@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Pakkestørrelse ×2",
-    "description": "Resten af kampen har købte pakker op til {{n}}× så mange enheder til {{n}}× prisen. Ingen pakke vokser over en pris på {{max}}."
+    "description": "Resten af kampen har købte pakker op til {{n}}× så mange enheder til {{n}}× prisen."
   },
   "hp_boost": {
     "name": "HP-boost",

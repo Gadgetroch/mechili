@@ -116,8 +116,8 @@ export function buildingAbilities(type: UnitType): BuildingAbility[] {
             cost: s.packSize.costs[0],
             description: buildingAbilityDescription(
                 'pack_size',
-                `For the rest of the match, packs you buy hold up to 2× the units at 2× the price. No pack grows past a price of ${s.packSize.maxPackCost}.`,
-                { n: 2, max: s.packSize.maxPackCost },
+                'For the rest of the match, packs you buy hold up to 2× the units at 2× the price.',
+                { n: 2 },
             ),
         });
     }

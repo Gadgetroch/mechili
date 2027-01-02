@@ -11754,21 +11754,9 @@ export class Game {
         return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
     }
 
-    /**
-     * The pack the player buys of a type: grown by its pack size, as far as it goes for it — and,
-     * while it may still buy a pack, as far as its supply goes (none within reach: the full size).
-     */
+    /** the pack the player buys of a type: grown by its pack size, as far as it goes for it, whatever the supply */
     private boughtPack(type: UnitType): UnitType {
-        const seat = this.humanSeat;
-        const most = boughtPackSize(type, this.packSize[seat]!, this.settings.packSize.maxPackCost);
-        const { limit, extra, used } = this.deployState;
-        if (limit[seat]! + extra[seat]! - used[seat]! > 0) {
-            for (let size = most; size >= 1; size--) {
-                const pack = packSizeType(type, size);
-                if (this.packCost(pack) <= this.economy.balance(seat)) return pack;
-            }
-        }
-        return packSizeType(type, most);
+        return packSizeType(type, boughtPackSize(type, this.packSize[this.humanSeat]!, this.settings.packSize.maxPackCost));
     }
 
     /** a pack's price with the premium of the level it is bought at */
@@ -14870,11 +14858,14 @@ export class Game {
                     this.sandLastPos.set(a, { x: a.x, z: a.z });
                     continue;
                 }
+                // a bigger pack wears the ground as much as a plain one: each unit stamps less often, and lighter
+                const size = packSizeOf(t);
+                const lighter = Math.sqrt(size);
                 const dist = Math.hypot(a.x - prev.x, a.z - prev.z);
-                if (dist < stepMin) continue;
-                const w = this.map.sandStampWeight(t);
+                if (dist < stepMin * lighter) continue;
+                const w = this.map.sandStampWeight(t, size);
                 // slightly stronger than pure wear so footsteps reclaim bloody/scorched ground
-                this.map.stampSand(a.x, a.z, Math.max(a.radius * 1.35, 0.9) * Math.sqrt(w), 0.08 * w);
+                this.map.stampSand(a.x, a.z, Math.max(a.radius * 1.35, 0.9) * Math.sqrt(w), (0.08 * w) / lighter);
                 prev.x = a.x;
                 prev.z = a.z;
             }

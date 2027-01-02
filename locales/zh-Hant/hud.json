@@ -81,7 +81,7 @@
   "unitLevel": "單位等級 {{level}}",
   "unitLevelDesc": "本場對局剩餘時間內，購買的單位以 {{level}} 級到場，價格提高 {{pct}}。",
   "packSize": "部隊規模 ×{{n}}",
-  "packSizeDesc": "本場對局剩餘時間內，購買的部隊最多擁有 {{n}} 倍單位，價格為 {{n}} 倍。任何部隊的價格都不會超過 {{max}}。",
+  "packSizeDesc": "本場對局剩餘時間內，購買的部隊最多擁有 {{n}} 倍單位，價格為 {{n}} 倍。",
   "recruitL2": "以 2 級招募",
   "recruitL2Desc": "本回合購買的單位以 2 級入場。",
   "rangeBoost": "射程強化",

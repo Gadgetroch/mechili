@@ -351,14 +351,6 @@ export function mutatePlan(plan: Plan, ctx: MutationContext, rng: () => number, 
                 return 'packs a level higher';
             },
             () => {
-                // one pack grown, or plain again
-                const b = ctx.sellsPackSize ? pickOf(rng, buys) : undefined;
-                if (!b) return null;
-                const plain = (b.action.packSize ?? 1) > 1;
-                replaceBuy(b, { packSize: plain ? 1 : BIGGEST });
-                return `${b.action.typeId} ${plain ? 'plain' : 'grown'}`;
-            },
-            () => {
                 const typeId = pickOf(rng, [...new Set(buys.map((b) => b.action.typeId))]);
                 const techs = typeId ? (optionOf(typeId)?.techs ?? []) : [];
                 const techId = pickOf(rng, techs);

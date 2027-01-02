@@ -2962,15 +2962,19 @@ ${richHazards ? HAZARD_ROUGHNESS_GLSL : ''}`,
     /**
      * How hard a ground unit presses into the sand (1 ≈ archer/dwarf).
      * Uses `type.sandWeight` when set; otherwise derives from cost + bulk.
+     * @param packSize — how many plain packs its cost pays for (packSizeOf): each unit weighs the same in a bigger one
      */
-    sandStampWeight(type: {
-        sandWeight?: number;
-        cost: number;
-        collisionRadius: number;
-        meshScale: number;
-    }): number {
+    sandStampWeight(
+        type: {
+            sandWeight?: number;
+            cost: number;
+            collisionRadius: number;
+            meshScale: number;
+        },
+        packSize = 1,
+    ): number {
         if (type.sandWeight !== undefined) return type.sandWeight;
-        const costW = type.cost / 100;
+        const costW = type.cost / (100 * packSize);
         const bulkW = (type.collisionRadius * type.meshScale) / 2.5;
         return Math.max(0.55, Math.min(4.5, 0.5 * costW + 0.5 * bulkW));
     }

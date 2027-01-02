@@ -81,7 +81,7 @@
   "unitLevel": "Eenheden niveau {{level}}",
   "unitLevelDesc": "De rest van de wedstrijd komen gekochte eenheden aan op niveau {{level}} en kosten ze {{pct}} meer.",
   "packSize": "Packgrootte ×{{n}}",
-  "packSizeDesc": "De rest van de wedstrijd bevatten gekochte packs tot {{n}}× zoveel eenheden voor {{n}}× de prijs. Geen pack groeit boven een prijs van {{max}}.",
+  "packSizeDesc": "De rest van de wedstrijd bevatten gekochte packs tot {{n}}× zoveel eenheden voor {{n}}× de prijs.",
   "recruitL2": "Werven op niveau 2",
   "recruitL2Desc": "De eenheden die je deze ronde koopt, komen aan op niveau 2.",
   "rangeBoost": "Actieradiusvergroting",

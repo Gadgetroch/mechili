@@ -81,7 +81,7 @@
   "unitLevel": "Unités de niveau {{level}}",
   "unitLevelDesc": "Jusqu'à la fin du match, les unités achetées arrivent au niveau {{level}} et coûtent {{pct}} de plus.",
   "packSize": "Taille des packs ×{{n}}",
-  "packSizeDesc": "Jusqu'à la fin du match, les packs achetés contiennent jusqu'à {{n}}× plus d'unités pour {{n}}× le prix. Aucun pack ne dépasse un prix de {{max}}.",
+  "packSizeDesc": "Jusqu'à la fin du match, les packs achetés contiennent jusqu'à {{n}}× plus d'unités pour {{n}}× le prix.",
   "recruitL2": "Recrutement au niveau 2",
   "recruitL2Desc": "Les unités que vous achetez ce tour-ci arrivent au niveau 2.",
   "rangeBoost": "Augmentation de l'autonomie",

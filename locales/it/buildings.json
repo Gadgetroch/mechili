@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Dimensione pack ×2",
-    "description": "Per il resto della partita, i pack acquistati contengono fino a {{n}}× le unità a {{n}}× il prezzo. Nessun pack supera il prezzo di {{max}}."
+    "description": "Per il resto della partita, i pack acquistati contengono fino a {{n}}× le unità a {{n}}× il prezzo."
   },
   "hp_boost": {
     "name": "Potenziamento HP",

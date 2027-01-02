@@ -366,7 +366,7 @@ export interface SelectionInfo {
     /** the level units are bought at for the rest of the match (Church): the NEXT one to buy, `pct` dearer than level 1 */
     unitLevel?: { level: number; pct: number; cost: number; affordable: boolean; maxed: boolean };
     /** how many times as big packs are bought for the rest of the match (Church): the NEXT step; no pack grows past the price `max` */
-    packSize?: { size: number; max: number; cost: number; affordable: boolean; maxed: boolean };
+    packSize?: { size: number; cost: number; affordable: boolean; maxed: boolean };
     /** gift supply to your ally (Stronghold only, team modes) */
     /** ally supply gift (Stronghold, duo+); shown whenever the building is selected */
     sendSupply?: { amount: number; affordable: boolean };
@@ -4118,7 +4118,7 @@ export class Hud {
                 data: 'data-packsize="1"',
                 icon: 'ability-pack-size',
                 title: t('hud:packSize', { n: ps.size }),
-                desc: t('hud:packSizeDesc', { n: ps.size, max: ps.max }),
+                desc: t('hud:packSizeDesc', { n: ps.size }),
                 cost: ps.maxed ? undefined : ps.cost,
                 state: ps.maxed ? 'owned' : ps.affordable ? 'buy' : 'locked',
             });
@@ -6261,7 +6261,6 @@ export class Hud {
         if (key === this.lastSupplyKey) return;
         this.lastSupplyKey = key;
         this.lastShopKey = '';
-        this.refreshCosts(); // (a bigger pack shrinks to what the supply buys)
         for (const { el, type } of this.buttons) {
             const cost = this.costOf(type);
             const blocked = type.extra

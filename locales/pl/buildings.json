@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Rozmiar paczki ×2",
-    "description": "Do końca meczu kupowane paczki mają do {{n}}× więcej jednostek za {{n}}× cenę. Żadna paczka nie przekracza ceny {{max}}."
+    "description": "Do końca meczu kupowane paczki mają do {{n}}× więcej jednostek za {{n}}× cenę."
   },
   "hp_boost": {
     "name": "Wzmocnienie HP",

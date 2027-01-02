@@ -81,7 +81,7 @@
   "unitLevel": "Enheder på niveau {{level}}",
   "unitLevelDesc": "Resten af kampen ankommer købte enheder på niveau {{level}} og koster {{pct}} mere.",
   "packSize": "Pakkestørrelse ×{{n}}",
-  "packSizeDesc": "Resten af kampen har købte pakker op til {{n}}× så mange enheder til {{n}}× prisen. Ingen pakke vokser over en pris på {{max}}.",
+  "packSizeDesc": "Resten af kampen har købte pakker op til {{n}}× så mange enheder til {{n}}× prisen.",
   "recruitL2": "Rekrutter på niveau 2",
   "recruitL2Desc": "Enheder du køber i denne runde ankommer til niveau 2.",
   "rangeBoost": "Rækkeviddeforøgelse",

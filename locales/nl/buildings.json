@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Packgrootte ×2",
-    "description": "De rest van de wedstrijd bevatten gekochte packs tot {{n}}× zoveel eenheden voor {{n}}× de prijs. Geen pack groeit boven een prijs van {{max}}."
+    "description": "De rest van de wedstrijd bevatten gekochte packs tot {{n}}× zoveel eenheden voor {{n}}× de prijs."
   },
   "hp_boost": {
     "name": "HP Boost",

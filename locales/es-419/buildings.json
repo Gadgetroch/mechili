@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Tamaño de pack ×2",
-    "description": "Durante el resto de la partida, los packs que compres tienen hasta {{n}}× unidades por {{n}}× el precio. Ningún pack supera un precio de {{max}}."
+    "description": "Durante el resto de la partida, los packs que compres tienen hasta {{n}}× unidades por {{n}}× el precio."
   },
   "hp_boost": {
     "name": "Impulso de HP",

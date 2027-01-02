@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Saiz pek ×2",
-    "description": "Sepanjang baki perlawanan, pek yang dibeli mengandungi sehingga {{n}}× unit pada harga {{n}}×. Tiada pek melebihi harga {{max}}."
+    "description": "Sepanjang baki perlawanan, pek yang dibeli mengandungi sehingga {{n}}× unit pada harga {{n}}×."
   },
   "hp_boost": {
     "name": "Penggalak HP",

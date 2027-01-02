@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Velikost balíčku ×2",
-    "description": "Po zbytek zápasu mají koupené balíčky až {{n}}× tolik jednotek za {{n}}× cenu. Žádný balíček nepřekročí cenu {{max}}."
+    "description": "Po zbytek zápasu mají koupené balíčky až {{n}}× tolik jednotek za {{n}}× cenu."
   },
   "hp_boost": {
     "name": "Zvýšení HP",

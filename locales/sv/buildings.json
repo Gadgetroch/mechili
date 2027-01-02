@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Packstorlek ×2",
-    "description": "Resten av matchen har köpta pack upp till {{n}}× så många enheter för {{n}}× priset. Inget pack växer över ett pris på {{max}}."
+    "description": "Resten av matchen har köpta pack upp till {{n}}× så många enheter för {{n}}× priset."
   },
   "hp_boost": {
     "name": "HP-ökning",

@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Pack size ×2",
-    "description": "For the rest of the match, packs you buy hold up to {{n}}× the units at {{n}}× the price. No pack grows past a price of {{max}}."
+    "description": "For the rest of the match, packs you buy hold up to {{n}}× the units at {{n}}× the price."
   },
   "hp_boost": {
     "name": "HP Boost",

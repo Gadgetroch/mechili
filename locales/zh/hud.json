@@ -81,7 +81,7 @@
   "unitLevel": "单位等级 {{level}}",
   "unitLevelDesc": "本场对局剩余时间内，购买的单位以 {{level}} 级到场，价格提高 {{pct}}。",
   "packSize": "部队规模 ×{{n}}",
-  "packSizeDesc": "本场对局剩余时间内，购买的部队最多拥有 {{n}} 倍单位，价格为 {{n}} 倍。任何部队的价格都不会超过 {{max}}。",
+  "packSizeDesc": "本场对局剩余时间内，购买的部队最多拥有 {{n}} 倍单位，价格为 {{n}} 倍。",
   "recruitL2": "以 2 级招募",
   "recruitL2Desc": "本回合购买的单位以 2 级入场。",
   "rangeBoost": "射程强化",

@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Taille des packs ×2",
-    "description": "Jusqu'à la fin du match, les packs achetés contiennent jusqu'à {{n}}× plus d'unités pour {{n}}× le prix. Aucun pack ne dépasse un prix de {{max}}."
+    "description": "Jusqu'à la fin du match, les packs achetés contiennent jusqu'à {{n}}× plus d'unités pour {{n}}× le prix."
   },
   "hp_boost": {
     "name": "Boost de PV",

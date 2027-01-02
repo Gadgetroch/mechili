@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Mărimea pachetului ×2",
-    "description": "Până la sfârșitul meciului, pachetele cumpărate au până la {{n}}× unități la {{n}}× prețul. Niciun pachet nu depășește prețul de {{max}}."
+    "description": "Până la sfârșitul meciului, pachetele cumpărate au până la {{n}}× unități la {{n}}× prețul."
   },
   "hp_boost": {
     "name": "Spor de HP",

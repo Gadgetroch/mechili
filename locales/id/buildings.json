@@ -17,7 +17,7 @@
   },
   "pack_size": {
     "name": "Ukuran pack ×2",
-    "description": "Selama sisa pertandingan, pack yang dibeli berisi hingga {{n}}× unit dengan harga {{n}}×. Tidak ada pack yang melewati harga {{max}}."
+    "description": "Selama sisa pertandingan, pack yang dibeli berisi hingga {{n}}× unit dengan harga {{n}}×."
   },
   "hp_boost": {
     "name": "Peningkatan HP",
