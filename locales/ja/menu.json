@@ -344,6 +344,8 @@
   "boardSize_standard": "標準",
   "boardSize_wide": "ワイド",
   "boardSize_deep": "ディープ",
+  "boardSize_wideDeep": "ワイド＆ディープ",
+  "boardSize_ultraMega": "ウルトラメガ",
   "terrainIslands": "諸島",
   "terrainIslandsDesc": "2つの島、その間に細い陸橋、周りは海",
   "replays": "リプレイ",

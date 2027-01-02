@@ -344,6 +344,8 @@
   "boardSize_standard": "Стандартно",
   "boardSize_wide": "Широко",
   "boardSize_deep": "Дълбоко",
+  "boardSize_wideDeep": "Широко и дълбоко",
+  "boardSize_ultraMega": "Ултра мега",
   "terrainIslands": "Острови",
   "terrainIslandsDesc": "два острова, тесен провлак между тях, наоколо море",
   "replays": "Повторения",

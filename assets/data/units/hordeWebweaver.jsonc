@@ -6,7 +6,7 @@
     "id": "hordeWebweaver",
     "name": "Webweaver",
     "cost": 200, // bought by The Komtur's side
-    "unlockCost": 50,
+    "unlockCost": 100,
     "xpValue": 25.0, // kill XP as before the price change
     "hpWithdraw": 12,
     "buyable": false,

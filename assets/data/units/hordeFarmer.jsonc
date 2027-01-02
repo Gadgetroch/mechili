@@ -5,7 +5,7 @@
     "id": "hordeFarmer",
     "name": "Dead Farmer",
     "cost": 200, // bought by The Komtur's side
-    "unlockCost": 50,
+    "unlockCost": 100,
     "xpValue": 14.5833, // kill XP as before the price change
     "hpWithdraw": 7,
     "buyable": false,

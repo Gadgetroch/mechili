@@ -8,7 +8,7 @@
     "horde": true,
     "name": "Teutonic",
     "cost": 200,
-    "unlockCost": 50,
+    "unlockCost": 100,
     "footprint": { "cols": 3, "rows": 2 }, // one 4×4 cell per knight
     "formation": { "cols": 3, "rows": 2 }, // 6 knights, in rank like the dwarfs (no spawn scatter)
     "meshScale": 1.725, // 4.4 tall in game (0.85 dwarf probe × 3 × 1.725): a bit taller than the archer (4.05)

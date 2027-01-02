@@ -344,6 +344,8 @@
   "boardSize_standard": "قياسية",
   "boardSize_wide": "عريضة",
   "boardSize_deep": "عميقة",
+  "boardSize_wideDeep": "عريضة وعميقة",
+  "boardSize_ultraMega": "ألترا ميغا",
   "terrainIslands": "جزر",
   "terrainIslandsDesc": "جزيرتان، بينهما برزخ ضيق، والبحر من حولهما",
   "replays": "الإعادات",

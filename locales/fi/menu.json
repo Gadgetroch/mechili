@@ -344,6 +344,8 @@
   "boardSize_standard": "Vakio",
   "boardSize_wide": "Leveä",
   "boardSize_deep": "Syvä",
+  "boardSize_wideDeep": "Leveä ja syvä",
+  "boardSize_ultraMega": "Ultra Mega",
   "terrainIslands": "Saaret",
   "terrainIslandsDesc": "kaksi saarta, kapea maakannas välissä, meri ympärillä",
   "replays": "Uusinnat",

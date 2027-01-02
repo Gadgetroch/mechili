@@ -157,6 +157,15 @@ export function roomConfig<T extends CustomGameConfig>(cfg: T): T {
     return { ...room, preset: roomPresetOf(room).id };
 }
 
+/**
+ * A stored room as the lobby opens it: what has no box there for now goes back to what it starts
+ * with, so nobody keeps playing a choice they can't see. Only for stored rooms, not in
+ * roomConfig: that one also reads the rooms of running correspondence matches, which must not change.
+ */
+function withHiddenSettings<T extends CustomGameConfig>(cfg: T): T {
+    return { ...cfg, startPackSize: DEFAULT_START_PACK_SIZE, seasons: roomPresetOf(cfg).values.seasons, fog: true };
+}
+
 
 export function loadCustomGameConfig(): CustomGameConfig {
     try {
@@ -215,7 +224,7 @@ export function loadCustomGameConfig(): CustomGameConfig {
             victory: parsed.victory === 'rounds' ? 'rounds' : 'hp',
             fog: parsed.fog !== false,
         };
-        return roomConfig(loaded);
+        return roomConfig(withHiddenSettings(loaded));
     } catch {
         return { ...DEFAULT_CUSTOM_GAME };
     }
@@ -447,7 +456,7 @@ export function loadPracticeConfig(): CustomGameConfig {
         const raw = localStorage.getItem(PRACTICE_KEY);
         const parsed = raw ? (JSON.parse(raw) as Partial<CustomGameConfig>) : {};
         const defaults = defaultPracticeSettings();
-        return roomConfig({
+        return roomConfig(withHiddenSettings({
             mode: parsed.mode === '2v2' || parsed.mode === 'year' || parsed.mode === '2v2ai' ? parsed.mode : '1v1',
             preset: parsed.preset,
             siege: parsed.siege === true,
@@ -470,7 +479,7 @@ export function loadPracticeConfig(): CustomGameConfig {
             map: mapOption(parsed.map),
             boardSize: boardSizeOption(parsed.boardSize ?? defaults.boardSize),
             terrainShape: terrainShapeOption(parsed.terrainShape ?? defaults.terrainShape),
-        });
+        }));
     } catch {
         return { mode: '1v1', ...defaultPracticeSettings() };
     }

@@ -344,6 +344,8 @@
   "boardSize_standard": "Стандартное",
   "boardSize_wide": "Широкое",
   "boardSize_deep": "Глубокое",
+  "boardSize_wideDeep": "Широкое и глубокое",
+  "boardSize_ultraMega": "Ультра-мега",
   "terrainIslands": "Острова",
   "terrainIslandsDesc": "два острова, узкий перешеек между ними, вокруг море",
   "replays": "Повторы",

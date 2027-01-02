@@ -4,7 +4,7 @@
     // around him. First stats, not balanced yet; the wizard still converts too, for now.
     "id": "monk",
     "name": "Monk",
-    "cost": 300,
+    "cost": 200,
     "unlockCost": 100,
     "aiNever": true, // in the shop for everyone; the AI doesn't buy it (yet)
     "footprint": { "cols": 2, "rows": 2 },

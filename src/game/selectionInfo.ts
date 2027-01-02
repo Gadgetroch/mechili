@@ -114,6 +114,8 @@ export interface SelectionInfoHost {
     newSaleValue(u: Unit): number | null;
     intelTechOwned(u: Unit): ReadonlySet<string>;
     intelBuildingSeat(u: Unit, seat?: SeatId): BuildingIntelSeat;
+    /** the level a seat's buys arrive at with nothing bought (its commander's) */
+    ownUnitLevel(seat: SeatId): number;
     ownerName(team: BattleTeam, seat?: SeatId): string;
     unitHasTech(seat: SeatId, typeId: string, techId: string): boolean;
     loadoutOf(seat: SeatId): Loadout | undefined;
@@ -540,22 +542,24 @@ export class SelectionInfoBuilder {
         }
         const { unitLevelCosts, levelCostFactor } = this.host.settings.leveling;
         const levelCost = unitLevelCosts[intel.unitLevel - 1];
-        const level = levelCost === undefined ? intel.unitLevel : intel.unitLevel + 1;
+        // the editor's two go round: past the last step comes the first again, free (see buyPackSize)
+        const round = this.host.editorMode === 'author';
+        const level = levelCost !== undefined ? intel.unitLevel + 1 : round ? this.host.ownUnitLevel(seat) : intel.unitLevel;
         const { costs: sizeCosts } = this.host.settings.packSize;
         const sizeCost = sizeCosts[intel.packSize - 1];
         const all = {
             packSize: {
-                size: sizeCost === undefined ? intel.packSize : intel.packSize + 1,
+                size: sizeCost !== undefined ? intel.packSize + 1 : round ? 1 : intel.packSize,
                 cost: sizeCost ?? 0,
-                affordable: canBuy && sizeCost !== undefined && bal >= sizeCost,
-                maxed: sizeCost === undefined,
+                affordable: canBuy && (sizeCost !== undefined ? bal >= sizeCost : round),
+                maxed: sizeCost === undefined && !round,
             },
             unitLevel: {
                 level,
                 pct: Math.round(levelCostFactor * (level - 1) * 100),
                 cost: levelCost ?? 0,
-                affordable: canBuy && levelCost !== undefined && bal >= levelCost,
-                maxed: levelCost === undefined,
+                affordable: canBuy && (levelCost !== undefined ? bal >= levelCost : round),
+                maxed: levelCost === undefined && !round,
             },
             sellAbility: {
                 cost: this.host.settings.sell.abilityCost,

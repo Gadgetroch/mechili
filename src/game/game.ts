@@ -2335,7 +2335,9 @@ export class Game {
         sun.shadow.camera.right = shadowExtent;
         sun.shadow.camera.top = shadowExtent;
         sun.shadow.camera.bottom = -shadowExtent;
-        sun.shadow.camera.near = 10;
+        // on a very wide board the edge towards the sun lies behind the lamp: the box starts behind it too
+        const boardHalf = Math.max(this.map.halfW, this.map.halfH);
+        sun.shadow.camera.near = boardHalf > 280 ? 180 - boardHalf * 1.15 : 10;
         sun.shadow.camera.far = 720;
         sun.shadow.camera.updateProjectionMatrix();
         this.scene.add(sun);
@@ -4822,6 +4824,7 @@ export class Game {
         this.techIntelSnapshot = this.techTree.snapshotOwned();
         this.buildingIntelSnapshot = this.captureBuildingIntelSnapshot();
         this.refreshFlightAlts();
+        this.hud.refreshCosts(); // the draft's Church upgrades (undo, side switch) show on the unit buttons
         return applied;
     }
 
@@ -4893,7 +4896,8 @@ export class Game {
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
             ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
-            ...(this.packSize[seat]! > 1 ? { packSize: this.packSize[seat]! } : {}),
+            // (a match that starts with bigger packs needs the plain size said too)
+            ...(this.packSize[seat]! > 1 || this.settings.packSize.start > 1 ? { packSize: this.packSize[seat]! } : {}),
         };
     }
 
@@ -11741,7 +11745,12 @@ export class Game {
 
     /** the level a seat's buys arrive at every round: its commander's, or what it bought in the Church */
     private lastingUnitLevel(seat: SeatId): number {
-        return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
+        return Math.max(this.ownUnitLevel(seat), this.unitLevel[seat] ?? 1);
+    }
+
+    /** the level a seat's buys arrive at with nothing bought in the Church: its commander's */
+    private ownUnitLevel(seat: SeatId): number {
+        return this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1;
     }
 
     /** the pack the player buys of a type: grown by its pack size, as far as it goes for it, whatever the supply */
@@ -15326,6 +15335,7 @@ export class Game {
             newSaleValue: (u) => this.newSaleValue(u),
             intelTechOwned: (u) => this.intelTechOwned(u),
             intelBuildingSeat: (u, seat) => this.intelBuildingSeat(u, seat),
+            ownUnitLevel: (seat) => this.ownUnitLevel(seat),
             ownerName: (team, seat) => this.ownerName(team, seat),
             unitHasTech: (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId),
             loadoutOf: (seat) => this.loadoutOf(seat),

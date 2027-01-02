@@ -1532,7 +1532,6 @@ ${chatFloatStyles(u, pc, ec)}
     box-sizing: border-box;
     z-index: 2;
 }
-.mechili-shop-col .shop-tile .rune-lvl,
 .mechili-sidebar .inv-item .rune-lvl,
 .mechili-panel .rune-slot .rune-lvl,
 .mechili-panel .item-sq .rune-lvl,
@@ -1558,10 +1557,26 @@ ${chatFloatStyles(u, pc, ec)}
     pointer-events: none;
     z-index: 3;
 }
-/* the level a unit is bought at: inside its tile, which cuts off what sticks out */
-.mechili-shop-col .shop-tile .rune-lvl { right: 2px; bottom: 2px; z-index: 1; }
-.mechili-shop-col .shop-tile .rune-lvl:empty { display: none; }
-.mechili-shop .shop-grid.compact .shop-tile .rune-lvl { width: 15px; height: 15px; font-size: 10px; border-width: 1.5px; }
+/* the level a unit is bought at, in the level's colour: flush in the corner under the name, made like the price below */
+.mechili-shop-col .shop-tile .shop-lvl {
+    position: absolute;
+    /* (its first pixel lies under the name's bar) */
+    top: 14px;
+    left: 0;
+    z-index: 1;
+    padding: 3px 6px 2px;
+    font-size: 11px;
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    color: #fff;
+    /* well darker than the details pane's stamp: small white digits have to read on the gold too */
+    background: color-mix(in srgb, var(--lvl) 65%, black);
+    border-radius: 0 0 4px 0;
+    pointer-events: none;
+}
+.mechili-shop-col .shop-tile .shop-lvl:empty { display: none; }
+.mechili-shop .shop-grid.compact .shop-tile .shop-lvl { top: 10px; padding: 2px 4px 1px; font-size: 9px; }
 /* spells in the bags: the hexagons of the Stronghold's spell row; selling, moving & co. stay square */
 html .mechili-sidebar .inv-item.tactic.spell {
     --rim: ${u.brassLight};

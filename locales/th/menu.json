@@ -344,6 +344,8 @@
   "boardSize_standard": "มาตรฐาน",
   "boardSize_wide": "กว้าง",
   "boardSize_deep": "ลึก",
+  "boardSize_wideDeep": "กว้างและลึก",
+  "boardSize_ultraMega": "อัลตร้าเมกา",
   "terrainIslands": "หมู่เกาะ",
   "terrainIslandsDesc": "เกาะสองเกาะ มีสะพานแผ่นดินแคบ ๆ คั่นกลาง ล้อมรอบด้วยทะเล",
   "replays": "รีเพลย์",
