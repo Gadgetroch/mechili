@@ -6,7 +6,7 @@
     "id": "mortar",
     "name": "Catapult",
     "cost": 200,
-    "unlockCost": 50,
+    "unlockCost": 100,
     "footprint": { "cols": 3, "rows": 3 }, // one catapult
     "formation": { "cols": 1, "rows": 1 },
     // ≈ 7.8 tall (the procedural mortar probe is ≈ 2.33 tall): 30 % bigger than the ram

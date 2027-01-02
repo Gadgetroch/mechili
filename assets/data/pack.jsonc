@@ -5,29 +5,34 @@
     "version": 1,
     // Roster order = UNIT_TYPES order: shop grid, AI and every roster loop use it.
     "roster": [
+        // the 100 packs
         "dwarf",
         "goblin",
         "swordsman", // new: a knight on foot with sword and shield, the human 100 pack; still being tuned
         "hammerer",
-        "ogre",
-        "teutonic",
-        "teutonicRifleman",
         "archer",
         "wallArcher", // only on posts (walls, keep, Vanguard, oliphant): not in the shop
         "wallBallista", // instead of four wall archers on a building's posts: not in the shop
-        "wizard",
-        "crowRider",
-        "mortar",
-        "prismCannon",
-        "teutonicTank",
-        "brazenBull", // new: flamethrower giant, still being tuned
+        // the 200 packs: the siege engines first, side by side
         "ballista",
-        "siegeTower", // new: small units cross enemy walls over it; no model yet (procedural)
+        "mortar",
         "ram", // new: breaks walls and buildings, still being tuned
-        "monk", // new: converts like the wizard, Healing Prayer as a talent; still being tuned
+        "siegeTower", // new: small units cross enemy walls over it; no model yet (procedural)
+        // on foot and on horseback
+        "ogre",
+        "teutonic",
+        "teutonicRifleman",
         "knight", // mounted knights, melee cavalry
-        "oliphant", // a war elephant that tramples on; archers bought into its basket
+        "wizard",
+        "monk", // new: converts like the wizard, Healing Prayer as a talent; still being tuned
+        // the flyers
+        "crowRider",
         "dragonWhelp", // new: two young dragons, melee dives
+        // the 400 packs
+        "teutonicTank",
+        "prismCannon",
+        "brazenBull", // new: flamethrower giant, still being tuned
+        "oliphant", // a war elephant that tramples on; archers bought into its basket
         "dragon", // new: one big dragon, strafing passes, its breath by its runes
         "shield",
         "rocket",
