@@ -21,7 +21,8 @@
  *   correspondence/codes.json           codes still valid        correspondence/quota.json   today's use per address
  *
  * POST ?action=… with a JSON body that always holds `key`; answers { ok, … } or { ok: false, error }.
- *   create     { version, contentHash, build, seed, settings, config?, seats, seat, rematch? } → { id, token, invites }
+ *   create     { version, contentHash, build, seed, settings, config?, seats, seat, rematch?, blindStart? } → { id, token, invites }
+ *              blindStart: this build plays round 1 without the other side's commanders, they stay hidden until it is over
  *              seats: 2 or 4 of { side, kind: me | friend | anyone | ai, name?, loadout?, army?, … }
  *   find       { version, contentHash, seat, build?, id? } → { id, token } a seat for anyone: in that match, else in
  *              the oldest plain one, or error `none`; with `build`, only started with exactly that build
@@ -437,8 +438,13 @@ function openRound(object $match): int {
     return min(array_map(endedRound(...), $match->log));
 }
 
+/** Round 1 is played right after choosing a commander, without waiting for the others' choice. */
+function playableAfter(int $open): int {
+    return max($open, 0);
+}
+
 function isTurnOf(object $match, int $seat): bool {
-    $open = openRound($match);
+    $open = playableAfter(openRound($match));
     foreach (writtenBy($match, $seat) as $own) if (endedRound($match->log[$own]) <= $open) return true;
     return false;
 }
@@ -447,6 +453,8 @@ function isTurnOf(object $match, int $seat): bool {
 function visibleLog(object $match, int $seat, int $viewer): array {
     if ($match->roster[$seat]->side === $match->roster[$viewer]->side || in_array($seat, writtenBy($match, $viewer), true)) return $match->log[$seat];
     $open = openRound($match);
+    // both sides place round 1 without knowing the other commander, whoever came first
+    if ($open < 1 && ($match->blindStart ?? false)) return [];
     // the start of the log, without gaps: the next answer carries on from there
     foreach ($match->log[$seat] as $i => $message) if ($message->round > $open) return array_slice($match->log[$seat], 0, $i);
     return $match->log[$seat];
@@ -483,7 +491,7 @@ function summary(object $match, int $seat): array {
         'seats' => $seats,
         'joined' => freeSeats($match) === [],
         'opponent' => $rivals ? implode(' & ', array_column($rivals, 'name')) : null,
-        'round' => $open + 1,
+        'round' => max($open, min(0, endedRound($match->log[$seat]))) + 1,
         'myTurn' => isTurnOf($match, $seat),
         'over' => isOver($match, $seat),
         'lost' => lostSide($match),
@@ -578,6 +586,7 @@ function createMatch(object $body, string $player): never {
         'settings' => smallPart($body->settings),
         'config' => smallPart($body->config ?? null),
         'maker' => $mine,
+        'blindStart' => ($body->blindStart ?? null) === true,
         'roster' => $roster,
         'rosterRev' => 0,
         'open' => $open,
@@ -743,10 +752,10 @@ function isWellFormed(mixed $message): bool {
     return strlen((string) json_encode($message, JSON_STYLE)) <= MAX_MESSAGE;
 }
 
-/** A seat only ever plays the round after the last one all have finished: nobody gets ahead, or changes a round already seen. */
+/** A seat only ever plays the round after the last one all have finished (or round 1, see playableAfter): nobody gets further ahead, or changes a round already seen. */
 function isInTurn(object $message, int $mine, int $theirs): bool {
     return match ($message->type) {
-        'action', 'undo' => $mine <= $theirs && $message->round === $mine + 1,
+        'action', 'undo' => $mine <= playableAfter($theirs) && $message->round === $mine + 1,
         'battleEnd' => $message->round >= 1 && $message->round <= min($mine, $theirs),
         default => $message->round === 0,
     };
@@ -806,7 +815,9 @@ function syncMatch(object $body, string $player): never {
     $answer['chat'] = array_values(array_filter($match->chat, static fn($line) => $line->seq > $heard));
     if ($full) foreach (['contentHash', 'build', 'seed', 'settings'] as $field) $answer[$field] = $match->$field;
     fclose($handle);
-    replyThen($answer, static fn() => alertNew($body->id, $match, [...$before, $seat]));
+    // a round has just opened: whoever could play already (round 1, right after the commander) now knows against whom
+    $told = openRound($match) > $open ? [] : $before;
+    replyThen($answer, static fn() => alertNew($body->id, $match, [...$told, $seat]));
 }
 
 /** The AI takes the seat of a player who gave up, unless that ends the match. */

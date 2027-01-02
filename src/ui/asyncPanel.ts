@@ -37,8 +37,10 @@ const STYLE = `
 .async-back .async-who { color: ${INK_MUTED}; font-weight: 600; }
 .async-badge { position: fixed; left: 50%; top: 96px; width: max-content; max-width: 92vw; transform: translateX(-50%); z-index: 9000; box-sizing: border-box; padding: 7px 16px; text-align: center; font-size: 14px; line-height: 1.3; color: ${INK}; background: ${PARCHMENT_FILL}; box-shadow: ${PARCHMENT_EDGE}; pointer-events: none; }
 @media (max-width: 600px) { .async-badge { top: 156px; } }
-.async-badge.good { color: #3d6e2a; animation: async-badge-leaves .6s 6s forwards; }
-@keyframes async-badge-leaves { to { opacity: 0; visibility: hidden; } }
+.async-badge.good { color: #3d6e2a; }
+.async-badge button { display: block; margin: 7px auto 2px; min-height: 36px; padding: 4px 16px; border-radius: 3px; font: inherit; font-weight: bold; cursor: pointer; pointer-events: auto; ${WOOD_BUTTON} }
+.async-badge button:hover, .async-badge button:focus-visible { outline: none; border-color: #6a6058; color: ${THEME.ui.brassLight}; }
+body:has(.overlay-open, .mechili-pause, .mechili-settings, .mechili-gameover) .async-badge button { visibility: hidden; }
 .async-badge.bad { color: #9a2a1a; }
 .async-turn { position: fixed; left: 4px; top: 70px; z-index: 9000; max-width: 96px; min-height: 44px; padding: 4px 8px; border-radius: 3px; font-family: inherit; font-size: 13px; font-weight: bold; line-height: 1.3; cursor: pointer; ${WOOD_BUTTON} }
 .async-turn:hover, .async-turn:focus-visible { outline: none; border-color: #6a6058; color: ${THEME.ui.brassLight}; }
@@ -181,6 +183,19 @@ function addMatch(list: HTMLElement, m: ListedMatch): void {
     }));
 }
 
+/** A button that shows or hides what is under it. */
+function addFold(box: HTMLElement, label: string, icon: LineIcon, open = false): HTMLElement {
+    const rows = document.createElement('div');
+    rows.hidden = !open;
+    const fold = addButton(box, label, () => {
+        rows.hidden = !rows.hidden;
+        fold.setAttribute('aria-expanded', String(!rows.hidden));
+    }, '', false, icon);
+    fold.setAttribute('aria-expanded', String(open));
+    box.append(rows);
+    return rows;
+}
+
 /** My turn first, then the ones that wait for somebody; those that ended stay folded behind one button. */
 function addMatches(list: HTMLElement, ended: HTMLElement, matches: ListedMatch[]): void {
     const running = matches.filter((m) => !m.over);
@@ -194,15 +209,8 @@ function addMatches(list: HTMLElement, ended: HTMLElement, matches: ListedMatch[
     }
     const over = matches.filter((m) => m.over).slice(0, 5);
     if (over.length === 0) return;
-    const rows = document.createElement('div');
-    rows.hidden = true;
+    const rows = addFold(ended, `${t('menu:correspondence.ended')} (${over.length})`, 'ended');
     for (const m of over) addMatch(rows, m);
-    const fold = addButton(ended, `${t('menu:correspondence.ended')} (${over.length})`, () => {
-        rows.hidden = !rows.hidden;
-        fold.setAttribute('aria-expanded', String(!rows.hidden));
-    }, '', false, 'ended');
-    fold.setAttribute('aria-expanded', 'false');
-    ended.append(rows);
 }
 
 /** What others have opened with their own settings: a tap takes a free seat. */
@@ -253,22 +261,15 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
     const list = document.createElement('div');
     list.textContent = t('menu:correspondence.loading');
     box.append(list);
-    const start = addSection(box, t('menu:correspondence.newMatch'));
-    addButton(start, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true, 'globe');
-    addButton(start, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'), false, 'friends');
-    if (setUpMatch) {
-        addButton(start, t('menu:correspondence.setUp'), () => {
-            close();
-            setUpMatch?.();
-        }, t('menu:correspondence.setUpHint'), false, 'settings');
-    }
+    // with matches running, all that is not one of them stays folded
+    const making = document.createElement('div');
+    box.append(making);
     const others = document.createElement('div');
-    box.append(others);
+    addNewMatch(addSection(making, t('menu:correspondence.newMatch')), others, close);
     void addOpenMatches(others).catch((e: unknown) => console.warn('correspondence', e));
     const ended = document.createElement('div');
     box.append(ended);
-    const settings = Object.assign(document.createElement('div'), { className: 'async-apart' });
-    box.append(settings);
+    const settings = addFold(box, t('menu:settings'), 'settings');
     const alerts = document.createElement('div');
     settings.append(alerts);
     void addAlerts(alerts);
@@ -279,9 +280,26 @@ export async function openAsyncPanel(notice = ''): Promise<void> {
         list.textContent = '';
         addMatches(list, ended, matches);
         if (matches.length === 0) addText(list, t('menu:correspondence.empty'));
+        if (matches.some((m) => !m.over)) {
+            const section = making.firstElementChild!;
+            section.firstElementChild!.remove();
+            addFold(making, t('menu:correspondence.newMatch'), 'swords').append(section);
+        }
     } catch (e) {
         list.textContent = reasonOf(e);
     }
+}
+
+function addNewMatch(start: HTMLElement, others: HTMLElement, close: () => void): void {
+    addButton(start, t('menu:correspondence.playAnyone'), () => void attempt(async () => go(await playAnyone())), t('menu:correspondence.playAnyoneHint'), true, 'globe');
+    addButton(start, t('menu:correspondence.playFriend'), () => void attempt(chooseFriend), t('menu:correspondence.playFriendHint'), false, 'friends');
+    if (setUpMatch) {
+        addButton(start, t('menu:correspondence.setUp'), () => {
+            close();
+            setUpMatch?.();
+        }, t('menu:correspondence.setUpHint'), false, 'settings');
+    }
+    start.append(others);
 }
 
 async function inviteFriend(): Promise<void> {
@@ -375,7 +393,7 @@ export function askLeave(forfeit: () => void, leave: () => void, hasAlly = false
     }, t(hasAlly ? 'menu:correspondence.forfeitAlly' : 'menu:correspondence.forfeitHint'), false, 'flag');
 }
 
-export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'wait'): void {
+export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'wait', action?: { label: string; run: () => void }): void {
     let badge = document.querySelector<HTMLElement>('.async-badge');
     if (text === null) {
         badge?.remove();
@@ -387,5 +405,13 @@ export function setBadge(text: string | null, kind: 'good' | 'bad' | 'wait' = 'w
         document.body.append(badge);
     }
     badge.className = `async-badge ${kind}`;
+    // the same again: a button being pressed stays where it is
+    const shown = `${text}${action?.label ?? ''}`;
+    if (badge.textContent === shown) return;
     badge.textContent = text;
+    if (!action) return;
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: action.label });
+    button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('click', action.run);
+    badge.append(button);
 }
