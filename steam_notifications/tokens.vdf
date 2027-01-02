@@ -1,0 +1,344 @@
+"lang"
+{
+	"arabic"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"دورك"
+			"melodan_waiting"		"في انتظار الآخرين"
+			"melodan_commander"		"اختر قائدك ضد {{name}}."
+			"melodan_round"		"الجولة {{round}} ضد {{name}}."
+		}
+	}
+	"bulgarian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Твой ход"
+			"melodan_waiting"		"Изчакване на останалите"
+			"melodan_commander"		"Избери командира си срещу {{name}}."
+			"melodan_round"		"Рунд {{round}} срещу {{name}}."
+		}
+	}
+	"schinese"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"轮到你了"
+			"melodan_waiting"		"等待其他玩家"
+			"melodan_commander"		"选择你的指挥官对阵 {{name}}。"
+			"melodan_round"		"第 {{round}} 回合，对阵 {{name}}。"
+		}
+	}
+	"tchinese"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"輪到你了"
+			"melodan_waiting"		"等待其他玩家"
+			"melodan_commander"		"選擇你的指揮官對陣 {{name}}。"
+			"melodan_round"		"第 {{round}} 回合，對陣 {{name}}。"
+		}
+	}
+	"czech"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Jsi na tahu"
+			"melodan_waiting"		"Čeká se na ostatní"
+			"melodan_commander"		"Vyber svého velitele proti: {{name}}."
+			"melodan_round"		"Kolo {{round}} proti: {{name}}."
+		}
+	}
+	"danish"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Din tur"
+			"melodan_waiting"		"Venter på de andre"
+			"melodan_commander"		"Vælg din kommandør mod {{name}}."
+			"melodan_round"		"Runde {{round}} mod {{name}}."
+		}
+	}
+	"dutch"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Jouw beurt"
+			"melodan_waiting"		"Wachten op de anderen"
+			"melodan_commander"		"Kies je commandant tegen {{name}}."
+			"melodan_round"		"Ronde {{round}} tegen {{name}}."
+		}
+	}
+	"english"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Your turn"
+			"melodan_waiting"		"Waiting for the others"
+			"melodan_commander"		"Pick your commander against {{name}}."
+			"melodan_round"		"Round {{round}} against {{name}}."
+		}
+	}
+	"finnish"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Sinun vuorosi"
+			"melodan_waiting"		"Odotetaan muita"
+			"melodan_commander"		"Valitse komentajasi vastaan {{name}}."
+			"melodan_round"		"Kierros {{round}} vastaan {{name}}."
+		}
+	}
+	"french"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"À toi de jouer"
+			"melodan_waiting"		"En attente des autres"
+			"melodan_commander"		"Choisis ton commandant contre {{name}}."
+			"melodan_round"		"Manche {{round}} contre {{name}}."
+		}
+	}
+	"german"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Du bist dran"
+			"melodan_waiting"		"Warten auf die anderen"
+			"melodan_commander"		"Wähle deinen Kommandanten gegen {{name}}."
+			"melodan_round"		"Runde {{round}} gegen {{name}}."
+		}
+	}
+	"greek"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Σειρά σου"
+			"melodan_waiting"		"Αναμονή για τους άλλους"
+			"melodan_commander"		"Διάλεξε διοικητή απέναντι σε {{name}}."
+			"melodan_round"		"Γύρος {{round}} απέναντι σε {{name}}."
+		}
+	}
+	"hungarian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Te jössz"
+			"melodan_waiting"		"Várakozás a többiekre"
+			"melodan_commander"		"Válaszd ki a parancsnokod ellene: {{name}}."
+			"melodan_round"		"{{round}}. kör ellene: {{name}}."
+		}
+	}
+	"indonesian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Giliranmu"
+			"melodan_waiting"		"Menunggu yang lain"
+			"melodan_commander"		"Pilih komandanmu melawan {{name}}."
+			"melodan_round"		"Putaran {{round}} melawan {{name}}."
+		}
+	}
+	"italian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Tocca a te"
+			"melodan_waiting"		"In attesa degli altri"
+			"melodan_commander"		"Scegli il tuo comandante contro {{name}}."
+			"melodan_round"		"Round {{round}} contro {{name}}."
+		}
+	}
+	"japanese"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"あなたの番"
+			"melodan_waiting"		"ほかのプレイヤーを待っています"
+			"melodan_commander"		"{{name}} との対戦で指揮官を選んでください。"
+			"melodan_round"		"{{name}} との対戦、ラウンド {{round}}。"
+		}
+	}
+	"koreana"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"내 차례"
+			"melodan_waiting"		"다른 플레이어를 기다리는 중"
+			"melodan_commander"		"{{name}}을(를) 상대할 지휘관을 고르세요."
+			"melodan_round"		"{{name}} 상대 {{round}}라운드."
+		}
+	}
+	"malay"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Giliran anda"
+			"melodan_waiting"		"Menunggu yang lain"
+			"melodan_commander"		"Pilih komander anda menentang {{name}}."
+			"melodan_round"		"Pusingan {{round}} menentang {{name}}."
+		}
+	}
+	"norwegian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Din tur"
+			"melodan_waiting"		"Venter på de andre"
+			"melodan_commander"		"Velg kommandøren din mot {{name}}."
+			"melodan_round"		"Runde {{round}} mot {{name}}."
+		}
+	}
+	"polish"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Twoja tura"
+			"melodan_waiting"		"Oczekiwanie na innych"
+			"melodan_commander"		"Wybierz dowódcę przeciwko: {{name}}."
+			"melodan_round"		"Runda {{round}} przeciwko: {{name}}."
+		}
+	}
+	"portuguese"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"A tua vez"
+			"melodan_waiting"		"À espera dos outros"
+			"melodan_commander"		"Escolhe o teu comandante contra {{name}}."
+			"melodan_round"		"Rodada {{round}} contra {{name}}."
+		}
+	}
+	"brazilian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Sua vez"
+			"melodan_waiting"		"Esperando os outros"
+			"melodan_commander"		"Escolha seu comandante contra {{name}}."
+			"melodan_round"		"Rodada {{round}} contra {{name}}."
+		}
+	}
+	"romanian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Rândul tău"
+			"melodan_waiting"		"Se așteaptă ceilalți"
+			"melodan_commander"		"Alege-ți comandantul împotriva lui {{name}}."
+			"melodan_round"		"Runda {{round}} împotriva lui {{name}}."
+		}
+	}
+	"russian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Твой ход"
+			"melodan_waiting"		"Ожидание остальных"
+			"melodan_commander"		"Выбери командира против: {{name}}."
+			"melodan_round"		"Раунд {{round}} против: {{name}}."
+		}
+	}
+	"spanish"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Tu turno"
+			"melodan_waiting"		"Esperando a los demás"
+			"melodan_commander"		"Elige tu comandante contra {{name}}."
+			"melodan_round"		"Ronda {{round}} contra {{name}}."
+		}
+	}
+	"latam"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Tu turno"
+			"melodan_waiting"		"Esperando a los demás"
+			"melodan_commander"		"Elige tu comandante contra {{name}}."
+			"melodan_round"		"Ronda {{round}} contra {{name}}."
+		}
+	}
+	"swedish"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Din tur"
+			"melodan_waiting"		"Väntar på de andra"
+			"melodan_commander"		"Välj din befälhavare mot {{name}}."
+			"melodan_round"		"Runda {{round}} mot {{name}}."
+		}
+	}
+	"thai"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"ตาของคุณ"
+			"melodan_waiting"		"กำลังรอผู้เล่นอื่น"
+			"melodan_commander"		"เลือกผู้บัญชาการของคุณเพื่อสู้กับ {{name}}"
+			"melodan_round"		"รอบ {{round}} กับ {{name}}"
+		}
+	}
+	"turkish"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Sıra sende"
+			"melodan_waiting"		"Diğerleri bekleniyor"
+			"melodan_commander"		"{{name}} karşısında komutanını seç."
+			"melodan_round"		"Tur {{round}}, rakip: {{name}}."
+		}
+	}
+	"ukrainian"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Твій хід"
+			"melodan_waiting"		"Очікування інших"
+			"melodan_commander"		"Обери командира проти: {{name}}."
+			"melodan_round"		"Раунд {{round}} проти: {{name}}."
+		}
+	}
+	"vietnamese"
+	{
+		"Tokens"
+		{
+			"melodan_match"		"Melodan: {{names}}"
+			"melodan_your_turn"		"Lượt của bạn"
+			"melodan_waiting"		"Đang chờ người khác"
+			"melodan_commander"		"Chọn chỉ huy của bạn để đấu với {{name}}."
+			"melodan_round"		"Vòng {{round}} đấu với {{name}}."
+		}
+	}
+}

@@ -12,7 +12,6 @@ import { BUILD_ID, findBuild, leaveOldBuild } from './builds';
 import { contentHashFor, correspondenceUrl, formatGameVersion, GAME_VERSION } from './net';
 import type { ChatItem } from './emotes';
 import { getPlayerName } from './player';
-import { playerKey } from './playerKey';
 import { getAvatarDataUrl } from './avatar';
 import { activeLoadout, randomLoadout } from './loadouts';
 import type { CanonicalSeatDef } from './seats';
@@ -23,6 +22,8 @@ import { addStyle, askLeave, openAsyncPanel, setBadge } from '../ui/asyncPanel';
 import { followTurnCount } from '../ui/turnCount';
 import { askEndTurn, openRewatched, openTurn, setTurnButton, type TurnView } from '../ui/turnWindow';
 import { keptMoves, turnLines, type Move } from './turnLog';
+import { hasPlayerKey, playerKey } from './playerKey';
+import { linkSteam, onSteamSession, steamLaunchSession, steamMatch } from './steamTurns';
 import { t } from '../i18n';
 
 type Stored = Extract<NetMessage, { type: 'action' | 'undo' | 'battleEnd' }> | { type: 'quit' | 'over'; round: number };
@@ -265,6 +266,7 @@ export class AsyncSession implements GuestSession {
 
     static async open(key: MatchKey, rewatching = false): Promise<AsyncSession> {
         await call('join', { ...key, seat: mySeatEntry() });
+        linkSteam(call);
         const session = new AsyncSession(key, rewatching);
         const full = await session.request(true);
         session.seat = full.seat;
@@ -814,11 +816,32 @@ type Play = (session: AsyncSession, first: NetMessage) => void;
 let playHere: Play | null = null;
 let openedId: string | null = null;
 
-/** Opens the match of the address, if there is one; "false": the menu shows as usual. */
+/** The match of a Steam notification, if this player sits in it; it becomes the address. */
+async function steamKeyOf(sessionid: string): Promise<MatchKey | null> {
+    try {
+        const key = await steamMatch(call, sessionid);
+        history.replaceState(null, '', matchLink(key));
+        return key;
+    } catch (e) {
+        showOpenError(e);
+        return null;
+    }
+}
+
+function showOpenError(e: unknown): void {
+    const known = e instanceof AsyncError && ['unknown', 'not-yours', 'own-invite'].includes(e.message) ? e.message : 'unreachable';
+    void openAsyncPanel(t(`menu:correspondence.error.${known}`));
+}
+
+/** Opens the match of the address or of a Steam notification, if there is one; "false": the menu shows as usual. */
 export async function startAsync(play: Play): Promise<boolean> {
     followTurnCount();
     playHere = play;
-    const key = parseLink(location.search);
+    if (hasPlayerKey()) linkSteam(call);
+    // whatever is running, the page starts again on that match
+    onSteamSession((sessionid) => void steamMatch(call, sessionid).then((key) => location.assign(matchLink(key)), showOpenError));
+    const sessionid = await steamLaunchSession();
+    const key = (sessionid ? await steamKeyOf(sessionid) : null) ?? parseLink(location.search);
     return key ? openLinked(key, play) : leaveOldBuild();
 }
 
@@ -852,8 +875,7 @@ async function openLinked(key: MatchKey, play: Play): Promise<boolean> {
         }
         void openAsyncPanel(session.over ? t('menu:correspondence.finished') : t('menu:correspondence.otherBuild', { version: formatGameVersion(session.version) }));
     } catch (e) {
-        const known = e instanceof AsyncError && ['unknown', 'not-yours', 'own-invite'].includes(e.message) ? e.message : 'unreachable';
-        void openAsyncPanel(t(`menu:correspondence.error.${known}`));
+        showOpenError(e);
     }
     return false;
 }

@@ -21,6 +21,12 @@ declare module 'steam-electron-build/native' {
         getCurrentGameLanguage(): Promise<string | null>;
         /** App id we were launched as — a playtest/demo differs from the built-in one; 0 outside Steam */
         getAppId(): Promise<number>;
+        /** Not in 1.12.10: a ticket (hex) of ISteamUser::GetAuthTicketForWebApi, null if there is none */
+        getAuthTicketForWebApi?(identity: string): Promise<string | null>;
+        /** Not in 1.12.10: the "_sessionid" launch parameter, once; null without one */
+        takeLaunchSessionId?(): Promise<string | null>;
+        /** Not in 1.12.10: the same parameter arriving while the game runs */
+        onLaunchSessionId?(cb: (sessionid: string) => void): void;
         unlockAchievement(id: string): Promise<void>;
         getUnlockedAchievements(ids: string[]): Promise<string[]>;
         getStat(name: string): Promise<number>;

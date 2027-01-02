@@ -1,10 +1,12 @@
 // Checks backend/correspondence.php on a local PHP server: npm run check:correspondence (needs php).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createDecipheriv, createECDH, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { steamTexts, vdfFile } from './gen-steam-notification-texts.mjs';
 
 const box = mkdtempSync(join(tmpdir(), 'correspondence-'));
 const port = 8700 + (process.pid % 200);
@@ -30,17 +32,58 @@ class FakePush implements ArrayAccess {
 stream_wrapper_unregister('https');
 stream_wrapper_register('https', 'FakePush');
 `);
-const php = spawn('php', ['-d', `auto_prepend_file=${join(box, 'fake-push.php')}`, '-S', `127.0.0.1:${port}`, '-t', join(import.meta.dirname, '../backend')], { stdio: 'ignore', detached: true, env: { ...process.env, CORRESPONDENCE_DIR: box, SENT_FILE: sentFile, PHP_CLI_SERVER_WORKERS: '4' } });
+// a stand-in for the Steam Web API: it keeps the sessions as Steam would, and every call it got
+const steam = { calls: [], sessions: new Map(), tickets: new Map(), mode: 'ok', delay: 0, next: 1000 };
+const fakeSteam = createServer((request, response) => {
+    let text = '';
+    request.on('data', (part) => { text += part; });
+    request.on('end', () => {
+        const url = new URL(request.url, 'http://steam');
+        const fields = Object.fromEntries(request.method === 'POST' ? new URLSearchParams(text) : url.searchParams);
+        const method = url.pathname.split('/')[2];
+        const input = fields.input_json ? JSON.parse(fields.input_json) : fields;
+        steam.calls.push({ method, input, fields, key: request.headers['x-webapi-key'], url: request.url, body: text });
+        setTimeout(() => {
+            if (steam.mode !== 'ok') return void response.writeHead(steam.mode === 'down' ? 503 : 403).end('no');
+            let answer = {};
+            if (method === 'AuthenticateUserTicket') {
+                const who = steam.tickets.get(input.ticket);
+                answer = who ? { params: { result: 'OK', ownersteamid: who.steamid, vacbanned: false, publisherbanned: false, ...who } } : { error: { errorcode: 101, errordesc: 'Invalid ticket' } };
+            } else if (method === 'CreateSession') {
+                const sessionid = String(++steam.next);
+                steam.sessions.set(sessionid, { appid: input.appid, title: input.title, users: input.users });
+                answer = { sessionid };
+            } else if (method === 'UpdateSession') steam.sessions.set(input.sessionid, { appid: input.appid, title: input.title, users: input.users });
+            else if (method === 'DeleteSession') steam.sessions.delete(input.sessionid);
+            response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ response: answer }));
+        }, steam.delay);
+    });
+});
+await new Promise((done) => fakeSteam.listen(0, '127.0.0.1', done));
+const steamKey = randomBytes(16).toString('hex').toUpperCase();
+const keyFile = join(box, 'steam.key');
+writeFileSync(keyFile, `${steamKey}\n`);
+/** everything the server said, to look for the key in */
+const said = [];
+const logFile = join(box, 'php.log');
+const log = openSync(logFile, 'a');
+const serve = (at, env = {}) => spawn('php', ['-d', `auto_prepend_file=${join(box, 'fake-push.php')}`, '-d', 'log_errors=1', '-d', 'error_log=', '-S', `127.0.0.1:${at}`, '-t', join(import.meta.dirname, '../backend')], { stdio: ['ignore', log, log], detached: true, env: { ...process.env, CORRESPONDENCE_DIR: box, SENT_FILE: sentFile, PHP_CLI_SERVER_WORKERS: '4', STEAM_KEY_FILE: keyFile, STEAM_API_URL: `http://127.0.0.1:${fakeSteam.address().port}`, ...env } });
+const php = serve(port);
 // the server's workers outlive it when it alone is stopped, and answer a later run on the same port: the whole group goes
-const stopServer = () => {
+const stop = (server) => {
     try {
-        if (process.platform === 'win32') php.kill();
-        else process.kill(-php.pid);
+        if (process.platform === 'win32') server.kill();
+        else process.kill(-server.pid);
     } catch { /* gone already */ }
 };
+const stopServer = () => stop(php);
 process.on('exit', stopServer);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
-const post = async (action, body) => (await fetch(`http://127.0.0.1:${port}/correspondence.php?action=${action}`, { method: 'POST', body: JSON.stringify(body) })).json();
+const post = async (action, body, at = port) => {
+    const text = await (await fetch(`http://127.0.0.1:${at}/correspondence.php?action=${action}`, { method: 'POST', body: JSON.stringify(body) })).text();
+    said.push(text);
+    return JSON.parse(text);
+};
 const player = (name) => {
     const key = randomBytes(32).toString('hex');
     const ask = async (action, body = {}) => {
@@ -98,6 +141,55 @@ const pick = { type: 'action', round: 0, action: { kind: 'chooseCard' } };
 const buy = { type: 'action', round: 1, action: { kind: 'buy', anchor: { x: 1.5 } } };
 const finish = (round) => ({ type: 'action', round, action: { kind: 'endDeployment' } });
 const quit = { type: 'quit', round: 0 };
+
+/** what runs after an answer has no sign of its end: wait for its effect */
+const until = async (what, test) => {
+    for (let i = 0; i < 300; i++) {
+        if (test()) return;
+        await new Promise((done) => setTimeout(done, 20));
+    }
+    assert.fail(`still not there: ${what}`);
+};
+const pause = (ms = 300) => new Promise((done) => setTimeout(done, ms));
+const APP = 4987230;
+let accounts = 0;
+/** a player of the desktop app, linked with a ticket Steam knows */
+const steamPlayer = async (name, appid = APP, steamid = `7656119800000${String(++accounts).padStart(4, '0')}`) => {
+    const who = player(name);
+    const ticket = randomBytes(40).toString('hex');
+    steam.tickets.set(ticket, { steamid });
+    rmSync(join(box, 'quota.json'), { force: true });
+    assert.deepEqual(await who.ask('steamLink', { ticket, appid }), { ok: true, on: true });
+    return { ...who, steamid, ticket };
+};
+const calls = (method) => steam.calls.filter((one) => one.method === method);
+const sessions = () => [...steam.sessions];
+const stateOf = (who) => sessions().flatMap(([, session]) => session.users).find((one) => one.steamid === who.steamid);
+const shows = (who, state) => until(`${who.name} ${state}`, () => stateOf(who)?.state === state);
+/** a clean Steam, reachable again; the sessions of earlier checks are forgotten */
+const freshSteam = async () => {
+    await pause();
+    rmSync(join(box, 'steam'), { recursive: true, force: true });
+    Object.assign(steam, { calls: [], mode: 'ok', delay: 0 });
+    steam.sessions.clear();
+};
+/** the minute between two retries has passed */
+const later = async (who) => {
+    await pause();
+    for (const marker of ['paused', 'retried']) rmSync(join(box, 'steam', marker), { force: true });
+    await who.ask('list');
+};
+/** both have chosen and placed round 1: the turn of `first`, who was waiting, comes with the last move */
+const playRound = async (first, second) => {
+    const match = await start(first);
+    const { id, token, invite } = match;
+    await enter(second, id, invite);
+    await second.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+    await first.ask('sync', { id, token, from: 0, messages: [pick, buy, finish(1)] });
+    await second.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
+    return match;
+};
+const over = { type: 'over', round: 0 };
 
 const checks = {
     async 'a match is played, moves hidden until both have finished'() {
@@ -436,6 +528,203 @@ const checks = {
             assert.equal((await says(message)).error, 'bad-request');
         }
     },
+    async 'steam: the account is the one of the ticket, asked once'() {
+        await freshSteam();
+        const bob = await steamPlayer('Bob');
+        await until('the question', () => calls('RequestNotifications').length === 1);
+        const [check] = calls('AuthenticateUserTicket');
+        assert.deepEqual([check.input.ticket, check.input.appid, check.input.identity], [bob.ticket, String(APP), 'melodan']);
+        assert.deepEqual([check.key, check.url.includes(steamKey)], [steamKey, false], 'the key goes in a header, never in the address');
+        assert.deepEqual(calls('RequestNotifications')[0].input, { appid: APP, steamid: bob.steamid });
+        assert.equal((await bob.ask('steamLink', { ticket: bob.ticket, appid: APP })).ok, true, 'the next launch');
+        await pause();
+        assert.equal(calls('RequestNotifications').length, 1, 'whatever he answered, not again');
+        const link = () => JSON.parse(readFileSync(join(box, 'steam/links', `${createHash('sha256').update(bob.key).digest('hex')}.json`), 'utf8'));
+        const thief = player('Thief');
+        assert.equal((await thief.ask('steamLink', { ticket: bob.ticket, appid: APP })).error, 'steam', 'a ticket of somebody else');
+        assert.equal((await thief.ask('steamLink', { ticket: 'ab'.repeat(20), appid: APP, steamid: bob.steamid })).error, 'steam', 'a made-up ticket, whatever ID comes with it');
+        assert.equal((await thief.ask('steamLink', { ticket: bob.ticket, appid: 480 })).error, 'bad-request', 'another game');
+        assert.equal((await thief.ask('steamLink', { ticket: 'not hex', appid: APP })).error, 'bad-request');
+        const banned = randomBytes(40).toString('hex');
+        steam.tickets.set(banned, { steamid: '76561198999999999', publisherbanned: true });
+        assert.equal((await thief.ask('steamLink', { ticket: banned, appid: APP })).error, 'steam');
+        assert.equal(readdirSync(join(box, 'steam/links')).length, 1, 'none of them is linked');
+        assert.equal(link().steamid, bob.steamid);
+    },
+    async 'steam: your turn, the click, the end; the other one in a browser'() {
+        await freshSteam();
+        const bob = await steamPlayer('Bob');
+        const alice = player('Alice');
+        const alices = browser('alice-mixed');
+        await alice.ask('alertOn', alices.subscription);
+        const { id, token, invite } = await start(bob);
+        await enter(alice, id, invite);
+        await alice.ask('sync', { id, token: invite, from: 0, messages: [pick] });
+        await until('a session', () => steam.sessions.size === 1);
+        assert.equal(stateOf(bob).state, 'waiting', 'it was already his turn: no notification, as on the web');
+        await bob.ask('sync', { id, token, from: 0, messages: [pick, buy, finish(1)] });
+        await alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] });
+        await shows(bob, 'ready');
+        const [[sessionid, session]] = sessions();
+        assert.deepEqual(session.title, { token: '#melodan_match', variables: [{ key: 'names', value: 'Bob, Alice' }] });
+        assert.deepEqual([stateOf(bob).title.token, stateOf(bob).message], ['#melodan_your_turn', { token: '#melodan_round', variables: [{ key: 'name', value: 'Alice' }, { key: 'round', value: '2' }] }]);
+        assert.deepEqual([session.users.length, session.appid], [1, APP], 'the browser player is not in it');
+        assert.equal((await alices.received(1)).length, 1, 'and is told by her browser');
+        const sent = steam.calls.length;
+        for (let i = 0; i < 3; i++) await bob.ask('sync', { id, token });
+        await pause();
+        assert.equal(steam.calls.length, sent, 'looking again changes nothing');
+        assert.deepEqual(await bob.ask('steamOpen', { sessionid }), { ok: true, id, token });
+        assert.deepEqual(await alice.ask('steamOpen', { sessionid }), { ok: true, id, token: invite }, 'her own seat, never his');
+        assert.equal((await player('Bob').ask('steamOpen', { sessionid })).error, 'not-yours');
+        assert.equal((await bob.ask('steamOpen', { sessionid: '1' })).error, 'unknown');
+        assert.equal((await bob.ask('steamOpen', { sessionid: '../1' })).error, 'bad-request');
+        await bob.ask('sync', { id, token, from: 3, messages: [{ ...buy, round: 2 }, finish(2)] });
+        await shows(bob, 'waiting');
+        assert.equal(stateOf(bob).title.token, '#melodan_waiting');
+        await bob.ask('sync', { id, token, from: 5, messages: [over] });
+        await until('nothing left for him', () => steam.sessions.size === 0);
+        await alice.ask('sync', { id, token: invite, from: 2, messages: [over] });
+        await until('the record goes', () => !existsSync(join(box, 'steam/matches', `${id}.json`)));
+        assert.equal((await bob.ask('steamOpen', { sessionid })).error, 'unknown');
+    },
+    async 'steam: the one who has not seen the end stays notified; giving up ends it for all'() {
+        await freshSteam();
+        const [bob, alice] = [await steamPlayer('Bob'), await steamPlayer('Alice')];
+        const { id, token, invite } = await playRound(bob, alice);
+        await shows(bob, 'ready');
+        await alice.ask('sync', { id, token: invite, from: 2, messages: [over] });
+        await until('she is out', () => !stateOf(alice));
+        assert.equal(stateOf(bob).state, 'ready');
+        await bob.ask('sync', { id, token, from: 3, messages: [over] });
+        await until('all seen', () => steam.sessions.size === 0);
+        const other = await playRound(bob, alice);
+        await until('a session', () => steam.sessions.size === 1);
+        await bob.ask('sync', { id: other.id, token: other.token, from: 3, messages: [quit] });
+        await until('given up', () => steam.sessions.size === 0);
+        assert.equal(calls('DeleteSession').length, 2);
+    },
+    async 'steam: two against two, with an AI seat'() {
+        await freshSteam();
+        const [bob, carol] = [await steamPlayer('Bob'), await steamPlayer('Carol')];
+        const alice = player('Alice');
+        const { id, token, invites } = await start(bob, { seats: four('me', 'friend', 'friend', 'ai') });
+        const at = [token, ...invites.map((one) => one.token)];
+        await enter(carol, id, at[1]);
+        await enter(alice, id, at[2]);
+        const sends = (who, own, sent) => post('sync', { key: who.key, id, token: own, sent });
+        await sends(carol, at[1], { 1: { from: 0, messages: [pick] } });
+        await sends(alice, at[2], { 2: { from: 0, messages: [pick] }, 3: { from: 0, messages: [pick] } });
+        await sends(bob, token, { 0: { from: 0, messages: [pick, finish(1)] } });
+        await sends(carol, at[1], { 1: { from: 1, messages: [finish(1)] } });
+        await sends(alice, at[2], { 2: { from: 1, messages: [finish(1)] }, 3: { from: 1, messages: [finish(1)] } });
+        await until('both are told', () => stateOf(bob)?.state === 'ready' && stateOf(carol)?.state === 'ready');
+        assert.deepEqual([steam.sessions.size, sessions()[0][1].users.map((one) => one.steamid).sort()], [1, [bob.steamid, carol.steamid]]);
+        await sends(carol, at[1], { 1: { from: 2, messages: [quit] } });
+        await until('the AI has her seat', () => !stateOf(carol));
+        assert.equal(stateOf(bob).state, 'ready');
+    },
+    async 'steam: without a key, or with another address than Steam, nothing happens'() {
+        await freshSteam();
+        const bob = player('Bob');
+        const ticket = randomBytes(40).toString('hex');
+        rmSync(keyFile);
+        try {
+            assert.deepEqual(await bob.ask('steamLink', { ticket, appid: APP }), { ok: true, on: false });
+            const { id, token } = await start(bob);
+            assert.equal((await bob.ask('sync', { id, token, from: 0, messages: [pick] })).ok, true);
+            assert.equal((await bob.ask('steamOpen', { sessionid: '5' })).error, 'unknown');
+        } finally {
+            writeFileSync(keyFile, `${steamKey}\n`);
+        }
+        for (const [n, host] of ['http://steam.example', 'https://steam.example', 'http://127.0.0.1.example:80', 'http://127.0.0.1:80@steam.example'].entries()) {
+            const other = serve(port + 200 + n, { STEAM_API_URL: host });
+            try {
+                let answer;
+                for (let i = 0; i < 50 && !answer; i++) answer = await post('steamLink', { key: bob.key, ticket, appid: APP }, port + 200 + n).catch(() => pause(100));
+                assert.deepEqual(answer, { ok: true, on: false }, host);
+            } finally {
+                stop(other);
+            }
+        }
+        assert.deepEqual([steam.calls, existsSync(join(box, 'steam/links'))], [[], false]);
+    },
+    async 'steam: down or refusing, no move suffers and it is made up later'() {
+        await freshSteam();
+        const [bob, alice] = [await steamPlayer('Bob'), await steamPlayer('Alice')];
+        await until('both asked', () => calls('RequestNotifications').length === 2);
+        steam.mode = 'down';
+        const { id, token } = await playRound(bob, alice);
+        await pause();
+        assert.deepEqual([steam.sessions.size, calls('CreateSession').length], [0, 1], 'one try, then left alone for a while');
+        assert.equal((await player('Carol').ask('steamLink', { ticket: 'cd'.repeat(40), appid: APP })).error, 'steam');
+        steam.mode = 'ok';
+        await later(bob);
+        await shows(bob, 'ready');
+        steam.mode = 'refused';
+        const before = steam.calls.length;
+        await bob.ask('sync', { id, token, from: 3, messages: [quit] });
+        await pause();
+        assert.deepEqual([steam.sessions.size, steam.calls.length - before], [1, 1], 'a refused key: not asked again and again');
+        steam.mode = 'ok';
+        await later(alice);
+        await until('cleaned up', () => steam.sessions.size === 0);
+    },
+    async 'steam: a slow Steam holds up no turn'() {
+        await freshSteam();
+        const [bob, alice] = [await steamPlayer('Bob'), await steamPlayer('Alice')];
+        await pause();
+        steam.delay = 2500;
+        const times = [];
+        const timed = async (ask) => {
+            const from = performance.now();
+            assert.equal((await ask()).ok, true);
+            times.push(performance.now() - from);
+        };
+        let match;
+        await timed(async () => (match = await start(bob)));
+        const { id, token, invite } = match;
+        await timed(() => enter(alice, id, invite));
+        await timed(() => alice.ask('sync', { id, token: invite, from: 0, messages: [pick] }));
+        await timed(() => bob.ask('sync', { id, token, from: 0, messages: [pick, buy, finish(1)] }));
+        await timed(() => alice.ask('sync', { id, token: invite, from: 1, messages: [finish(1)] }));
+        for (let i = 0; i < 4; i++) await timed(() => bob.ask('sync', { id, token }));
+        const worst = Math.max(...times);
+        console.log(`     Steam answers after ${steam.delay} ms, slowest of ${times.length} requests: ${worst.toFixed(0)} ms`);
+        assert.ok(worst < 1000, `a request waited ${worst.toFixed(0)} ms`);
+        await until('the newest state arrives', () => stateOf(bob)?.state === 'ready' && stateOf(alice)?.state === 'ready');
+        assert.equal(steam.sessions.size, 1, 'one session, not one per move');
+        steam.delay = 0;
+    },
+    async 'steam: another account, the playtest, and matches that expire'() {
+        await freshSteam();
+        const bob = await steamPlayer('Bob', 5115110);
+        const { id } = await start(bob);
+        await bob.ask('sync', { id, token: (await bob.ask('list')).matches.find((one) => one.id === id).token });
+        await until('a session of the playtest', () => sessions()[0]?.[1].appid === 5115110);
+        const other = await steamPlayer('Bob', 5115110);
+        const ticket = randomBytes(40).toString('hex');
+        steam.tickets.set(ticket, { steamid: other.steamid });
+        await bob.ask('steamLink', { ticket, appid: 5115110 });
+        await until('the new account takes over', () => !stateOf(bob) && stateOf(other));
+        const old = new Date(Date.now() - 100 * 24 * 3600_000);
+        utimesSync(join(box, 'matches', `${id}.json`), old, old);
+        rmSync(join(box, 'tidied'), { force: true });
+        rmSync(join(box, 'quota.json'), { force: true });
+        await start(player('Carol'));
+        await later(bob);
+        await until('cleaned up', () => steam.sessions.size === 0);
+    },
+    async 'steam: the texts for Steamworks are those of the game, and the key is nowhere'() {
+        assert.equal(readFileSync(vdfFile, 'utf8'), steamTexts(), 'node scripts/gen-steam-notification-texts.mjs');
+        const used = readFileSync(join(import.meta.dirname, '../backend/steam.php'), 'utf8').match(/#melodan_\w+/g);
+        for (const token of used) assert.ok(steamTexts().includes(`"${token.slice(1)}"`), token);
+        const kept = readdirSync(box, { recursive: true, withFileTypes: true }).filter((one) => one.isFile() && one.name !== 'steam.key').map((one) => readFileSync(join(one.parentPath, one.name), 'utf8'));
+        const logged = readFileSync(logFile, 'utf8');
+        assert.ok(logged.includes('steam: status 503') && logged.includes('steam: status 403'), 'failures are logged');
+        for (const text of [...said, ...kept, logged]) assert.ok(!text.includes(steamKey), 'the key left its file');
+        assert.ok(!/Warning|Fatal error|Deprecated|Notice:/.test(logged), logged.split('\n').filter((line) => /Warning|Fatal|Deprecated|Notice:/.test(line)).join('\n'));
+    },
     async 'names, chat and limits'() {
         const [bob, alice] = [player('Bob'), player('Alice')];
         const { id, token, invite } = await start(bob);
@@ -466,6 +755,8 @@ try {
     }
 } finally {
     stopServer();
+    fakeSteam.close();
+    fakeSteam.closeAllConnections();
     rmSync(box, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;

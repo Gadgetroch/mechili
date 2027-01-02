@@ -18,6 +18,7 @@
  *   correspondence/alerts/{player}.json browsers to notify, with their texts
  *   correspondence/devices/{hash}.json  the player a linked device belongs to
  *   correspondence/waiting.json         matches without a second player yet
+ *   correspondence/steam/               Steam notifications, see steam.php
  *   correspondence/codes.json           codes still valid        correspondence/quota.json   today's use per address
  *
  * POST ?action=… with a JSON body that always holds `key`; answers { ok, … } or { ok: false, error }.
@@ -34,11 +35,16 @@
  *   reopen     { id, token }                  takes back the end of a turn the opponent has not answered
  *   list       → { matches }                  linkCode → { code }       linkDevice { code }
  *   pushKey    → { key }                      alertOn { endpoint, keys, texts }     alertOff { endpoint }
+ *   steamLink  { ticket, appid } → { on }     proves the Steam account behind this player (off without a key)
+ *   steamOpen  { sessionid } → { id, token }  the match behind a Steam notification, for its players
  *
  * Needs PHP 8.1 with mbstring, and for the notifications openssl and allow_url_fopen.
+ *
+ * Environment: CORRESPONDENCE_DIR moves the storage; STEAM_KEY_FILE turns Steam notifications on.
  */
 
 require __DIR__ . '/push.php';
+require __DIR__ . '/steam.php';
 
 const MAX_BODY = 300000;
 const MAX_FILE = 2000000;
@@ -61,7 +67,7 @@ const LATE_SECONDS = 7 * DAY;
 const CODE_SECONDS = 600;
 const CREATE_COOLDOWN = 5;
 // per internet address
-const PER_DAY = ['match' => 40, 'link' => 20];
+const PER_DAY = ['match' => 40, 'link' => 20, 'steam' => 60];
 // matches started against one player who has not played in them yet
 const MAX_UNANSWERED = 3;
 // browsers of one player that are notified
@@ -227,7 +233,7 @@ function tidy(): void {
     $done = store('/tidied');
     if (@filemtime($done) > time() - DAY) return;
     @touch($done);
-    foreach (['matches' => KEEP_SECONDS, 'of' => AWAY_SECONDS, 'devices' => AWAY_SECONDS, 'alerts' => AWAY_SECONDS] as $folder => $kept) {
+    foreach (['matches' => KEEP_SECONDS, 'of' => AWAY_SECONDS, 'devices' => AWAY_SECONDS, 'alerts' => AWAY_SECONDS, 'steam/links' => AWAY_SECONDS] as $folder => $kept) {
         foreach (glob(store("/$folder/*.json")) ?: [] as $file) if (@filemtime($file) < time() - $kept) @unlink($file);
     }
     changeList(store('/waiting.json'), static function (array &$waiting): void {
@@ -239,6 +245,7 @@ function tidy(): void {
             return false;
         }));
     });
+    if (steamOn()) steamTidy();
 }
 
 /** A code to read on one device and type on the other: 60 random bits, ten minutes, once. */
@@ -282,7 +289,10 @@ function linkDevice(object $body, string $before): never {
     // its notifications come along too
     foreach (alertedOf($before) as $one) setAlerted($player, $one);
     @unlink(store("/alerts/$before.json"));
-    reply(['ok' => true]);
+    steamMoveLink($before, $player);
+    replyThen(['ok' => true], static function () use ($player): void {
+        foreach (matchesOf($player) as $id) steamSync($id);
+    });
 }
 
 /** The seat a token names, whoever asks. */
@@ -347,9 +357,17 @@ function awaitedSeats(object $match): array {
     return array_values(array_filter(array_keys($match->roster), static fn($seat) => isPlayed($match, $seat) && !isOver($match, $seat) && isTurnOf($match, $seat)));
 }
 
-/** Tells the players whose turn has just come. */
+/** Tells the players whose turn has just come: their browsers, then Steam. */
 function alertNew(string $id, object $match, array $before): void {
-    foreach (array_diff(awaitedSeats($match), $before) as $seat) alertSeat($id, $match, $seat);
+    $new = array_values(array_diff(awaitedSeats($match), $before));
+    foreach ($new as $seat) alertSeat($id, $match, $seat);
+    try {
+        steamSync($id, $new);
+        steamRetry();
+    } catch (Throwable $error) {
+        // not its message or trace: nothing near the key goes into a log
+        error_log('steam: ' . get_class($error));
+    }
 }
 
 /** The match file is released by now: a slow notification service blocks nobody, a browser that is gone is forgotten. */
@@ -694,7 +712,8 @@ function fillSeats(object $body, string $player): never {
     $match->open = [];
     $match->rosterRev++;
     saveMatch($handle, $match);
-    reply(['ok' => true]);
+    fclose($handle);
+    replyThen(['ok' => true], static fn() => steamSync($body->id));
 }
 
 /** New name or picture; the loadout stays as at the start, and a default name given by the game replaces nothing. */
@@ -838,6 +857,7 @@ function goOn(object $body, string $player): never {
     foreach ($late as $at) $match->log[$at][] = (object) ['type' => 'quit', 'round' => 0];
     foreach ($late as $at) handOver($match, $at);
     saveMatch($handle, $match);
+    fclose($handle);
     replyThen(['ok' => true], static fn() => alertNew($body->id, $match, [...$before, $seat]));
 }
 
@@ -868,7 +888,7 @@ function listMatches(string $player): never {
         if ($seat === false) continue;
         $found[] = ['id' => $id, 'token' => $match->tokens[$seat], 'rival' => rivalId($match, $seat)] + summary($match, $seat) + ['invites' => invitesOf($match, $seat), 'mayFill' => $seat === keeperOf($match) && freeSeats($match) !== [], 'config' => $match->config];
     }
-    reply(['ok' => true, 'matches' => $found]);
+    replyThen(['ok' => true, 'matches' => $found], steamRetry(...));
 }
 
 // -----------------------------------------------------------------------------
@@ -904,5 +924,7 @@ match ($_GET['action'] ?? '') {
     'pushKey' => reply(['ok' => true, 'key' => pushPublicKey(serverKey())]),
     'alertOn' => alertOn($body, $player),
     'alertOff' => alertOff($body, $player),
+    'steamLink' => steamLink($body, $player),
+    'steamOpen' => steamOpen($body, $player),
     default => refuse('bad-request'),
 };
