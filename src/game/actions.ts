@@ -663,6 +663,8 @@ interface LogEntry extends LoggedAction {
     itemSlot?: number;
     /** buyUnitLevel: the levels before (for undo) */
     levelsBefore?: { unit: number; recruit: number };
+    /** buyPackSize: the size before (for undo) */
+    packSizeBefore?: number;
     /** setRuneSlot: what the slot made before */
     runeBefore?: string;
     /** forgeFill: oven slots written (for undo) */
@@ -1785,9 +1787,17 @@ export class ActionDispatcher {
             }
             case 'buyPackSize': {
                 const cost = this.ctx.packSizeSettings.costs[this.ctx.packSize[seat]! - 1];
-                if (cost === undefined) return false; // the last one is bought
+                if (cost === undefined) {
+                    // the last one is bought: the editor goes round to the plain pack again, free
+                    if (this.ctx.editorSandbox !== true) return false;
+                    entry.paid = 0;
+                    entry.packSizeBefore = this.ctx.packSize[seat]!;
+                    this.ctx.packSize[seat] = 1;
+                    return true;
+                }
                 if (!economy.spend(seat, cost)) return false;
                 entry.paid = cost;
+                entry.packSizeBefore = this.ctx.packSize[seat]!;
                 this.ctx.packSize[seat]!++;
                 return true;
             }
@@ -1796,7 +1806,15 @@ export class ActionDispatcher {
                 const own = this.ctx.types.commander(this.ctx.commander[seat] ?? '')?.effects?.recruitLevel ?? 1;
                 const next = Math.max(own, this.ctx.unitLevel[seat]!) + 1;
                 const cost = leveling.unitLevelCosts[next - 2];
-                if (cost === undefined) return false; // the last one is bought
+                if (cost === undefined) {
+                    // the last one is bought: the editor goes round to the seat's own level again, free
+                    if (this.ctx.editorSandbox !== true) return false;
+                    entry.paid = 0;
+                    entry.levelsBefore = { unit: this.ctx.unitLevel[seat]!, recruit: recruitLevel[seat]! };
+                    this.ctx.unitLevel[seat] = 1;
+                    recruitLevel[seat] = own;
+                    return true;
+                }
                 if (!economy.spend(seat, cost)) return false;
                 entry.paid = cost;
                 entry.levelsBefore = { unit: this.ctx.unitLevel[seat]!, recruit: recruitLevel[seat]! };
@@ -2550,7 +2568,7 @@ export class ActionDispatcher {
                 economy.credit(seat, e.paid!);
                 break;
             case 'buyPackSize':
-                this.ctx.packSize[seat]!--;
+                this.ctx.packSize[seat] = e.packSizeBefore!;
                 economy.credit(seat, e.paid!);
                 break;
             case 'buyUnitLevel':

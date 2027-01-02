@@ -4808,6 +4808,7 @@ export class Game {
         this.techIntelSnapshot = this.techTree.snapshotOwned();
         this.buildingIntelSnapshot = this.captureBuildingIntelSnapshot();
         this.refreshFlightAlts();
+        this.hud.refreshCosts(); // the draft's Church upgrades (undo, side switch) show on the unit buttons
         return applied;
     }
 
@@ -4879,7 +4880,8 @@ export class Game {
             ...(attackBoost > 0 ? { attackBoost } : {}),
             ...(hpBoost > 0 ? { hpBoost } : {}),
             ...(this.unitLevel[seat]! > 1 ? { unitLevel: this.unitLevel[seat]! } : {}),
-            ...(this.packSize[seat]! > 1 ? { packSize: this.packSize[seat]! } : {}),
+            // (a match that starts with bigger packs needs the plain size said too)
+            ...(this.packSize[seat]! > 1 || this.settings.packSize.start > 1 ? { packSize: this.packSize[seat]! } : {}),
         };
     }
 
@@ -11726,7 +11728,12 @@ export class Game {
 
     /** the level a seat's buys arrive at every round: its commander's, or what it bought in the Church */
     private lastingUnitLevel(seat: SeatId): number {
-        return Math.max(this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1, this.unitLevel[seat] ?? 1);
+        return Math.max(this.ownUnitLevel(seat), this.unitLevel[seat] ?? 1);
+    }
+
+    /** the level a seat's buys arrive at with nothing bought in the Church: its commander's */
+    private ownUnitLevel(seat: SeatId): number {
+        return this.starterCardOfSeat(seat)?.effects?.recruitLevel ?? 1;
     }
 
     /** the pack the player buys of a type: grown by its pack size, as far as it goes for it, whatever the supply */
@@ -15281,6 +15288,7 @@ export class Game {
             newSaleValue: (u) => this.newSaleValue(u),
             intelTechOwned: (u) => this.intelTechOwned(u),
             intelBuildingSeat: (u, seat) => this.intelBuildingSeat(u, seat),
+            ownUnitLevel: (seat) => this.ownUnitLevel(seat),
             ownerName: (team, seat) => this.ownerName(team, seat),
             unitHasTech: (seat, typeId, techId) => this.unitHasTech(seat, typeId, techId),
             loadoutOf: (seat) => this.loadoutOf(seat),
