@@ -5156,13 +5156,14 @@ export class Game {
                 if (type.wall) continue; // no walls or gates either
                 if (!opts.includeHorde && !isPlayerBuyable(type)) continue; // horde roster only on Ctrl+Shift+U
                 if (type.secret) continue; // special units only through their cheat (SECRET_UNITS_CHEAT)
-                // the small infantry in numbers: a stress test for many units at once
-                const copies =
-                    type.id === 'dwarf' ? 15 : type.id === 'goblin' || type.id === 'swordsman' || type.id === 'hordeBrutSpawn' ? 5 : 1;
+                // the small ones in the Church's biggest packs, the dwarves in numbers: a stress test for many units at once
+                const small = !type.extra && !type.structure && type.cost <= 100 && type.footprint.cols > 1; // (one tile wide: the wall's own archers)
+                const pack = small ? packSizeType(type, 4) : type;
+                const copies = type.id === 'dwarf' ? 4 : 1;
                 for (let i = 0; i < copies; i++) {
-                    const spot = this.placement.findStartSpot(team, type);
+                    const spot = this.placement.findStartSpot(team, pack);
                     if (!spot) break;
-                    this.placement.spawn(type, spot, team, false, true);
+                    this.placement.spawn(pack, spot, team, false, true);
                 }
             }
         }
