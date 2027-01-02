@@ -1558,34 +1558,26 @@ ${chatFloatStyles(u, pc, ec)}
     pointer-events: none;
     z-index: 3;
 }
-/* the level a unit is bought at: the details pane's stamp (.lvl-big), small, top left under the name */
+/* the level a unit is bought at, in the level's colour: flush in the corner under the name, made like the price below */
 .mechili-shop-col .shop-tile .shop-lvl {
     position: absolute;
-    top: 18px;
-    left: 3px;
+    /* (its first pixel lies under the name's bar) */
+    top: 14px;
+    left: 0;
     z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    min-width: 20px;
-    height: 22px;
-    padding: 0 4px;
-    font-size: 16px;
-    font-weight: 900;
-    line-height: 1;
+    padding: 3px 6px 2px;
+    font-size: 11px;
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
     color: #fff;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 4px rgba(0, 0, 0, 0.45);
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, transparent 45%, rgba(0, 0, 0, 0.12) 100%),
-        var(--lvl);
-    border: 1.5px solid color-mix(in srgb, var(--lvl) 55%, black);
-    border-radius: 3px;
-    box-shadow: 0 1px 3px rgba(40, 20, 4, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    /* well darker than the details pane's stamp: small white digits have to read on the gold too */
+    background: color-mix(in srgb, var(--lvl) 65%, black);
+    border-radius: 0 0 4px 0;
     pointer-events: none;
 }
 .mechili-shop-col .shop-tile .shop-lvl:empty { display: none; }
-.mechili-shop .shop-grid.compact .shop-tile .shop-lvl { top: 13px; left: 2px; min-width: 13px; height: 14px; padding: 0 2px; font-size: 10px; border-width: 1px; }
+.mechili-shop .shop-grid.compact .shop-tile .shop-lvl { top: 10px; padding: 2px 4px 1px; font-size: 9px; }
 /* spells in the bags: the hexagons of the Stronghold's spell row; selling, moving & co. stay square */
 html .mechili-sidebar .inv-item.tactic.spell {
     --rim: ${u.brassLight};
