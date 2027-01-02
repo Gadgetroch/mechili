@@ -69,7 +69,8 @@ export interface CapturedScene {
 /** a grid anchor for a gridless pack (horde), from its world position */
 function anchorOfWorld(host: SceneCaptureHost, unit: Unit): { col: number; row: number } {
     const map = host.placement.map;
-    const { cols, rows } = unit.type.footprint;
+    const fp = unit.type.footprint;
+    const { cols, rows } = unit.rotated ? { cols: fp.rows, rows: fp.cols } : fp;
     return {
         col: Math.round((unit.world.x + map.halfW) / CELL - cols / 2),
         row: Math.round((map.halfH - unit.world.z) / CELL - rows / 2),
@@ -198,6 +199,7 @@ export function captureScenario(host: CaptureHost, name: string): ScenarioDef {
             roundCards: settings.roundCardPreset,
             hordeWaves: settings.hordePreset,
             flanksOpenFromRound: host.flanksOpen ? 1 : rules.flanksOpenFromRound,
+            ...(settings.flanks && settings.flanks !== 'normal' ? { flanks: settings.flanks } : {}),
             neutralOpenFromRound: host.neutralOpen ? 1 : rules.neutralOpenFromRound,
             atmosphere: atmosphere
                 ? { season: atmosphere.season, weather: atmosphere.weatherKind, time: atmosphere.timeOfDay, rotate: false }

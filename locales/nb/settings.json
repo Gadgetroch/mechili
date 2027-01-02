@@ -323,6 +323,14 @@
     "postFx": "Etterbehandling",
     "postFxHint": "glød, vignett og skarphet; Ultra legger til lokal kontrast"
   },
+  "flanks": {
+    "normal": "Flanker",
+    "normalNote": "fra runde 2 kan du stille opp ved siden av fiendens halvdel",
+    "off": "Av",
+    "offNote": "ingen flankerer, stripene ved siden av din halvdel er dine",
+    "all": "Alle flanker",
+    "allNote": "fra runde 2 kan du stille opp ved siden av og bak fiendens halvdel"
+  },
   "walls": {
     "off": "Av",
     "normal": "Normal",

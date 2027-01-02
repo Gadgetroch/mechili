@@ -266,6 +266,7 @@ import {
     climbAttackerTeam,
     yearBoardExtraAllowed,
     boardExtrasFor,
+    flanksModeOption,
     wallsModeOption,
     postPrice,
     postedUnitsRules,
@@ -285,8 +286,8 @@ import {
     type GameSettings,
 } from './settings';
 import { detCos, detSin } from './detMath';
-import { hordeWavePlan } from './hordeRoster';
-import { HORDE_RING_NEAR, HORDE_RING_SPAN, findHordeSpotNear, hordeCampSpots, type HordeWave } from './hordeCamps';
+import { hordeWavePlan, type HordeWaveEntry } from './hordeRoster';
+import { HORDE_RING_NEAR, HORDE_RING_SPAN, hordeCampSpot, hordeLineSpots, type HordeWave } from './hordeCamps';
 import {
     BattleSim,
     BATTLE_START_FREEZE,
@@ -380,6 +381,9 @@ import { getUnitInstanceRenderer } from './unitInstances';
 import { simGeometryFingerprint, simGeometrySnapshot } from './simGeometry';
 import { nextEscortStep } from './escort';
 import { AIM_MODES, boughtPackSize, packSizeOf, packSizeType, spawnLevel } from './units';
+
+/** how far past a horde pack's own front the trees are cleared */
+const HORDE_CLEARING_MARGIN = 8;
 
 /** scratch for hoofprint foot positions */
 const _domeAt = new Vector3();
@@ -2102,6 +2106,7 @@ export class Game {
         const terrainShape =
             settings.terrainShape === 'islands' && (hordeEnabled(settings) || isSiege(settings)) ? 'standard' : settings.terrainShape;
         this.map = new BattleMap(settings.map, terrainShape, isSiege(settings));
+        this.map.flanks = flanksModeOption(settings.flanks);
         // a static map replaces the procedural relief before anything reads it
         // (ground mesh, deploy grid, sim): a scenario's own terrain (packaged,
         // or the editor's draft), else a bundled map main loaded beforehand
@@ -2424,7 +2429,7 @@ export class Game {
         const nearSide = side === 'a' && !(this.editorMode === 'test' && testedSide() === 'enemy');
         this.rig.setBaseHeading(nearSide ? 0 : Math.PI);
         const ownZoneZ =
-            (this.map.halfH - (this.map.size.rimCells + this.map.size.zoneRows / 2) * CELL) *
+            (this.map.halfH - (this.map.homeRow + this.map.size.zoneRows / 2) * CELL) *
             (nearSide ? 1 : -1);
         this.rig.startAt(0, ownZoneZ, PLAY_START_ZOOM);
         // dev: a reload comes back to the camera it left (the intro flies there)
@@ -4255,7 +4260,9 @@ export class Game {
         this.scene.remove(this.scenery.group);
         disposeTree(this.scenery.group);
         this.scenery.disposeWaterReflection();
+        const clearings = this.scenery.forestClearings;
         this.scenery = new Scenery(this.map, this.seed, editing ?? this.landscape);
+        this.scenery.setForestClearings(clearings);
         this.scenery.setWaterMirror(this.effectToggles.isEnabled('waterMirror'));
         this.scenery.setLakeBed(this.effectToggles.isEnabled('lakeBed'));
         this.scene.add(this.scenery.group);
@@ -5013,7 +5020,7 @@ export class Game {
             // a pack without a building for this anchor simply has none there
             if (!type) return;
             const fp = type.footprint;
-            const centerRow = Math.round(rimCells + zoneRows * rowFrac - fp.rows / 2);
+            const centerRow = Math.round(this.map.homeRow + zoneRows * rowFrac - fp.rows / 2);
             const col = rimCells + flankCols + Math.round(zoneCols * xFrac) - Math.floor(fp.cols / 2);
             // the far side's base is the near layout rotated 180°, so each
             // player sees their own buildings laid out the same way locally
@@ -5610,7 +5617,7 @@ export class Game {
 
     /**
      * SP cheat (Shift+H): spawn this round's horde army into the forest
-     * as two camps (same split as a real wave). Build-phase only.
+     * as one camp (as a real wave). Build-phase only.
      */
     private cheatSpawnHordePacks(): void {
         if (this.phase !== 'build') {
@@ -5628,33 +5635,12 @@ export class Game {
         const leader: Team | null = ahead > 1e-6 ? 'player' : ahead < -1e-6 ? 'enemy' : null;
         const ownSign = this.map.ownAtFar ? -1 : 1;
         // which way the leader's half lies (a tie still needs a side to
-        // measure the angle from — the camps end up left and right anyway)
+        // measure the angle from — the camp ends up left or right anyway)
         const leaderSign =
             leader === 'player' ? ownSign : leader === 'enemy' ? -ownSign : ownSign;
-        const wave = hordeCampSpots(this.map, rng, leaderSign, ahead);
-        // read back with mechiliHorde() in the console
-        this.lastHordeWave = wave;
-        const [bigCamp, smallCamp] = wave.camps;
-        // the angle says who is being hunted, so both camps field the same
-        // number of packs (an odd one over goes to the leader's camp)
-        const nBig = Math.ceil(plan.length / 2);
-        const nSmall = plan.length - nBig;
-        let spawned = 0;
-        for (let i = 0; i < plan.length; i++) {
-            const entry = plan[i]!;
-            const camp = (i < nBig ? bigCamp : smallCamp)!;
-            const campN = i < nBig ? nBig : nSmall;
-            const spot = findHordeSpotNear(this.map, rng, camp, campN) ?? camp;
-            const unit = this.placement.spawnAtWorld(entry.type, spot.x, spot.z);
-            unit.summoned = true;
-            unit.deployedRound = this.round;
-            unit.marchIn = true;
-            unit.level = entry.level;
-            unit.applyLevelLook(entry.level);
-            spawned++;
-        }
+        this.placeHordeWave(plan, rng, leaderSign, ahead);
         console.info(
-            `[cheat] Shift+H: spawned ${spawned}/${plan.length} packs in 2 camps (big ${nBig})`,
+            `[cheat] Shift+H: spawned ${plan.length} packs`,
         );
     }
 
@@ -6884,7 +6870,9 @@ export class Game {
         if (forced) return [forced];
         const who = seat ?? (team === 'player' ? this.humanSeat : primarySeatOf(this.seats, team));
         const army = this.seats[who]?.army ?? 'standard';
-        const pool = this.types.commanders.filter((c) => (c.army ?? 'standard') === army);
+        // without flanks, one that only speeds up flank spawns has nothing to give
+        const flanks = flanksModeOption(this.settings.flanks) !== 'off';
+        const pool = this.types.commanders.filter((c) => (c.army ?? 'standard') === army && (flanks || c.effects?.flankSpawnMult === undefined));
         const n = offerAllCommanders() ? pool.length : Math.min(4, pool.length);
         return this.draw(pool, n, rng);
     }
@@ -11540,26 +11528,17 @@ export class Game {
             this.hordeMarkers.clear();
             return;
         }
-        // One marker per approaching army, not per pack: the wave comes from
-        // two camps (see hordeCampSpots), so the board shows two icons — the
-        // side a pack walks in on is the sign of its x, which holds until it
-        // reaches the middle.
-        const sides = new Map<number, { x: number; z: number; n: number; top: number }>();
+        // one marker for the approaching army, over its middle, not one per pack
+        const army = { x: 0, z: 0, n: 0, top: 0 };
         // how far a pack's own mesh reaches over the ground it stands on —
         // the icon floats just above that (see HordeMarkers' MARKER_CLEARANCE)
         const packTop = (unit: Unit) =>
             getUnitVisualHeight(unit.type.modelId ?? unit.type.id) * unit.visualHeightScale();
         const add = (x: number, z: number, top: number) => {
-            const key = x < 0 ? -1 : 1;
-            let s = sides.get(key);
-            if (!s) {
-                s = { x: 0, z: 0, n: 0, top: 0 };
-                sides.set(key, s);
-            }
-            s.x += x;
-            s.z += z;
-            s.top = Math.max(s.top, top);
-            s.n++;
+            army.x += x;
+            army.z += z;
+            army.top = Math.max(army.top, top);
+            army.n++;
         };
         if (this.phase === 'battle' && this.sim) {
             for (const a of this.sim.actors) {
@@ -11573,11 +11552,7 @@ export class Game {
             }
         }
         const spots: HordeMarkerSpot[] = [];
-        for (const [key, s] of sides) {
-            if (s.n <= 0) continue;
-            // seed only sets the bob phase — the two sides shouldn't bob in lockstep
-            spots.push({ x: s.x / s.n, z: s.z / s.n, seed: key > 0 ? 1 : 2, top: s.top });
-        }
+        if (army.n > 0) spots.push({ x: army.x / army.n, z: army.z / army.n, seed: 1, top: army.top });
         this.hordeMarkers.update(
             this.time,
             spots,
@@ -13031,9 +13006,9 @@ export class Game {
 
     /**
      * Horde mode (`hordePreset`): on active rounds (see `isHordeRoundActive`),
-     * materializes the horde's army so far (see {@link hordeWavePlan}) as **two forest camps** of
-     * equal size (see {@link hordeCampSpots} — the angle between them is what
-     * hunts the side that stands better). Packs scatter around their camp and
+     * materializes the horde's army so far (see {@link hordeWavePlan}) in **one forest camp**,
+     * left and right in turn (see {@link hordeCampSpot} — a lead swings it toward
+     * the side that stands better). Its packs stand in one block along the board's edge and
      * march in (`Unit.marchIn`).
      */
     private spawnHordeWave(): void {
@@ -13048,40 +13023,41 @@ export class Game {
         const leader: Team | null = ahead > 1e-6 ? 'player' : ahead < -1e-6 ? 'enemy' : null;
         const ownSign = this.map.ownAtFar ? -1 : 1;
         // which way the leader's half lies (a tie still needs a side to
-        // measure the angle from — the camps end up left and right anyway).
+        // measure the angle from — the camp ends up left or right anyway).
         // A tie measures from side 0's half: the same half on every client.
         // "My own half" (the old tie rule) is the opposite half on the other
         // client, so a round-1 wave stood mirrored there — a multiplayer desync.
         const side0Sign = this.mySide() === 0 ? ownSign : -ownSign;
         const leaderSign =
             leader === 'player' ? ownSign : leader === 'enemy' ? -ownSign : side0Sign;
-        const wave = hordeCampSpots(this.map, rng, leaderSign, ahead);
+        this.placeHordeWave(plan, rng, leaderSign, ahead);
+    }
+
+    /** the wave's packs in their camp, in one block along the board's edge */
+    private placeHordeWave(plan: readonly HordeWaveEntry[], rng: () => number, leaderSign: number, ahead: number): void {
+        const wave = hordeCampSpot(this.map, rng, leaderSign, ahead, this.hordeSide());
         // read back with mechiliHorde() in the console
         this.lastHordeWave = wave;
-        const [bigCamp, smallCamp] = wave.camps;
-        // the angle says who is being hunted, so both camps field the same
-        // number of packs (an odd one over goes to the leader's camp)
-        const nBig = Math.ceil(plan.length / 2);
-        const nSmall = plan.length - nBig;
-        // clearings in the woods around both camps, as wide as the packs scatter
-        // (hordeCamps findHordeSpotNear) and a little more, so they stand in the open
-        const clearing = (n: number) => Math.min(48, 10 + Math.max(1, n) * 2.4) + 8;
-        this.scenery.setForestClearings([
-            { x: bigCamp!.x, z: bigCamp!.z, r: clearing(nBig) },
-            ...(nSmall > 0 ? [{ x: smallCamp!.x, z: smallCamp!.z, r: clearing(nSmall) }] : []),
-        ]);
-        for (let i = 0; i < plan.length; i++) {
-            const entry = plan[i]!;
-            const camp = (i < nBig ? bigCamp : smallCamp)!;
-            const campN = i < nBig ? nBig : nSmall;
-            const spot = findHordeSpotNear(this.map, rng, camp, campN) ?? camp;
-            const unit = this.placement.spawnAtWorld(entry.type, spot.x, spot.z);
+        const widths = plan.map((e) => e.type.footprint.cols * CELL);
+        const spots = hordeLineSpots(this.map, rng, wave.camp, widths);
+        // the trees round each pack step aside, so it stands in the open
+        this.scenery.setForestClearings(spots.map(({ x, z }, i) => ({ x, z, r: widths[i]! / 2 + HORDE_CLEARING_MARGIN })));
+        plan.forEach((entry, i) => {
+            const unit = this.placement.spawnAtWorld(entry.type, spots[i]!.x, spots[i]!.z, 'horde', undefined, spots[i]!.rotated);
             unit.summoned = true;
             unit.deployedRound = this.round;
             unit.marchIn = true;
             unit.level = entry.level;
             unit.applyLevelLook(entry.level);
-        }
+        });
+    }
+
+    /** the side this round's wave comes from: drawn once per match, then the other one with every wave */
+    private hordeSide(): number {
+        const first = mulberry32(seedFrom(this.seed, 'horde-side'))() < 0.5 ? -1 : 1;
+        let waves = 0;
+        for (let r = 1; r < this.round; r++) if (isHordeRoundActive(this.settings, r)) waves++;
+        return waves % 2 === 0 ? first : -first;
     }
 
     /** the round the horde shops up to — far past every cap and level with ?hordeFull (a local test) */
@@ -13119,7 +13095,7 @@ export class Game {
     private lastHordeWave: HordeWave | null = null;
 
     /**
-     * Console helper: where this round's camps stand and why. Degrees are
+     * Console helper: where this round's camp stands and why. Degrees are
      * measured from the leader's half, so ±90 is "left and right".
      */
     private hordeDebugInfo(): unknown {
@@ -13145,13 +13121,12 @@ export class Game {
             baseDeg: w ? deg(w.base) : null,
             outAsked: w ? Math.round(w.out) : null,
             board: { halfW: Math.round(this.map.halfW), halfH: Math.round(this.map.halfH), ownAtFar: this.map.ownAtFar },
-            camps: (w?.camps ?? []).map((c) => ({
-                x: Math.round(c.x),
-                z: Math.round(c.z),
-                pastEdge: Math.round(Math.max(Math.abs(c.x) - this.map.halfW, Math.abs(c.z) - this.map.halfH, 0)),
-                // where it actually ended up, as an angle from the leader's half
-                deg: deg(Math.atan2(c.x, c.z)) - (w ? deg(w.base) : 0),
-            })),
+            side: w?.side ?? null,
+            camp: w && {
+                x: Math.round(w.camp.x),
+                z: Math.round(w.camp.z),
+                pastEdge: Math.round(Math.max(Math.abs(w.camp.x) - this.map.halfW, Math.abs(w.camp.z) - this.map.halfH, 0)),
+            },
             packs,
         };
     }

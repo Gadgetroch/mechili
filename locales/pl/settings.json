@@ -323,6 +323,14 @@
     "postFx": "Efekty końcowe",
     "postFxHint": "poświata, winieta i wyostrzenie; Ultra dodaje lokalny kontrast"
   },
+  "flanks": {
+    "normal": "Flanki",
+    "normalNote": "od rundy 2 możesz rozstawiać obok połowy wroga",
+    "off": "Wył.",
+    "offNote": "nikt nie flankuje, pasy obok twojej połowy są twoje",
+    "all": "Wszystkie flanki",
+    "allNote": "od rundy 2 możesz rozstawiać obok połowy wroga i za nią"
+  },
   "walls": {
     "off": "Wył.",
     "normal": "Normalne",

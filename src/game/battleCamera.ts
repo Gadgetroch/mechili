@@ -710,7 +710,7 @@ export class CampCameras {
         return this.camps[camp]?.climbing ?? 0;
     }
 
-    /** the army as it comes out of the woods, told apart by its two camps */
+    /** the army as it comes out of the woods, told apart into the two halves of its line */
     private muster(army: readonly Actor[], homeHeading: number): void {
         const far = (from: { x: number; z: number }) => army.reduce((best, a) => (near(a, from) > near(best, from) ? a : best));
         const a = far({ x: army[0]!.rx, z: army[0]!.rz });

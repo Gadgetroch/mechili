@@ -7,7 +7,7 @@
  * to the settings instead — see scenario/scenarioSettings.ts.
  */
 import type { LoadoutRule, ScenarioDef, ScenarioRules } from './scenario/scenarioDef';
-import { roundsVictory, type GameSettings } from './settings';
+import { flanksModeOption, roundsVictory, type GameSettings } from './settings';
 import { isTutorial } from './tutorial';
 
 export interface MatchRules {
@@ -61,7 +61,7 @@ export function resolveMatchRules(settings: GameSettings, scenario: ScenarioDef 
         (roundsVictory(settings) ? settings.climb?.sideHp : undefined) ?? settings.tutorial?.sideHp ?? settings.fixedSideHp ?? null;
     return {
         // tutorials never open flanks (Tutorial 1 has no flank strips at all)
-        flanksOpenFromRound: tutorial ? null : 2,
+        flanksOpenFromRound: tutorial || flanksModeOption(settings.flanks) === 'off' ? null : 2,
         neutralOpenFromRound: 2,
         fixedSideHp: sharedHp === null ? null : { player: sharedHp, enemy: sharedHp },
         commander: { mode: 'pick' },

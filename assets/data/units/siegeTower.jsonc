@@ -11,6 +11,7 @@
     "meshScale": 2.6, // its hatch (0.7 of its height) at the crown of a level 3 wall
     "targets": { "ground": true, "air": false },
     "collisionRadius": 2.4,
+    "packSpacing": 5.2, // in a bigger pack (Church), centre to centre: the tower
     "height": 8.4, // as drawn: it wades water up to half of it, deeper it drowns
     "soundSize": "large",
     "colliders": [

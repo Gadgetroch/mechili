@@ -122,6 +122,8 @@ export interface ScenarioRules {
     hordeWaves: string;
     /** round the flank strips open (normal: 2); null = never */
     flanksOpenFromRound: number | null;
+    /** whose the strips around a side's territory are (GameSettings.flanks): 'off' its own, 'all' the other side's; omit = normal */
+    flanks?: 'normal' | 'off' | 'all';
     /** round the middle strip opens (normal: 2); null = never */
     neutralOpenFromRound: number | null;
     atmosphere: { season: Season; weather?: WeatherKind; time?: TimeOfDay; rotate: boolean };

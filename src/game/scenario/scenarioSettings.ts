@@ -37,6 +37,7 @@ export function applyScenarioToSettings(
     settings.roundCardPreset = r.roundCards;
     settings.hordePreset = r.hordeWaves;
     settings.strongholdMode = r.strongholdMode;
+    settings.flanks = r.flanks ?? 'normal';
     delete settings.climb;
     delete settings.tutorial;
     settings.level = level;

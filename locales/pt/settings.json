@@ -323,6 +323,14 @@
     "postFx": "Pós-efeitos",
     "postFxHint": "brilho, vinheta e nitidez; Ultra acrescenta contraste local"
   },
+  "flanks": {
+    "normal": "Flancos",
+    "normalNote": "a partir da ronda 2 podes posicionar ao lado da metade inimiga",
+    "off": "Desligados",
+    "offNote": "ninguém flanqueia, as faixas ao lado da tua metade são tuas",
+    "all": "Todos os flancos",
+    "allNote": "a partir da ronda 2 podes posicionar ao lado e atrás da metade inimiga"
+  },
   "walls": {
     "off": "Desligadas",
     "normal": "Normal",

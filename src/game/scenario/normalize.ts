@@ -80,7 +80,7 @@ export const HORDE_MARGIN_CELLS = 32;
 export function boardCells(map: ScenarioDef['map']): { cols: number; rows: number } {
     return {
         cols: map.zoneCols + 2 * map.flankCols + 2 * map.rimCells,
-        rows: 2 * map.zoneRows + map.neutralRows + 2 * map.rimCells,
+        rows: 2 * map.zoneRows + map.neutralRows + 2 * (map.rimCells + (map.backRows ?? 0)),
     };
 }
 

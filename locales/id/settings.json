@@ -323,6 +323,14 @@
     "postFx": "Efek pasca",
     "postFxHint": "cahaya, vinyet, dan penajaman; Ultra menambah kontras lokal"
   },
+  "flanks": {
+    "normal": "Sisi",
+    "normalNote": "mulai ronde 2 kamu boleh menempatkan di samping paruh musuh",
+    "off": "Mati",
+    "offNote": "tidak ada yang menyerang sisi, lajur di samping paruhmu adalah milikmu",
+    "all": "Semua sisi",
+    "allNote": "mulai ronde 2 kamu boleh menempatkan di samping dan di belakang paruh musuh"
+  },
   "walls": {
     "off": "Mati",
     "normal": "Normal",

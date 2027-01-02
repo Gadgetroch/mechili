@@ -88,7 +88,7 @@ export function applyScenario(host: ScenarioHost, def: ScenarioDef): AppliedScen
                     : type.footprint;
                 // the pack's center, from its grid anchor (gridless horde packs stand by world position)
                 const center = host.placement.map.areaCenter({ col: placed.at.col, row: placed.at.row }, fp.cols, fp.rows);
-                unit = host.placement.spawnAtWorld(type, center.x, center.z, 'horde');
+                unit = host.placement.spawnAtWorld(type, center.x, center.z, 'horde', undefined, placed.at.rotated ?? false);
             } else {
                 unit = host.placement.spawn(
                     type,

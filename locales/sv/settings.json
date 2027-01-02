@@ -323,6 +323,14 @@
     "postFx": "Efterbehandling",
     "postFxHint": "glöd, vinjett och skärpa; Ultra lägger till lokal kontrast"
   },
+  "flanks": {
+    "normal": "Flanker",
+    "normalNote": "från runda 2 får du ställa upp bredvid fiendens halva",
+    "off": "Av",
+    "offNote": "ingen flankerar, remsorna bredvid din halva är dina",
+    "all": "Alla flanker",
+    "allNote": "från runda 2 får du ställa upp bredvid och bakom fiendens halva"
+  },
   "walls": {
     "off": "Av",
     "normal": "Normal",

@@ -173,7 +173,7 @@ export class BillboardTreeShadows {
 
     /**
      * Hide the footprints inside these disks for now (the forest's clearings
-     * around the Komtur's camps) — the next call with other disks, or none,
+     * around the Komtur's packs) — the next call with other disks, or none,
      * brings them back.
      */
     setClearings(circles: readonly { x: number; z: number; r: number }[]): void {

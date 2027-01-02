@@ -323,6 +323,14 @@
     "postFx": "Utóeffektek",
     "postFxHint": "ragyogás, vignetta és élesítés; az Ultra helyi kontrasztot is ad"
   },
+  "flanks": {
+    "normal": "Szárnyak",
+    "normalNote": "a 2. körtől az ellenség térfele mellé is letehetsz",
+    "off": "Ki",
+    "offNote": "senki sem kerül oldalba, a saját térfeled melletti sávok a tieid",
+    "all": "Minden szárny",
+    "allNote": "a 2. körtől az ellenség térfele mellé és mögé is letehetsz"
+  },
   "walls": {
     "off": "Ki",
     "normal": "Normál",

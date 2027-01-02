@@ -184,6 +184,10 @@
         "rimCells": {
           "type": "number",
           "description": "always-neutral band around the whole board (never deployable)"
+        },
+        "backRows": {
+          "type": "number",
+          "description": "extra ground behind each side's territory, at its own edge (GameSettings.flanks says whose it is); omit = none"
         }
       },
       "required": [
@@ -323,6 +327,15 @@
             "null"
           ],
           "description": "round the flank strips open (normal: 2); null = never"
+        },
+        "flanks": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "off",
+            "all"
+          ],
+          "description": "whose the strips around a side's territory are (GameSettings.flanks): 'off' its own, 'all' the other side's; omit = normal"
         },
         "neutralOpenFromRound": {
           "type": [

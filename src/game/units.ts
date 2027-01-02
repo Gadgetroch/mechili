@@ -641,11 +641,11 @@ export interface UnitType {
      */
     leaderScale?: number;
     /**
-     * How its packs stand when the Church's pack size grows them: twice, three times, four times
-     * the units, in this order — the ground and the members per row (front row first; together
-     * that many times the plain pack's). Omitted: worked out (grownFormation).
+     * How close the members of a pack grown by the Church's pack size stand at the
+     * least, centre to centre (world units). Unset: their bodies nearly touch — set
+     * it where the model is wider than its `collisionRadius`.
      */
-    grownPacks?: readonly { footprint: GridExtent; formationRows: readonly number[] }[];
+    packSpacing?: number;
     /**
      * GPU-skinned walk playback at a ground speed of 1.0; the clip plays at this × the
      * unit's current speed, so `speed` (and slows) never need a leg retune. Without it
@@ -2181,47 +2181,88 @@ const sizedPacks = new WeakMap<UnitType, Map<number, UnitType>>();
 /** how many times its type's own pack a sized type holds */
 const packSizes = new WeakMap<UnitType, number>();
 
-/**
- * The ground and rows of a pack grown to `size` times its own: the type's `grownPacks`, else one that stands in a single row
- * (a lone archer or hammerer too) gets longer: all side by side. A block grows both ways and
- * stays broad, its units closer together than in the plain pack; a pack of uneven rows (`formationRows`)
- * spreads its number over them, the odd ones in every other row from the front.
- */
-function grownFormation(type: UnitType, size: number): Pick<UnitType, 'footprint' | 'formation' | 'formationRows'> {
-    const own = type.grownPacks?.[size - 2];
-    if (own) return { ...own, formation: { cols: Math.max(...own.formationRows), rows: own.formationRows.length } };
-    const { cols, rows } = type.footprint;
-    const ranks = type.formationRows?.length || type.formation.rows;
-    if (ranks === 1) {
-        // a lone small one (archer, hammerer) has more ground than it needs, so it isn't set on
-        // a single tile: each one more takes only one tile more
-        const roomy = type.formation.cols === 1 && cols * CELL >= 6 * type.collisionRadius;
-        return { footprint: { cols: roomy ? cols + size - 1 : cols * size, rows }, formation: { cols: type.formation.cols * size, rows: 1 } };
+/** room between two bodies of a grown pack, as a share of their width (units of one type differ in size) */
+const GROWN_PACK_SLACK = 1.07;
+/** rows stand at least this share of the spacing behind one another, so two packs front to back don't overlap either */
+const GROWN_PACK_ROW_SHARE = 0.9;
+/** a grown pack gets no wider than this (tiles) before it gets deeper */
+const GROWN_PACK_MAX_COLS = 8;
+
+/** the distance between the two closest members of a pack laid out in `lines` on `footprint` (see formationSlots) */
+function closestInPack(footprint: GridExtent, lines: readonly number[]): number {
+    const most = Math.max(...lines);
+    const beside = (footprint.cols * CELL) / most;
+    const behind = (footprint.rows * CELL) / lines.length;
+    let closest = most > 1 ? beside : Infinity;
+    for (let i = 1; i < lines.length; i++) {
+        // a row with an odd one more or less stands in the gaps of the one before
+        const gap = (lines[i]! - lines[i - 1]!) % 2 === 0 ? 0 : beside / 2;
+        closest = Math.min(closest, Math.sqrt(behind * behind + gap * gap));
+        if (i > 1) closest = Math.min(closest, 2 * behind);
     }
-    const count = formationHeadcount(type) * size;
-    // closer together than the plain pack, which has room to spare: a tile wider each time, one
-    // deeper from the third on — unless they would stand on each other's feet
-    let footprint = { cols: cols + size - 1, rows: size > 2 ? rows + 1 : rows };
-    if ((footprint.cols * footprint.rows * CELL * CELL) / count < (2.6 * type.collisionRadius) ** 2) {
-        const k = Math.sqrt(size);
-        footprint = { cols: Math.round(cols * k), rows: Math.ceil(rows * k - 1e-9) };
-    }
-    // as many rows as leave each unit the most room, beside it and behind it
-    let deep = 1;
-    let bestRoom = 0;
-    for (let n = 1; n <= count; n++) {
-        // (a plain rectangle stays one: rows of the same length)
-        if (!type.formationRows && count % n !== 0) continue;
-        const room = Math.min(footprint.cols / Math.ceil(count / n), footprint.rows / n);
-        if (room > bestRoom) {
-            bestRoom = room;
-            deep = n;
+    return closest;
+}
+
+/** the ways to spread `count` over `deep` rows: evenly, and each row in the gaps of the next where the number allows it */
+function packLines(count: number, deep: number): number[][] {
+    const even = Array.from({ length: deep }, () => Math.floor(count / deep));
+    const order = [...even.keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+    for (let i = 0; i < count % deep; i++) even[order[i]!]!++;
+    const out = [even];
+    for (const first of [0, 1]) {
+        for (let base = Math.max(1, Math.floor(count / deep) - 2); base <= Math.floor(count / deep); base++) {
+            // rows of base and base + 1 in turn; two more in some of the short ones keep the gaps
+            const lines = Array.from({ length: deep }, (_, i) => base + ((i + first) % 2));
+            const short = [...lines.keys()].filter((i) => lines[i] === base);
+            const left = count - lines.reduce((sum, n) => sum + n, 0);
+            if (left < 0 || left % 2 !== 0 || left / 2 > short.length) continue;
+            for (let i = 0; i < left / 2; i++) lines[short[i]!]! += 2;
+            out.push(lines);
         }
     }
-    const lines = Array.from({ length: deep }, () => Math.floor(count / deep));
-    const order = [...lines.keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
-    for (let i = 0; i < count % deep; i++) lines[order[i]!]!++;
-    return { footprint, formation: { cols: Math.max(...lines), rows: deep }, formationRows: lines };
+    return out;
+}
+
+/** how close the members of `type`'s grown packs may stand */
+function grownPackSpacing(type: UnitType): number {
+    if (type.packSpacing !== undefined) return type.packSpacing;
+    const { cols, rows } = type.footprint;
+    // a lone one that fills its ground (a tank, a dragon) needs as much again for the next
+    if (formationHeadcount(type) === 1 && cols * CELL < 6 * type.collisionRadius) return Math.min(cols, rows) * CELL;
+    const own = closestInPack(type.footprint, type.formationRows ?? Array.from({ length: type.formation.rows }, () => type.formation.cols));
+    return Math.min(own, 2 * type.collisionRadius * GROWN_PACK_SLACK);
+}
+
+/**
+ * The ground and rows of a pack grown to `size` times its own: the smallest ground
+ * (never smaller than the plain pack's) its members fit on, {@link grownPackSpacing}
+ * apart — the flatter of two as large, and of the ways to line up the roomiest.
+ */
+function grownFormation(type: UnitType, size: number): Pick<UnitType, 'footprint' | 'formation' | 'formationRows'> {
+    const count = formationHeadcount(type) * size;
+    const spacing = grownPackSpacing(type) - 1e-6;
+    const plain = type.footprint;
+    const grounds: GridExtent[] = [];
+    for (let cols = plain.cols; cols <= Math.max(GROWN_PACK_MAX_COLS, plain.cols); cols++) {
+        for (let rows = plain.rows; rows <= plain.rows * size; rows++) grounds.push({ cols, rows });
+    }
+    grounds.sort((a, b) => a.cols * a.rows - b.cols * b.rows || a.rows - b.rows);
+    for (const footprint of grounds) {
+        let best: number[] | null = null;
+        let room = spacing;
+        for (let deep = 1; deep <= Math.min(count, (footprint.rows * CELL) / (spacing * GROWN_PACK_ROW_SHARE)); deep++) {
+            for (const lines of packLines(count, deep)) {
+                const closest = closestInPack(footprint, lines);
+                if (closest <= room) continue;
+                room = closest;
+                best = lines;
+            }
+        }
+        if (best) return { footprint, formation: { cols: Math.max(...best), rows: best.length }, formationRows: best };
+    }
+    // (as many packs behind one another always fit)
+    const lines = packLines(count, Math.max(1, type.formation.rows) * size)[0]!;
+    return { footprint: { cols: plain.cols, rows: plain.rows * size }, formation: { cols: Math.max(...lines), rows: lines.length }, formationRows: lines };
 }
 
 /**

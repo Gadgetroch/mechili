@@ -44,7 +44,7 @@ export function sideFrontline(
     const rim = map.size.rimCells;
     const ownRows = map.size.zoneRows + (map.neutralUnlocked ? map.size.neutralRows / 2 : 0);
     return {
-        frontRow: near ? rim + ownRows - 1 : map.rows - rim - ownRows,
+        frontRow: near ? map.homeRow + ownRows - 1 : map.rows - map.homeRow - ownRows,
         forward: near ? 1 : -1,
         colMin: rim + map.size.flankCols,
         colMax: map.cols - rim - map.size.flankCols - 1,
@@ -137,8 +137,7 @@ export interface PlanSlot extends WallSlot {
 function wallPlan(placement: PlacementController, team: Team, len: number): PlanSlot[] {
     const { forward, colMin, colMax } = sideFrontline(placement, team);
     const map = placement.map;
-    const rim = map.size.rimCells;
-    const zoneFront = forward > 0 ? rim + map.size.zoneRows - 1 : map.rows - rim - map.size.zoneRows;
+    const zoneFront = forward > 0 ? map.homeRow + map.size.zoneRows - 1 : map.rows - map.homeRow - map.size.zoneRows;
     const step = len - 1; // joined walls advance one tile less than their length
     const half = FRONT_PIECES * step + 1; // tiles one half of the front covers
     // open tiles in the middle of the front: a wall less its end tiles, so the piece across

@@ -2383,12 +2383,13 @@ export class PlacementController {
         z: number,
         team: BattleTeam = 'horde',
         seat?: SeatId,
+        rotated = false,
     ): Unit {
         // `cell` is stored on Unit but never read for rendering — only
         // `world` (below) positions the mesh/formation — so a placeholder
         // is fine for a unit that never occupies a grid cell at all
         const actorSeat = team === 'horde' ? -1 : (seat ?? primarySeatOf(this.roster, team));
-        const unit = new Unit(type, { col: 0, row: 0 }, team, new Vector3(x, 0, z), false);
+        const unit = new Unit(type, { col: 0, row: 0 }, team, new Vector3(x, 0, z), rotated);
         // that {0,0} cell is a placeholder, not a position — anything drawing
         // from a unit's cell has to know not to trust it
         unit.gridless = true;
@@ -2452,7 +2453,8 @@ export class PlacementController {
      * A valid AI spot for any seat: random scan of that seat's zone (lane-
      * restricted in duo modes), melee toward the front, ranged toward the
      * back (or, `random`, the first spot found), flanks avoided (the AI doesn't understand the spawn tax), and
-     * off the tiles its wall plan keeps free.
+     * off the tiles its wall plan keeps free. The strip behind its territory
+     * (behind its own keep) only once nothing is free in front of it.
      */
     findAiSpot(
         team: Team,
@@ -2468,7 +2470,9 @@ export class PlacementController {
         const frontIsHigherRow = (team === 'player') !== this.map.ownAtFar;
         let best: { anchor: Cell; rotated: boolean } | null = null;
         let found = 0;
-        for (let attempt = 0; attempt < (random ? 400 : 80) && found < (random ? 1 : 4); attempt++) {
+        const tries = random ? 400 : 80;
+        for (let attempt = 0; attempt < tries * (this.map.backRows > 0 ? 2 : 1) && found < (random ? 1 : 4); attempt++) {
+            if (attempt >= tries && found > 0) break;
             const rotated = !random && rng() < 0.5;
             const fp = this.footprintOf(type, rotated);
             const anchor = {
@@ -2479,6 +2483,7 @@ export class PlacementController {
             // flank-spawn tax yet, its units would arrive at 1 hp unaware
             if (!this.aiSpotOk(team, seat, type, anchor, rotated)) continue;
             if (this.aiAvoidsAt(seat, type, anchor, rotated)) continue;
+            if (attempt < tries && (this.map.inBackRows(anchor) || this.map.inBackRows({ col: anchor.col, row: anchor.row + fp.rows - 1 }))) continue;
             found++;
             const frontward = (a: Cell, b: Cell) =>
                 frontIsHigherRow ? a.row > b.row : a.row < b.row;
@@ -2522,7 +2527,7 @@ export class PlacementController {
 
     /**
      * The tiles a seat deploys on (its lane of its side's zone, flank strips
-     * left out), as bounds, and which row edge faces the enemy.
+     * and the strip behind its territory left out), as bounds, and which row edge faces the enemy.
      */
     aiZone(team: Team, seat: SeatId): { colMin: number; colMax: number; rowMin: number; rowMax: number; frontRow: number; backRow: number } {
         let colMin = Infinity;
@@ -2532,7 +2537,7 @@ export class PlacementController {
         for (let col = 0; col < this.map.cols; col++) {
             for (let row = 0; row < this.map.rows; row++) {
                 const c = { col, row };
-                if (!this.zoneCell(team, c) || !this.laneOk(seat, c) || this.map.isFlankDeployCell(c, team)) continue;
+                if (!this.zoneCell(team, c) || !this.laneOk(seat, c) || this.map.isFlankDeployCell(c, team) || this.map.inBackRows(c)) continue;
                 colMin = Math.min(colMin, col);
                 colMax = Math.max(colMax, col);
                 rowMin = Math.min(rowMin, row);

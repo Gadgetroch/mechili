@@ -235,7 +235,7 @@ export function mapHazardSize(size: MapSize = STANDARD_MAP): {
     halfH: number;
 } {
     const cols = size.zoneCols + 2 * size.flankCols + 2 * size.rimCells;
-    const rows = 2 * size.zoneRows + size.neutralRows + 2 * size.rimCells;
+    const rows = 2 * size.zoneRows + size.neutralRows + 2 * (size.rimCells + (size.backRows ?? 0));
     const width = cols * CELL;
     const height = rows * CELL;
     return { cols, rows, width, height, halfW: width / 2, halfH: height / 2 };

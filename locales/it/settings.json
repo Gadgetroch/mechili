@@ -323,6 +323,14 @@
     "postFx": "Post-effetti",
     "postFxHint": "bagliore, vignettatura e nitidezza; Ultra aggiunge contrasto locale"
   },
+  "flanks": {
+    "normal": "Fianchi",
+    "normalNote": "dal round 2 puoi schierare accanto alla metà nemica",
+    "off": "Disattivati",
+    "offNote": "nessuno aggira, le strisce accanto alla tua metà sono tue",
+    "all": "Tutti i fianchi",
+    "allNote": "dal round 2 puoi schierare accanto e dietro la metà nemica"
+  },
   "walls": {
     "off": "Disattivate",
     "normal": "Normale",

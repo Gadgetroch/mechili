@@ -13,7 +13,7 @@ import { getPlayerName } from '../game/player';
 import { ROUND_CARD_ALGORITHMS, roundCardAlgorithmById } from '../game/roundCardAlgorithms';
 import { SEASONS_MODES, seasonsModeOption } from '../game/seasons';
 import type { CanonicalSeatDef, SeatId } from '../game/seats';
-import { BUYS_PER_ROUND_OPTIONS, buysPerRoundOption, START_PACK_SIZE_OPTIONS, startPackSizeOption, CLIMB_ROUNDS, COMMANDER_HP_FACTOR_OPTIONS, commanderHpOptionById, commanderHpSelectId, CUSTOM_GAME_PACE_PRESETS, customGamePaceById, customGamePaceName, formatCommanderHpFactorOption, formatCustomGamePaceOption, formatStrongholdModeOption, HORDE_ALGORITHMS, hordeAlgorithmById, MONEY_FACTOR_OPTIONS, moneyFactorName, moneyFactorOption, POSTED_UNITS_MODES, postedUnitsModeName, postedUnitsModeOption, seasonsModeName, START_MONEY_OPTIONS, startMoneyOption, STRONGHOLD_MODE_OPTIONS, strongholdModeName, strongholdModeOption, WALLS_MODES, wallsModeName, wallsModeOption } from '../game/settings';
+import { BUYS_PER_ROUND_OPTIONS, buysPerRoundOption, FLANKS_MODES, flanksModeName, flanksModeNote, flanksModeOption, START_PACK_SIZE_OPTIONS, startPackSizeOption, CLIMB_ROUNDS, COMMANDER_HP_FACTOR_OPTIONS, commanderHpOptionById, commanderHpSelectId, CUSTOM_GAME_PACE_PRESETS, customGamePaceById, customGamePaceName, formatCommanderHpFactorOption, formatCustomGamePaceOption, formatStrongholdModeOption, HORDE_ALGORITHMS, hordeAlgorithmById, MONEY_FACTOR_OPTIONS, moneyFactorName, moneyFactorOption, POSTED_UNITS_MODES, postedUnitsModeName, postedUnitsModeOption, seasonsModeName, START_MONEY_OPTIONS, startMoneyOption, STRONGHOLD_MODE_OPTIONS, strongholdModeName, strongholdModeOption, WALLS_MODES, wallsModeName, wallsModeOption } from '../game/settings';
 import { DEFAULT_TERRAIN_SHAPE, TERRAIN_SHAPES, type TerrainShape, terrainShapeOption } from '../game/terrainShapes';
 import { BASE_TYPES } from '../game/units';
 import { onLanguageChange, t } from '../i18n';
@@ -58,6 +58,7 @@ let cgStartMoneyEl!: HTMLSelectElement;
 let cgBuysEl!: HTMLSelectElement;
 let cgPackSizeEl!: HTMLSelectElement;
 let cgWallsEl!: HTMLSelectElement;
+let cgFlanksEl!: HTMLSelectElement;
 let cgPostedEl!: HTMLSelectElement;
 let cgSeasonsEl!: HTMLSelectElement;
 let cgStrongholdEl!: HTMLSelectElement;
@@ -252,6 +253,7 @@ function fillLobbySettingOptions(): void {
     }));
     fill(cgPackSizeEl, START_PACK_SIZE_OPTIONS.map((n) => [String(n), `×${n}`, `×${n}`]));
     fill(cgWallsEl, WALLS_MODES.map((m) => [m, wallsModeName(m), wallsModeName(m)]));
+    fill(cgFlanksEl, FLANKS_MODES.map((m) => [m, flanksModeName(m), `${flanksModeName(m)} — ${flanksModeNote(m)}`]));
     fill(cgPostedEl, POSTED_UNITS_MODES.map((m) => [m, postedUnitsModeName(m), postedUnitsModeName(m)]));
     fill(cgSeasonsEl, SEASONS_MODES.map((m) => [m, seasonsModeName(m), seasonsModeName(m)]));
     fill(cgStrongholdEl, STRONGHOLD_MODE_OPTIONS.map((o) => [o.mode, strongholdModeName(o), formatStrongholdModeOption(o)]));
@@ -302,6 +304,7 @@ function populateLobbySettingsForm(cfg: CustomGameConfig): void {
     cgBuysEl.value = String(buysPerRoundOption(cfg.buysPerRound));
     cgPackSizeEl.value = String(startPackSizeOption(cfg.startPackSize));
     cgWallsEl.value = wallsModeOption(cfg.walls);
+    cgFlanksEl.value = flanksModeOption(cfg.flanks);
     cgPostedEl.value = postedUnitsModeOption(cfg.postedUnits);
     cgSeasonsEl.value = seasonsModeOption(cfg.seasons);
     cgStrongholdEl.value = strongholdModeOption(cfg.strongholdMode);
@@ -354,6 +357,7 @@ function changedLobbySettings(cfg: CustomGameConfig): [HTMLSelectElement, boolea
         [cgBuysEl, buysPerRoundOption(cfg.buysPerRound) !== d.buysPerRound],
         [cgPackSizeEl, startPackSizeOption(cfg.startPackSize) !== d.startPackSize],
         [cgWallsEl, wallsModeOption(cfg.walls) !== d.walls],
+        [cgFlanksEl, flanksModeOption(cfg.flanks) !== d.flanks],
         [cgPostedEl, postedUnitsModeOption(cfg.postedUnits) !== d.postedUnits],
         [cgSeasonsEl, seasonsModeOption(cfg.seasons) !== d.seasons],
         [cgStrongholdEl, cfg.strongholdMode !== d.strongholdMode],
@@ -462,7 +466,7 @@ function wireLobbySettingTips(): void {
 
 function readLobbySettingsForm(): Pick<
     CustomGameConfig,
-    | 'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'postedUnits' | 'seasons' | 'strongholdMode'
+    | 'pace' | 'hordePreset' | 'roundCardPreset' | 'commanderHpFactor' | 'fixedSideHp' | 'moneyFactor' | 'startMoney' | 'buysPerRound' | 'startPackSize' | 'walls' | 'flanks' | 'postedUnits' | 'seasons' | 'strongholdMode'
     | 'map' | 'boardSize' | 'terrainShape' | 'siege' | 'victory' | 'fog'
 > {
     const hpOpt = commanderHpOptionById(cgCommanderHpEl.value);
@@ -486,6 +490,7 @@ function readLobbySettingsForm(): Pick<
         // fixed for now (selects hidden — see roomConfig): walls Normal, or off by the Classic
         // preset (it fills the hidden select); posted units Passive
         walls: wallsModeOption(cgWallsEl.value) === 'off' ? 'off' : 'normal',
+        flanks: flanksModeOption(cgFlanksEl.value),
         postedUnits: 'passive',
         seasons: seasonsModeOption(cgSeasonsEl.value),
         strongholdMode: strongholdModeOption(cgStrongholdEl.value),
@@ -623,7 +628,7 @@ let activeLobbyHost: {
 function setLobbyControlsDisabled(disabled: boolean): void {
     for (const el of [
         cgSiegeEl, cgVictoryEl, cgPlayersEl, cgFogEl, cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl,
-        cgStartMoneyEl, cgBuysEl, cgPackSizeEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl, cgLandscapeEl, cgTerrainEl, cgResetEl,
+        cgStartMoneyEl, cgBuysEl, cgPackSizeEl, cgWallsEl, cgFlanksEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl, cgLandscapeEl, cgTerrainEl, cgResetEl,
         ...cgPresetButtons,
     ]) {
         el.disabled = disabled;
@@ -1039,6 +1044,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
     cgBuysEl = menu.querySelector<HTMLSelectElement>('.cg-buys')!;
     cgPackSizeEl = menu.querySelector<HTMLSelectElement>('.cg-pack-size')!;
     cgWallsEl = menu.querySelector<HTMLSelectElement>('.cg-walls')!;
+    cgFlanksEl = menu.querySelector<HTMLSelectElement>('.cg-flanks')!;
     cgPostedEl = menu.querySelector<HTMLSelectElement>('.cg-posted')!;
     cgSeasonsEl = menu.querySelector<HTMLSelectElement>('.cg-seasons')!;
     cgStrongholdEl = menu.querySelector<HTMLSelectElement>('.cg-stronghold')!;
@@ -1059,7 +1065,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
         lobbySettingsExpanded = !lobbySettingsExpanded;
         applyLobbySettingsExpanded();
     });
-    LOBBY_BLURB_SELECTS = [cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl, cgStartMoneyEl, cgBuysEl, cgPackSizeEl, cgWallsEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl];
+    LOBBY_BLURB_SELECTS = [cgPaceEl, cgHordeEl, cgRoundCardsEl, cgCommanderHpEl, cgMoneyEl, cgStartMoneyEl, cgBuysEl, cgPackSizeEl, cgWallsEl, cgFlanksEl, cgPostedEl, cgSeasonsEl, cgStrongholdEl];
     komturCard = new KomturCard(cgHordeEl);
     fillLobbySettingOptions();
     onLanguageChange(fillLobbySettingOptions);
@@ -1093,6 +1099,7 @@ export function initLobby(menuEl: HTMLElement, lobbyDeps: LobbyDeps): void {
         cgBuysEl.addEventListener('change', onChange);
         cgPackSizeEl.addEventListener('change', onChange);
         cgWallsEl.addEventListener('change', onChange);
+        cgFlanksEl.addEventListener('change', onChange);
         cgPostedEl.addEventListener('change', onChange);
         // a preset writes its values over the room's settings, then goes the way of any change
         for (const b of cgPresetButtons) {

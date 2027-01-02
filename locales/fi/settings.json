@@ -323,6 +323,14 @@
     "postFx": "Jälkitehosteet",
     "postFxHint": "hehku, vinjetti ja terävöinti; Ultra lisää paikallisen kontrastin"
   },
+  "flanks": {
+    "normal": "Sivustat",
+    "normalNote": "kierroksesta 2 alkaen voit sijoittaa vihollisen puoliskon viereen",
+    "off": "Pois",
+    "offNote": "kukaan ei saarra, oman puoliskosi viereiset kaistat ovat sinun",
+    "all": "Kaikki sivustat",
+    "allNote": "kierroksesta 2 alkaen voit sijoittaa vihollisen puoliskon viereen ja taakse"
+  },
   "walls": {
     "off": "Pois",
     "normal": "Normaali",

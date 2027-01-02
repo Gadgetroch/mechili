@@ -1192,6 +1192,9 @@ menu.innerHTML = `
                     <label class="m-field"><span class="m-field-label" data-i18n="menu:packSize"></span>
                         <select class="cg-pack-size"></select>
                     </label>
+                    <label class="m-field"><span class="m-field-label" data-i18n="menu:flanks"></span>
+                        <select class="cg-flanks"></select>
+                    </label>
                     <hr class="m-field-line">
                     <!-- the place -->
                     <label class="m-field m-landscape-field"><span class="m-field-label" data-i18n="menu:mapSetting"></span>

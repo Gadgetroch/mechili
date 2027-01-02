@@ -24,6 +24,7 @@ export const MAP_PRESETS: Record<MapPresetId, MapSize> = {
 };
 
 export function mapPresetOf(map: MapSize): MapPresetId | null {
+    if (map.backRows) return null; // a captured match's board: the presets have no strip behind
     for (const [id, preset] of Object.entries(MAP_PRESETS) as [MapPresetId, MapSize][]) {
         if ((Object.keys(preset) as (keyof MapSize)[]).every((k) => preset[k] === map[k])) return id;
     }
