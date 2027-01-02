@@ -4,8 +4,7 @@
     "description": "+35% سرعة حركة."
   },
   "barrel": {
-    "name": "المدى",
-    "description": "+20 مدى."
+    "name": "المدى"
   },
   "ap": {
     "name": "الاختراق",

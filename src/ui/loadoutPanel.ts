@@ -22,7 +22,7 @@ import {
 import { allowedTechIds, techSlotLimit } from '../game/techCatalog';
 import { hasAnimatedModel } from '../game/unitAnimated';
 import { hasUnitModel } from '../game/unitModels';
-import { BASE_TYPES, techDescription, techIcon, type UnitType } from '../game/units';
+import { BASE_TYPES, techDescription, techForUnit, techIcon, type UnitType } from '../game/units';
 import { t, techName, unitName as localizedUnitName } from '../i18n';
 import { CardSpellTips } from './cardSpellTip';
 import { cssUrl, iconHtml } from './iconAtlas';
@@ -261,9 +261,10 @@ export function createLoadoutPanel(onClose: () => void): LoadoutPanel {
      * interpolated into innerHTML, so quotes and newlines in a description
      * cannot break the markup.
      */
-    function attachTechTip(btn: HTMLElement, techId: string): void {
-        const tech = BASE_TYPES.talent(techId);
-        if (!tech) return;
+    function attachTechTip(btn: HTMLElement, type: UnitType, techId: string): void {
+        const raw = BASE_TYPES.talent(techId);
+        if (!raw) return;
+        const tech = techForUnit(type, raw); // the numbers as this unit gets them
         btn.dataset.spellTip = '1';
         // both lists hug a screen edge, so the tip flips onto the cursor
         // unless it is pushed further out
@@ -283,7 +284,7 @@ export function createLoadoutPanel(onClose: () => void): LoadoutPanel {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = `lo-tech${on ? ' is-on' : ''}`;
-            attachTechTip(btn, id);
+            attachTechTip(btn, type, id);
             btn.innerHTML =
                 `${iconHtml(techIcon(tech), 'lo-tico mask-ico')}` +
                 `<span class="lo-tname">${techName(tech.id, tech.name)}</span>` +
@@ -311,7 +312,7 @@ export function createLoadoutPanel(onClose: () => void): LoadoutPanel {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'lo-slot';
-            attachTechTip(btn, tech.id);
+            attachTechTip(btn, type, tech.id);
             btn.innerHTML = iconHtml(techIcon(tech), 'lo-sico mask-ico');
             btn.addEventListener('click', () => {
                 write(toggleTech(current, type.id, tech.id));

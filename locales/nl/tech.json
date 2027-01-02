@@ -4,8 +4,7 @@
     "description": "+35% bewegingssnelheid."
   },
   "barrel": {
-    "name": "Bereik",
-    "description": "+20 bereik."
+    "name": "Bereik"
   },
   "ap": {
     "name": "Doorboring",

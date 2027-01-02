@@ -4,8 +4,7 @@
     "description": "+35% prędkości ruchu."
   },
   "barrel": {
-    "name": "Zasięg",
-    "description": "+20 zasięgu."
+    "name": "Zasięg"
   },
   "ap": {
     "name": "Przebicie",

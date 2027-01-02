@@ -4,8 +4,7 @@
     "description": "移动速度 +35%。"
   },
   "barrel": {
-    "name": "射程",
-    "description": "射程 +20。"
+    "name": "射程"
   },
   "ap": {
     "name": "穿透",

@@ -4,8 +4,7 @@
     "description": "+35% Bewegungstempo."
   },
   "barrel": {
-    "name": "Reichweite",
-    "description": "+20 Reichweite."
+    "name": "Reichweite"
   },
   "ap": {
     "name": "Durchschlag",

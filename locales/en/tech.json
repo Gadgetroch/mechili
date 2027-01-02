@@ -4,8 +4,7 @@
     "description": "+35% move speed."
   },
   "barrel": {
-    "name": "Range",
-    "description": "+20 range."
+    "name": "Range"
   },
   "ap": {
     "name": "Piercing",

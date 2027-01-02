@@ -4,8 +4,7 @@
     "description": "+35% de velocidade de movimento."
   },
   "barrel": {
-    "name": "Alcance",
-    "description": "+20 de alcance."
+    "name": "Alcance"
   },
   "ap": {
     "name": "Perfuração",

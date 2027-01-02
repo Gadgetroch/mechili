@@ -4,8 +4,7 @@
     "description": "+35% rychlosti pohybu."
   },
   "barrel": {
-    "name": "Dostřel",
-    "description": "+20 dostřelu."
+    "name": "Dostřel"
   },
   "ap": {
     "name": "Průraz",

@@ -4,8 +4,7 @@
     "description": "+35% bevægelseshastighed."
   },
   "barrel": {
-    "name": "Rækkevidde",
-    "description": "+20 rækkevidde."
+    "name": "Rækkevidde"
   },
   "ap": {
     "name": "Gennemslag",

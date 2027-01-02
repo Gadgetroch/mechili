@@ -4,8 +4,7 @@
     "description": "+35% mozgási sebesség."
   },
   "barrel": {
-    "name": "Hatótáv",
-    "description": "+20 hatótáv."
+    "name": "Hatótáv"
   },
   "ap": {
     "name": "Átütés",

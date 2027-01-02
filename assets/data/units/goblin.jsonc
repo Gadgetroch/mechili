@@ -34,6 +34,9 @@
     // Ranged chaff pivots: range, shield, damage
     "talents": ["barrel", "aegis", "ap", "veteranAim"],
     "talentSlots": 4,
+    "talentMod": {
+        "barrel": { "mods": { "rangeAdd": 0.75 } }, // +15 instead of the Range talent's +20: the full one would double theirs
+    },
     "voice": {
         "externalIds": [
             {

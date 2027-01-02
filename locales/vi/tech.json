@@ -4,8 +4,7 @@
     "description": "+35% tốc độ di chuyển."
   },
   "barrel": {
-    "name": "Tầm bắn",
-    "description": "+20 tầm bắn."
+    "name": "Tầm bắn"
   },
   "ap": {
     "name": "Xuyên giáp",

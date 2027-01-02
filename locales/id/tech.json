@@ -4,8 +4,7 @@
     "description": "+35% kecepatan gerak."
   },
   "barrel": {
-    "name": "Jangkauan",
-    "description": "+20 jangkauan."
+    "name": "Jangkauan"
   },
   "ap": {
     "name": "Tembus",

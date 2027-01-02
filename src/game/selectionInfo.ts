@@ -25,7 +25,7 @@ import { actorSeat, actorTeam, chargeMult, type Actor, type BattleSim } from './
 import { TechTree, effectiveTargets, type ResolvedStats } from './tech';
 import { type Loadout, allowedTechIds, techSlotLimit, techsForUnit } from './techCatalog';
 import type { TutorialRuntime } from './tutorialRuntime';
-import { type BattleTeam, type BuildingAbilityId, type Team, type Unit, hasAbility, isMarkable, isTargetMarked, techDescription, techIcon } from './units';
+import { type BattleTeam, type BuildingAbilityId, type Team, type Unit, hasAbility, isMarkable, isTargetMarked, techDescription, techForUnit, techIcon } from './units';
 
 /** deploy-intel capture of Research Center / Command Tower / Stronghold seat state */
 export interface BuildingIntelSnapshot {
@@ -350,7 +350,7 @@ export class SelectionInfoBuilder {
                 slots.push({
                     id: t.id,
                     name: techName(t.id, t.name),
-                    desc: techDescription(t),
+                    desc: techDescription(techForUnit(u.type, t)),
                     icon: techIcon(t),
                     cost: 0,
                     owned: true,
@@ -383,7 +383,7 @@ export class SelectionInfoBuilder {
                 {
                     id: only.id,
                     name: techName(only.id, only.name),
-                    desc: techDescription(only),
+                    desc: techDescription(techForUnit(u.type, only)),
                     icon: techIcon(only),
                     cost,
                     owned: isOwned,

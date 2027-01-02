@@ -1,9 +1,8 @@
-// flat range bonus (shared across ranged units)
+// flat range bonus (shared across ranged units; a unit's talentMod may scale it, so its text comes from the number)
 {
     "id": "barrel",
     "name": "Range",
     "cost": 200,
     "mods": { "rangeAdd": 20 },
     "icon": "tech-longbow",
-    "description": "+20 range.",
 }

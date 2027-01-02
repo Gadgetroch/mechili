@@ -4,8 +4,7 @@
     "description": "+35% kelajuan bergerak."
   },
   "barrel": {
-    "name": "Jarak",
-    "description": "+20 jarak."
+    "name": "Jarak"
   },
   "ap": {
     "name": "Tembus",

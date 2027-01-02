@@ -4,8 +4,7 @@
     "description": "+35% di velocità di movimento."
   },
   "barrel": {
-    "name": "Gittata",
-    "description": "+20 di gittata."
+    "name": "Gittata"
   },
   "ap": {
     "name": "Perforazione",

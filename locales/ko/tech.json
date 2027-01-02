@@ -4,8 +4,7 @@
     "description": "이동 속도 +35%."
   },
   "barrel": {
-    "name": "사거리",
-    "description": "사거리 +20."
+    "name": "사거리"
   },
   "ap": {
     "name": "관통",
