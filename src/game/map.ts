@@ -882,27 +882,17 @@ export class BattleMap {
     }
 
     /**
-     * Whether `cell` is a team's frontline: the tile straight ahead of it
-     * (toward the other side) is the other side's zone — once the middle strip
-     * is split, the two zones touch along one line.
+     * Whether `cell` lies within `rows` rows of the other side's zone, straight
+     * ahead of it. While the middle strip is closed nothing is: it lies between.
      */
-    isFrontlineCell(cell: Cell, team: 'player' | 'enemy'): boolean {
+    nearFrontline(cell: Cell, team: 'player' | 'enemy', rows: number): boolean {
         const near = team === 'player' ? !this.ownAtFar : this.ownAtFar;
-        const ahead = { col: cell.col, row: cell.row + (near ? 1 : -1) };
-        if (!this.inBounds(ahead)) return false;
-        return team === 'player' ? this.isEnemyCell(ahead) : this.isPlayerCell(ahead);
-    }
-
-    /**
-     * Whether `cell` is a zone's outermost tile beside a flank strip — the
-     * tile next to where the other side's flank packs deploy (whether the
-     * flanks are unlocked yet or not, so a wall placed early stays legal).
-     */
-    isFlankEdgeCell(cell: Cell): boolean {
-        if (this.inRim(cell) || this.isStrip(cell)) return false;
-        const { col, row } = cell;
-        const beside = [{ col: col - 1, row }, { col: col + 1, row }, { col, row: row - 1 }, { col, row: row + 1 }];
-        return beside.some((c) => !this.inRim(c) && this.isStrip(c));
+        for (let step = 1; step <= rows; step++) {
+            const ahead = { col: cell.col, row: cell.row + (near ? step : -step) };
+            if (!this.inBounds(ahead)) return false;
+            if (team === 'player' ? this.isEnemyCell(ahead) : this.isPlayerCell(ahead)) return true;
+        }
+        return false;
     }
 
     /** center row of a team's main zone (near = row 0 side, the +z edge) */

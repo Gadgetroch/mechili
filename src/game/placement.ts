@@ -475,11 +475,8 @@ export function pulseAuraRing(mesh: Mesh, timeMs: number): void {
     mat.color.copy(_auraCol);
 }
 
-/**
- * Walls stay one line off the frontline and off the column beside a flank strip. Off for now
- * (an experiment): a wall may stand anywhere in its side's own zone, never in the flank strips.
- */
-const WALLS_KEEP_A_LINE: boolean = false;
+/** rows walls and towers leave free between themselves and the other side's zone (0: they may stand right at it) */
+const STONE_FRONT_GAP = 2;
 
 /**
  * Deployment-phase interaction: buying drops a pack at the first free spot
@@ -2267,13 +2264,12 @@ export class PlacementController {
         return team === 'player' ? this.map.isPlayerCell(cell) : this.map.isEnemyCell(cell);
     }
 
-    /** zone check plus type rules — board extras (walls too) may not sit on flank strips; see WALLS_KEEP_A_LINE */
+    /** zone check plus type rules — board extras (walls too) may not sit on flank strips, walls and towers not near the front (the editor's author builds anywhere) */
     private deployCellOk(team: BattleTeam, cell: Cell, type: UnitType, seat?: SeatId): boolean {
         if (team === 'horde') return false; // the horde never deploys — it spawns free at battle start
         if (!this.zoneCell(team, cell)) return false;
         if (type.extra && this.map.isFlankDeployCell(cell, team)) return false;
-        // walls may keep a tile from the other side: off the frontline, and off the column beside a flank strip
-        if (WALLS_KEEP_A_LINE && type.wall && (this.map.isFrontlineCell(cell, team) || this.map.isFlankEdgeCell(cell))) return false;
+        if ((type.wall || isTower(type)) && !this.editorSandbox && this.map.nearFrontline(cell, team, STONE_FRONT_GAP)) return false;
         return this.laneOk(seat, cell);
     }
 
@@ -4082,7 +4078,7 @@ export class PlacementController {
      * Whether `type` may stand on `cell`, given what already stands there
      * (`self` and any of `group` moving along don't count):
      * - a wall needs ground no pack stands on, but may cross buildings and walls
-     * - the tower needs a free tile, but may stand on walls
+     * - the tower needs a free, dry tile, but may stand on walls
      * - other extras (Ward Stone, Fire Bolt) overlap anything but a tower
      * - a pack needs a free tile that no wall runs over and no tower stands on
      * Zones are the caller's (deployCellOk).
@@ -4092,7 +4088,7 @@ export class PlacementController {
         // a boat stands nowhere else
         if (type.boat) {
             if (!this.inWater(cell) && !this.inAnyMoat(cell)) return false;
-        } else if ((type.wall || !type.extra) && (this.inWater(cell) || this.inAnyMoat(cell))) return false;
+        } else if ((type.wall || isTower(type) || !type.extra) && (this.inWater(cell) || this.inAnyMoat(cell))) return false;
         const holder = this.occupied.get(cellKey(cell));
         const mine = holder === undefined || holder === self || group.includes(holder);
         if (type.wall) return mine || !!holder!.type.structure;
