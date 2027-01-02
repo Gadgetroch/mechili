@@ -1076,16 +1076,17 @@ ${chatFloatStyles(u, pc, ec)}
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
     color: #fff;
-    background: rgba(0, 0, 0, 0.72);
+    /* see-through: the picture behind it stays visible, the dark edge keeps the digits readable on it */
+    background: rgba(96, 66, 40, 0.45);
+    text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 1px #000;
     border-radius: 1px 0 3px 0;
     pointer-events: none;
 }
-/* the orcs step aside for the number (the four fill the tile as they are) */
-.mechili-panel .action-tile[data-ticon="ability-pack-size-1"] .at-icon { transform: translateX(3px); }
-.mechili-panel .action-tile[data-ticon="ability-pack-size-2"] .at-icon { transform: translateX(6px); }
-/* the army boosts' percent is wide: a smaller picture, below it */
+/* the pictures step aside for the number */
+.mechili-panel .action-tile:has(.at-now) .at-icon { transform: translateX(4px); }
+.mechili-panel .action-tile[data-ticon="ability-pack-size-2"]:has(.at-now) .at-icon { transform: translateX(6px); }
+/* (wide: a little smaller) */
 .mechili-panel .action-tile[data-boost] .at-now { font-size: 9px; }
-.mechili-panel .action-tile[data-boost] .at-icon.m-icon { width: 22px; height: 22px; transform: translateY(4px); }
 .mechili-panel .action-tile[data-unitlevel] .at-now { background: color-mix(in srgb, ${levelTintCss(2)} 75%, black); }
 .mechili-panel .action-tile .at-badge {
     position: absolute; top: -5px; right: -5px;

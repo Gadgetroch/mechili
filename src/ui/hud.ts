@@ -4099,7 +4099,7 @@ export class Hud {
             tiles.push({
                 data: `data-boost="${b.id}"`,
                 icon: b.id === 'attack' ? 'ability-atk-boost' : 'ability-hp-boost',
-                now: `+${b.owned}%`,
+                now: `${b.owned}%`,
                 title: b.label,
                 desc:
                     b.id === 'attack'
