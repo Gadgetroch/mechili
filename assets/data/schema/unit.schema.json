@@ -79,28 +79,9 @@
           "type": "number",
           "description": "The pack's leader — the middle of its middle row, of two the front one (`formationRows`) — drawn this much bigger than the rest (1.33 = a third). Looks only: the same stats, the sim keeps `meshScale`."
         },
-        "grownPacks": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "footprint": {
-                "$ref": "#/definitions/GridExtent"
-              },
-              "formationRows": {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                }
-              }
-            },
-            "required": [
-              "footprint",
-              "formationRows"
-            ],
-            "additionalProperties": false
-          },
-          "description": "How its packs stand when the Church's pack size grows them: twice, three times, four times the units, in this order — the ground and the members per row (front row first; together that many times the plain pack's). Omitted: worked out (grownFormation)."
+        "packSpacing": {
+          "type": "number",
+          "description": "How close the members of a pack grown by the Church's pack size stand at the least, centre to centre (world units). Unset: their bodies nearly touch — set it where the model is wider than its `collisionRadius`."
         },
         "walkAnimRate": {
           "type": "number",

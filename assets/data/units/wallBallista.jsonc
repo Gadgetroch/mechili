@@ -16,6 +16,7 @@
     "targets": { "ground": true, "air": true },
     "innateTechs": ["skyhunt"], // +50% damage and +25% range against flyers
     "collisionRadius": 1.2,
+    "packSpacing": 4, // in a bigger pack (Church), centre to centre: one to a tile of the wall
     "height": 2.6, // as drawn
     "soundSize": "medium",
     "colliders": [{ "y": 0.5, "r": 0.9 }],

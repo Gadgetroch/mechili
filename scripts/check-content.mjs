@@ -101,14 +101,16 @@ try {
         const sim = await server.ssrLoadModule('/src/game/sim.ts');
         const T = units.BASE_TYPES;
         // packs grown by the Church's pack size hold exactly that many times the units
-        for (const t of T.all()) {
-            (t.grownPacks ?? []).forEach((g, k) => {
-                const want = units.formationHeadcount(t) * (k + 2);
-                const have = g.formationRows.reduce((a, b) => a + b, 0);
-                if (have === want) return;
+        for (const t of T.roster) {
+            if (t.structure || t.extra) continue;
+            for (const size of [2, 3, 4]) {
+                const grown = units.packSizeType(t, size);
+                const want = units.formationHeadcount(t) * size;
+                const have = units.formationSlots(grown, false, 1).length;
+                if (have === want) continue;
                 failed = true;
-                console.log(`FAIL ${t.id}: grownPacks ×${k + 2} holds ${have} units, not ${want}`);
-            });
+                console.log(`FAIL ${t.id}: pack ×${size} holds ${have} units, not ${want}`);
+            }
         }
         const owns = (...ids) => (seat, typeId, techId) => ids.includes(techId);
         const wizard = T.require('wizard');

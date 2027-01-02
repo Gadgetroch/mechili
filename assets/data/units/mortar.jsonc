@@ -13,6 +13,7 @@
     "meshScale": 3.38,
     "targets": { "ground": true, "air": false },
     "collisionRadius": 3.0,
+    "packSpacing": 8, // in a bigger pack (Church), centre to centre: the frame
     "height": 7.8, // as drawn: it wades water up to half of it, deeper it drowns
     "soundSize": "large",
     "colliders": [{ "y": 0.7, "r": 1.1 }],

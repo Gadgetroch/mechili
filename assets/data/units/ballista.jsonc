@@ -11,6 +11,7 @@
     "meshScale": 3.2,
     "targets": { "ground": true, "air": true }, // always: its bolts elevate onto flyers (no Sky Bind talent)
     "collisionRadius": 2.8,
+    "packSpacing": 10, // in a bigger pack (Church), centre to centre: its arms and stock
     "height": 5.8, // as drawn: it wades water up to half of it, deeper it drowns
     "soundSize": "large",
     "colliders": [{ "y": 0.9, "r": 1.1 }],
