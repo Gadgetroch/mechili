@@ -1,0 +1,3 @@
+<FilesMatch "(^mechili-rooms\.json|\.sqlite(-wal|-shm|-journal)?)$">
+    Require all denied
+</FilesMatch>
